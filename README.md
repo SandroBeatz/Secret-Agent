@@ -28,9 +28,19 @@ npm run dev
 | `supabase db start` | Локальный Postgres с миграциями и тестовыми данными. Нужен Docker |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/schema.test.sql` | Проверки схемы |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/rls.test.sql` | Проверки прав доступа: что видит и меняет каждая роль |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/invites.test.sql` | Проверки приглашений агентов |
+| `cd supabase/functions && deno test` | Тесты серверных функций (Edge Functions) |
 | `npm run db:types` | Типы TypeScript из схемы проекта Supabase в `src/lib/database.types.ts`. Нужен `supabase link` |
 
 Права доступа задают миграции `rls` (какие строки видит каждая роль) и `grants` (какие таблицы и колонки роли вообще могут читать и писать). В новых проектах Supabase таблицы по умолчанию закрыты от API, а в локальном CLI открыты, поэтому новой таблице в той же миграции выдавайте права явно и пишите политики, а новой функции явно выдавайте право вызова: по умолчанию его нет ни у кого. Изменения схемы — только новой миграцией, старые не правятся. Проверки схемы идут в GitHub Actions вместе с остальными.
+
+## Серверные функции
+
+Код в `supabase/functions` выполняется в Supabase Edge Functions на Deno. Только там есть ключ `service_role`, в браузер он не попадает.
+
+- `agent-invite` — приглашения агентов: куратор заводит агента и выпускает одноразовую ссылку на 7 дней, агент по ней задаёт имя, телефон и пароль. Вход агента — по телефону: в Supabase Auth у него технический email `<цифры телефона>@agent.invalid`, потому что вход по телефону там требует СМС.
+
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt`. Функция сама проверяет, кто её вызывает.
 
 ## Развёртывание
 

@@ -35,7 +35,11 @@ export function RequireRole({ role, children }: { role: Role; children: ReactNod
       // После «Выйти» не запоминаем страницу: следующий вход ведёт на главную.
       const manual = auth.status === 'signedOut' && auth.manual
       return (
-        <Navigate to="/login" replace state={manual ? undefined : { from: pathname + search }} />
+        <Navigate
+          to={role === 'agent' ? '/login/agent' : '/login'}
+          replace
+          state={manual ? undefined : { from: pathname + search }}
+        />
       )
     }
   }

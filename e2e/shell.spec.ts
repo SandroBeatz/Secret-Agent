@@ -1,10 +1,13 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { CREDENTIALS, fakeSupabase, signInAs } from './supabase'
+import { CREDENTIALS, fakeSupabase, INVITE_CODE, signInAs } from './supabase'
 
 const paths: { path: string; role?: 'admin' | 'curator' | 'agent' }[] = [
   { path: '/login' },
   { path: '/login/reset' },
+  { path: '/login/agent' },
+  { path: `/i/${INVITE_CODE}` },
+  { path: '/i/NOPE-NOPE-NOPE-NOPE' },
   { path: '/ui' },
   { path: '/no-such-page' },
   { path: '/admin', role: 'admin' },
