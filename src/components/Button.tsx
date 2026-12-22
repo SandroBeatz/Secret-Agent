@@ -32,6 +32,7 @@ export function Button({
   disabled,
   className,
   type = 'button',
+  onClick,
   children,
   ...rest
 }: ButtonProps) {
@@ -40,8 +41,17 @@ export function Button({
       {...rest}
       type={type}
       className={classes({ variant, size, block }, className)}
-      disabled={disabled || loading}
+      // Во время действия не ставим disabled: иначе фокус клавиатуры слетает со кнопки.
+      disabled={disabled}
+      aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
+      onClick={(event) => {
+        if (loading) {
+          event.preventDefault()
+          return
+        }
+        onClick?.(event)
+      }}
     >
       {loading && <Spinner size={16} />}
       {children}

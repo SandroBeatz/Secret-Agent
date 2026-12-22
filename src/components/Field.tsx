@@ -8,10 +8,18 @@ interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
   error?: string
 }
 
-export function TextField({ label, hint, error, className, ...input }: FieldProps) {
+export function TextField({
+  label,
+  hint,
+  error,
+  className,
+  'aria-describedby': describedBy,
+  ...input
+}: FieldProps) {
   const id = useId()
   const noteId = `${id}-note`
-  const note = error ?? hint
+  const note = error || hint
+  const description = [note && noteId, describedBy].filter(Boolean).join(' ')
 
   return (
     <div className={['field', className].filter(Boolean).join(' ')}>
@@ -21,7 +29,7 @@ export function TextField({ label, hint, error, className, ...input }: FieldProp
         id={id}
         className="input"
         aria-invalid={error ? true : undefined}
-        aria-describedby={note ? noteId : undefined}
+        aria-describedby={description || undefined}
       />
       {note && (
         <p id={noteId} className={error ? 'field-error' : 'field-hint'}>

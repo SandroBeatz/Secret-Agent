@@ -279,8 +279,13 @@
 }
 
 .segmented-options {
+  flex-wrap: nowrap;
   align-self: flex-start;
   max-width: 100%;
+}
+
+.segmented-option span {
+  white-space: nowrap;
 }
 
 .segmented-option {
@@ -308,6 +313,11 @@
   border-radius: var(--radius-card);
   background: var(--card);
   color: var(--ink);
+}
+
+/* Пока открыто окно, страница под ним не прокручивается. */
+html:has(.dialog[open]) {
+  overflow: hidden;
 }
 
 .dialog::backdrop {
@@ -367,10 +377,6 @@
 .bottom-bar-inner > :first-child {
   flex: 1;
   min-width: 0;
-}
-
-.has-bottom-bar {
-  padding-bottom: calc(120px + env(safe-area-inset-bottom));
 }
 
 /* ─── Состояния ──────────────────────────────────────────────────────────── */
@@ -470,6 +476,12 @@
     height: 4px;
     margin: 0 auto 4px;
     border-radius: 2px;
-    background: var(--column);
+    background: var(--border);
+  }
+
+  /* На телефоне элементы, которые нажимают пальцем, не ниже 44 px. */
+  .tab,
+  .segmented-option span {
+    min-height: 44px;
   }
 }

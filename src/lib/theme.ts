@@ -65,6 +65,13 @@ export function initTheme(): void {
   window
     .matchMedia?.('(prefers-color-scheme: dark)')
     .addEventListener?.('change', () => applyTheme(current))
+  // Выбор в другой вкладке применяется и здесь.
+  window.addEventListener('storage', (event) => {
+    if (event.key !== THEME_STORAGE_KEY && event.key !== null) return
+    current = readThemePreference()
+    applyTheme(current)
+    listeners.forEach((notify) => notify())
+  })
 }
 
 function subscribe(notify: () => void) {

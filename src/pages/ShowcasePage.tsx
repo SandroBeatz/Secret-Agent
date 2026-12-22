@@ -213,12 +213,15 @@ export function ShowcasePage() {
 
       <BottomBar>
         <div>
-          <p className="muted small">{t('showcase.sectionScore')}</p>
-          <p className="strong">
+          <p className="muted caption">{t('showcase.sectionScore')}</p>
+          <p className="score">
             {t('showcase.scoreValue')} <span className="faint">{t('showcase.scoreMax')}</span>
           </p>
         </div>
-        <Button size="lg">{t('showcase.next')}</Button>
+        <Button size="lg">
+          {t('showcase.next')}
+          <Icon name="forward" size={18} />
+        </Button>
       </BottomBar>
     </main>
   )

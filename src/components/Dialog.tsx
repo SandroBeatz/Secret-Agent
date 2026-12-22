@@ -13,10 +13,13 @@ interface DialogProps {
 
 /**
  * Модальное окно на <dialog>: фокус и Escape работают сами. На телефоне выезжает снизу.
- * Клик по затемнению закрывает окно.
+ * Клик по затемнению закрывает окно, страница под ним не прокручивается.
  */
 export function Dialog({ open, onClose, title, description, children, actions }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
+  // Закрываем по фону, только если и нажали, и отпустили на фоне: иначе выделение текста,
+  // законченное на затемнении, закрыло бы окно вместе с введённым.
+  const pressedOnBackdrop = useRef(false)
   const titleId = useId()
   const textId = useId()
 
@@ -37,8 +40,18 @@ export function Dialog({ open, onClose, title, description, children, actions }:
         event.preventDefault()
         onClose()
       }}
+      onPointerDown={(event) => {
+        pressedOnBackdrop.current = event.target === event.currentTarget
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        const onBackdrop = pressedOnBackdrop.current && event.target === event.currentTarget
+        pressedOnBackdrop.current = false
+        if (onBackdrop) onClose()
+      }}
+      // Окно закрылось само (браузер, form method="dialog"): сообщаем родителю, иначе
+      // у него останется open=true и окно больше не откроется.
+      onClose={() => {
+        if (open) onClose()
       }}
     >
       <div className="dialog-body">

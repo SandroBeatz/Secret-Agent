@@ -19,11 +19,21 @@ beforeAll(() => {
 })
 
 describe('Button', () => {
-  it('во время действия неактивна и помечена занятой', () => {
-    render(<Button loading>Отправить</Button>)
+  it('во время действия помечена занятой, не нажимается, но держит фокус', () => {
+    const onClick = vi.fn()
+    render(
+      <Button loading onClick={onClick}>
+        Отправить
+      </Button>,
+    )
     const button = screen.getByRole('button', { name: 'Отправить' })
-    expect(button).toBeDisabled()
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button).toHaveAttribute('aria-busy', 'true')
+    button.focus()
+    fireEvent.click(button)
+    expect(onClick).not.toHaveBeenCalled()
+    expect(button).toHaveFocus()
   })
 
   it('по умолчанию type="button", чтобы не отправлять форму', () => {
@@ -116,8 +126,24 @@ describe('Dialog', () => {
     render(<DialogDemo onClose={onClose} />)
     const dialog = screen.getByRole('dialog')
     fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    fireEvent.pointerDown(dialog)
     fireEvent.click(dialog)
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('выделение текста, законченное на затемнении, не закрывает', () => {
+    const onClose = vi.fn()
+    render(<DialogDemo onClose={onClose} />)
+    fireEvent.pointerDown(screen.getByText('Тело'))
+    fireEvent.click(screen.getByRole('dialog'))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('окно, закрытое браузером, сообщает родителю', () => {
+    const onClose = vi.fn()
+    render(<DialogDemo onClose={onClose} />)
+    fireEvent(screen.getByRole('dialog'), new Event('close'))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('клик внутри окна не закрывает', () => {

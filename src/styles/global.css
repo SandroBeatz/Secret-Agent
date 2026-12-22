@@ -21,14 +21,14 @@ p {
 }
 
 h1 {
-  font-size: 36px;
+  font-size: 40px;
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
 
 h2 {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
 }
 
@@ -230,6 +230,11 @@ a {
     display: none;
   }
 
+  /* В мобильных макетах у карточек поля 16–20 px. */
+  .card {
+    padding: 20px;
+  }
+
   .tabbar,
   .round-link {
     display: flex;
@@ -270,8 +275,13 @@ a {
   font-weight: 700;
 }
 
-.small {
-  font-size: 12px;
+.caption {
+  font-size: 11px;
+}
+
+.score {
+  font-size: 17px;
+  font-weight: 700;
 }
 
 .faint {
@@ -312,4 +322,19 @@ a {
   max-width: 1040px;
   margin: 0 auto;
   padding: 20px 16px;
+}
+
+@media (max-width: 767px) {
+  .showcase h1 {
+    font-size: 22px;
+    font-weight: 700;
+  }
+}
+
+/*
+ * Место под BottomBar. Стоит последним и с двойным классом, чтобы перебить поля
+ * .shell и .showcase, заданные выше.
+ */
+.has-bottom-bar.has-bottom-bar {
+  padding-bottom: calc(120px + env(safe-area-inset-bottom));
 }

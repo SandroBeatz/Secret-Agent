@@ -21,6 +21,9 @@ export function Tabs<T extends string>({ label, items, value, onChange, children
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const tabId = (id: T) => `${baseId}-tab-${id}`
   const panelId = `${baseId}-panel`
+  // Если выбранной вкладки нет в списке, в группу всё равно можно попасть с клавиатуры.
+  const focusable = items.some((item) => item.id === value) ? value : items[0]?.id
+  const hasPanel = children !== undefined && children !== null && children !== false
 
   function onKeyDown(event: KeyboardEvent, index: number) {
     const last = items.length - 1
@@ -54,8 +57,8 @@ export function Tabs<T extends string>({ label, items, value, onChange, children
               id={tabId(item.id)}
               className="tab"
               aria-selected={selected}
-              aria-controls={children === undefined ? undefined : panelId}
-              tabIndex={selected ? 0 : -1}
+              aria-controls={hasPanel ? panelId : undefined}
+              tabIndex={item.id === focusable ? 0 : -1}
               onClick={() => onChange(item.id)}
               onKeyDown={(e) => onKeyDown(e, index)}
             >
@@ -64,7 +67,7 @@ export function Tabs<T extends string>({ label, items, value, onChange, children
           )
         })}
       </div>
-      {children !== undefined && (
+      {hasPanel && (
         <div role="tabpanel" id={panelId} aria-labelledby={tabId(value)} className="tab-panel">
           {children}
         </div>
