@@ -1,0 +1,13 @@
+/* Светлая тема из макетов. Тёмная добавится вместе с дизайн-системой. */
+:root {
+  --bg: #efede8;
+  --card: #ffffff;
+  --ink: #141414;
+  --muted: #5e5a52;
+  --line: #e8e5de;
+  --teal: #1b3e3d;
+  --teal-tint: #e2eae8;
+  --sand: #d5bba2;
+  --radius-card: 28px;
+  --font: 'Manrope Variable', system-ui, sans-serif;
+}

@@ -1,0 +1,14 @@
+node_modules
+dist
+*.local
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+test-results
+playwright-report
+.DS_Store
+# Реальные отчёты и выгрузки в публичный репозиторий не кладём
+*.xlsx
+*.xls
+*.csv
