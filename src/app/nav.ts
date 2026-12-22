@@ -24,6 +24,7 @@ export const SECTIONS: Record<Role, Section[]> = {
     { key: 'payouts', path: 'payouts', icon: 'card', mobile: 'tab' },
     { key: 'venueReports', path: 'venue-reports', icon: 'file', mobile: 'more' },
     { key: 'team', path: 'team', icon: 'team', mobile: 'more' },
+    { key: 'notifications', path: 'notifications', icon: 'bell', mobile: 'bell' },
     { key: 'settings', path: 'settings', icon: 'user', mobile: 'more', desktopBottom: true },
   ],
   curator: [

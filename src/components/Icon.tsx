@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 
 const ICONS = {
+  back: <path d="M15 6l-6 6 6 6" />,
+  forward: <path d="M9 6l6 6-6 6" />,
   chart: (
     <>
       <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />

@@ -30,4 +30,10 @@ test('админ доходит до опросников через меню с
   await page.getByRole('link', { name: 'Опросники' }).click()
 
   await expect(page.getByRole('heading', { level: 1, name: 'Опросники' })).toBeVisible()
+
+  if (info.project.name === 'phone') {
+    await expect(menu.getByRole('link', { name: 'Ещё' })).toHaveAttribute('aria-current', 'true')
+    await page.getByRole('link', { name: 'Назад' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Ещё' })).toBeVisible()
+  }
 })

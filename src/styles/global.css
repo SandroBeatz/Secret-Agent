@@ -109,8 +109,7 @@ a {
 
 .page-header {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  align-items: center;
   gap: 12px;
 }
 
@@ -122,13 +121,21 @@ a {
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  min-height: calc(100dvh - 40px);
+  height: calc(100dvh - 40px);
+  overflow-y: auto;
   padding: 18px 0;
   border-radius: var(--radius-card);
   background: var(--card);
 }
 
-.sidebar img {
+.page-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.logo {
+  flex: none;
+  height: 40px;
   margin-bottom: 18px;
 }
 
@@ -137,7 +144,7 @@ a {
 }
 
 .nav-link,
-.bell {
+.round-link {
   display: flex;
   flex: none;
   align-items: center;
@@ -158,7 +165,7 @@ a {
   color: #fff;
 }
 
-.bell {
+.round-link {
   display: none;
   background: var(--card);
   color: var(--ink);
@@ -200,6 +207,12 @@ a {
   text-decoration: none;
 }
 
+.chevron {
+  display: flex;
+  margin-left: auto;
+  color: var(--muted);
+}
+
 /* Агент работает только с телефона, поэтому и на широком экране видит мобильный каркас. */
 .shell[data-role='agent'] {
   max-width: 480px;
@@ -211,9 +224,15 @@ a {
   display: flex;
 }
 
+.shell[data-role='agent'] h1 {
+  font-size: 28px;
+  font-weight: 700;
+}
+
 @media (max-width: 767px) {
-  h1 {
-    font-size: 28px;
+  .shell h1 {
+    font-size: 22px;
+    font-weight: 700;
   }
 
   .shell {
@@ -225,7 +244,7 @@ a {
   }
 
   .tabbar,
-  .bell {
+  .round-link {
     display: flex;
   }
 }

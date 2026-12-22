@@ -11,7 +11,7 @@ export function MorePage({ role }: { role: Role }) {
     <>
       <title>{`${t('nav.more')} · ${t('app.name')}`}</title>
       <header className="page-header">
-        <div>
+        <div className="page-title">
           <p className="muted">{t(`roles.${role}`)}</p>
           <h1>{t('nav.more')}</h1>
         </div>
@@ -24,6 +24,9 @@ export function MorePage({ role }: { role: Role }) {
               <Link to={sectionHref(role, s.path)}>
                 <Icon name={s.icon} />
                 {t(`nav.${s.key}`)}
+                <span className="chevron">
+                  <Icon name="forward" size={16} />
+                </span>
               </Link>
             </li>
           ))}

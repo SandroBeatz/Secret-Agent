@@ -7,19 +7,25 @@ import { Icon } from '../components/Icon'
 export function SectionPage({ role, section }: { role: Role; section: Section }) {
   const { t } = useTranslation()
   const bell = section.path === '' && SECTIONS[role].find((s) => s.mobile === 'bell')
+  const parent = { tab: null, more: 'more', bell: '' }[section.mobile]
   const title = t(`nav.${section.key}`)
 
   return (
     <>
       <title>{`${title} · ${t('app.name')}`}</title>
       <header className="page-header">
-        <div>
+        {parent !== null && (
+          <Link className="round-link" to={sectionHref(role, parent)} aria-label={t('nav.back')}>
+            <Icon name="back" />
+          </Link>
+        )}
+        <div className="page-title">
           <p className="muted">{t(`roles.${role}`)}</p>
           <h1>{title}</h1>
         </div>
         {bell && (
           <Link
-            className="bell"
+            className="round-link"
             to={sectionHref(role, bell.path)}
             aria-label={t(`nav.${bell.key}`)}
           >
