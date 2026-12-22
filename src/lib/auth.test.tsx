@@ -1,5 +1,5 @@
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { routes } from '../app/router'
 import { ru } from '../i18n/ru'
 import { ADMIN_ID, AGENT_ID, CURATOR_ID, PROFILES } from '../test/fakeSupabase'
 import { installFakeSupabase } from '../test/supabaseMock'
-import { afterSignIn, authProblem, resetAuthForTests } from './auth'
+import { afterSignIn, authProblem, resetAuthForTests, signOut } from './auth'
 
 vi.mock('./supabase', () => import('../test/supabaseMock').then((m) => m.supabaseModule))
 
@@ -212,5 +212,243 @@ describe('сброс пароля', () => {
       'href',
       '/login/reset',
     )
+  })
+})
+
+describe('afterSignIn: не уводит на чужую роль и наружу', () => {
+  it.each([
+    ['admin', '/admin?period=2026-02', '/admin?period=2026-02'],
+    ['admin', '/admin/team', '/admin/team'],
+    ['admin', '//evil.example', '/admin'],
+    ['admin', '//evil.example/admin', '/admin'],
+    ['admin', 'https://evil.example/admin', '/admin'],
+    ['admin', 'javascript:alert(1)', '/admin'],
+    ['admin', '/admin.evil.example', '/admin'],
+    ['admin', '/adminx/plan', '/admin'],
+    ['admin', '/curator/agents', '/admin'],
+    ['curator', '/agent/history', '/curator'],
+    ['agent', '/admin', '/agent'],
+    ['agent', '', '/agent'],
+    ['agent', 42, '/agent'],
+    ['agent', { pathname: '/agent/history' }, '/agent'],
+  ] as const)('%s, from=%j → %s', (role, from, expected) => {
+    expect(afterSignIn(role, from)).toBe(expected)
+  })
+
+  it.each(['https://evil.example/', '//evil.example', '/agent/history'])(
+    'экран входа с from=%s ведёт админа на его главную',
+    async (from) => {
+      installFakeSupabase({ profiles, accounts: ACCOUNTS })
+      const router = createMemoryRouter(routes, {
+        initialEntries: [{ pathname: '/login', state: { from } }],
+      })
+      render(<RouterProvider router={router} />)
+      await logIn('admin@navat.test', 'admin-pass')
+      expect(
+        await screen.findByRole('heading', { level: 1, name: ru.nav.analytics }),
+      ).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe('/admin')
+    },
+  )
+})
+
+describe('повторный вход после ошибки', () => {
+  it('после неверного пароля верный пароль убирает сообщение и пускает', async () => {
+    installFakeSupabase({ profiles, accounts: ACCOUNTS })
+    const router = open('/login')
+    await logIn('admin@navat.test', 'wrong')
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.auth.problems.invalidCredentials)
+    const user = userEvent.setup()
+    await user.clear(screen.getByLabelText(ru.auth.password))
+    await user.type(screen.getByLabelText(ru.auth.password), 'admin-pass')
+    await user.click(screen.getByRole('button', { name: ru.auth.submit }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('после «Доступ отключён» другой аккаунт с неверным паролем видит только «Неверный пароль»', async () => {
+    installFakeSupabase({ profiles, accounts: ACCOUNTS })
+    open('/login')
+    await logIn('off@navat.test', 'off-pass')
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.auth.problems.deactivated)
+    const user = userEvent.setup()
+    await user.clear(screen.getByLabelText(ru.auth.email))
+    await user.clear(screen.getByLabelText(ru.auth.password))
+    await logIn('admin@navat.test', 'wrong')
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(ru.auth.problems.invalidCredentials),
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('после ошибки сети и возврата связи вход проходит без старого сообщения', async () => {
+    const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, offline: true })
+    const router = open('/login')
+    await logIn('curator@navat.test', 'curator-pass')
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.auth.problems.network)
+    fake.setOffline(false)
+    await userEvent.setup().click(screen.getByRole('button', { name: ru.auth.submit }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/curator'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  // Раньше сообщение «Нет связи» от прошлой попытки перекрывало настоящую причину.
+  it('профиль не загрузился после входа: следующий вход отключённого говорит «Доступ отключён», а не «Нет связи»', async () => {
+    const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, profileOffline: true })
+    const router = open('/login')
+    await logIn('admin@navat.test', 'admin-pass')
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.auth.problems.network)
+
+    fake.setProfileOffline(false)
+    const user = userEvent.setup()
+    await user.clear(screen.getByLabelText(ru.auth.email))
+    await user.clear(screen.getByLabelText(ru.auth.password))
+    await logIn('off@navat.test', 'off-pass')
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(ru.auth.problems.deactivated),
+    )
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('профиль не загрузился после входа: повторный вход при живой сети пускает без сообщения о сети', async () => {
+    const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, profileOffline: true })
+    const router = open('/login')
+    await logIn('curator@navat.test', 'curator-pass')
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.auth.problems.network)
+    fake.setProfileOffline(false)
+    await userEvent.setup().click(screen.getByRole('button', { name: ru.auth.submit }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/curator'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('загрузка профиля и смена пользователя', () => {
+  it('выход, пока профиль грузится: раздел так и не открывается', async () => {
+    const fake = installFakeSupabase({ profiles, signedInAs: ADMIN_ID, holdProfiles: true })
+    const router = open('/admin/payouts')
+    expect(await screen.findByRole('status')).toBeInTheDocument()
+    await signOut()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    fake.releaseProfiles()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.auth.title }),
+    ).toBeInTheDocument()
+    // Даём опоздавшему ответу профиля шанс сработать.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(router.state.location.pathname).toBe('/login')
+    expect(screen.queryByRole('heading', { level: 1, name: ru.nav.payouts })).toBeNull()
+  })
+
+  it('выход админа и вход куратора без перезагрузки: роль куратора, меню без разделов админа', async () => {
+    installFakeSupabase({ profiles, accounts: ACCOUNTS, signedInAs: ADMIN_ID })
+    const router = open('/admin/settings')
+    await userEvent.setup().click(await screen.findByRole('button', { name: ru.auth.signOut }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    await logIn('curator@navat.test', 'curator-pass')
+    // Запрошенная до выхода страница админа не открывается куратору.
+    expect(await screen.findByRole('heading', { level: 1, name: ru.nav.board })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/curator')
+    expect(screen.queryByRole('link', { name: ru.nav.payouts })).toBeNull()
+    expect(screen.queryByRole('link', { name: ru.nav.team })).toBeNull()
+    await router.navigate('/admin/payouts')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/curator'))
+  })
+
+  it('вход другим пользователем поверх сессии (другая вкладка) переключает роль', async () => {
+    const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, signedInAs: ADMIN_ID })
+    const router = open('/admin')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.nav.analytics }),
+    ).toBeInTheDocument()
+    await act(() =>
+      fake.auth.signInWithPassword({ email: 'curator@navat.test', password: 'curator-pass' }),
+    )
+    await waitFor(() => expect(router.state.location.pathname).toBe('/curator'))
+    expect(screen.getByRole('heading', { level: 1, name: ru.nav.board })).toBeInTheDocument()
+  })
+
+  it('сеть пропала при загрузке профиля: «Повторить» без сети снова показывает ошибку, а не вечную загрузку', async () => {
+    const fake = installFakeSupabase({ profiles, signedInAs: CURATOR_ID, offline: true })
+    open('/')
+    await userEvent.setup().click(await screen.findByRole('button', { name: ru.ui.retry }))
+    expect(await screen.findByRole('button', { name: ru.ui.retry })).toBeInTheDocument()
+    fake.setOffline(false)
+    await userEvent.setup().click(screen.getByRole('button', { name: ru.ui.retry }))
+    expect(await screen.findByRole('heading', { level: 1, name: ru.nav.board })).toBeInTheDocument()
+  })
+})
+
+describe('сброс пароля не раскрывает, есть ли адрес', () => {
+  async function requestReset() {
+    open('/login/reset')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(ru.auth.email), 'nobody@navat.test')
+    await user.click(screen.getByRole('button', { name: ru.auth.resetSubmit }))
+  }
+
+  it.each([
+    ['адреса нет', new AuthApiError('User not found', 400, 'user_not_found')],
+    ['неизвестная ошибка', new Error('boom')],
+  ])('%s: тот же ответ, что и при успехе', async (_name, error) => {
+    const fake = installFakeSupabase({ profiles })
+    vi.spyOn(fake.auth, 'resetPasswordForEmail').mockResolvedValue({ data: null, error } as never)
+    await requestReset()
+    expect(await screen.findByRole('status')).toHaveTextContent(ru.auth.resetSent)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  // Ошибка: настоящий supabase-js отдаёт любой ответ 5xx как AuthRetryableFetchError, и форма
+  // пишет «Нет связи». Supabase отвечает 500 «Error sending recovery email» только для
+  // существующего адреса, так что по ответу видно, есть ли адрес. Когда исправят, уберите .fails.
+  it.fails('сбой сервера при отправке письма (5xx): тот же ответ, что и при успехе', async () => {
+    const fake = installFakeSupabase({ profiles })
+    vi.spyOn(fake.auth, 'resetPasswordForEmail').mockResolvedValue({
+      data: null,
+      error: new AuthRetryableFetchError('Error sending recovery email', 500),
+    } as never)
+    await requestReset()
+    expect(await screen.findByRole('status', {}, { timeout: 500 })).toHaveTextContent(
+      ru.auth.resetSent,
+    )
+  })
+
+  it('нет сети: просим проверить интернет, форма остаётся', async () => {
+    installFakeSupabase({ profiles, offline: true })
+    await requestReset()
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.auth.problems.network)
+    expect(screen.queryByText(ru.auth.resetSent)).not.toBeInTheDocument()
+    expect(screen.getByLabelText(ru.auth.email)).toHaveValue('nobody@navat.test')
+  })
+
+  it('лимит запросов: просим подождать', async () => {
+    const fake = installFakeSupabase({ profiles })
+    vi.spyOn(fake.auth, 'resetPasswordForEmail').mockResolvedValue({
+      data: null,
+      error: new AuthApiError('Too many', 429, 'over_request_rate_limit'),
+    } as never)
+    await requestReset()
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.auth.problems.rateLimit)
+  })
+
+  // Лимит писем сервер даёт только существующему адресу: «подождите» выдало бы, что адрес есть.
+  it('лимит писем на этот адрес: тот же ответ, что и при успехе', async () => {
+    const fake = installFakeSupabase({ profiles })
+    vi.spyOn(fake.auth, 'resetPasswordForEmail').mockResolvedValue({
+      data: null,
+      error: new AuthApiError('Too many', 429, 'over_email_send_rate_limit'),
+    } as never)
+    await requestReset()
+    expect(await screen.findByRole('status')).toHaveTextContent(ru.auth.resetSent)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('неверный формат адреса не уходит на сервер', async () => {
+    const fake = installFakeSupabase({ profiles })
+    open('/login/reset')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(ru.auth.email), 'not-an-email')
+    await user.click(screen.getByRole('button', { name: ru.auth.resetSubmit }))
+    expect(screen.getByText(ru.auth.emailInvalid)).toBeInTheDocument()
+    expect(fake.calls.reset).toEqual([])
   })
 })

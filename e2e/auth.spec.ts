@@ -92,3 +92,129 @@ for (const theme of ['light', 'dark'] as const) {
     expect(overflow).toBe(0)
   })
 }
+
+test.describe('чужие разделы закрыты', () => {
+  for (const href of ['/admin', '/admin/payouts', '/curator/agents', '/agent/history']) {
+    test(`гость на ${href} попадает на вход`, async ({ page }) => {
+      await fakeSupabase(page)
+      await page.goto(href)
+      await expect(page).toHaveURL(/\/login$/)
+      await expect(page.getByRole('heading', { level: 1, name: 'Вход' })).toBeVisible()
+    })
+  }
+
+  const cases = [
+    { role: 'agent', href: '/admin/payouts', home: '/agent' },
+    { role: 'agent', href: '/curator/review', home: '/agent' },
+    { role: 'admin', href: '/agent/profile', home: '/admin' },
+    { role: 'admin', href: '/curator/agents', home: '/admin' },
+    { role: 'curator', href: '/agent', home: '/curator' },
+  ] as const
+  for (const { role, href, home } of cases) {
+    test(`${role} на ${href} попадает на свою главную`, async ({ page }) => {
+      await signInAs(page, role)
+      await page.goto(href)
+      await expect(page).toHaveURL(new RegExp(`${home}$`))
+    })
+  }
+})
+
+test('после неверного пароля верный пароль пускает без старой ошибки', async ({ page }) => {
+  await fakeSupabase(page)
+  await page.goto('/admin/team')
+  await logIn(page, CREDENTIALS.admin.email, 'wrong-password')
+  await expect(page.getByRole('alert')).toHaveText('Неверный email или пароль.')
+  await logIn(page, CREDENTIALS.admin.email, CREDENTIALS.admin.password)
+  await expect(page).toHaveURL(/\/admin\/team$/)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('админ выходит, куратор входит без перезагрузки и не видит разделов админа', async ({
+  page,
+}) => {
+  await signInAs(page, 'admin')
+  await page.goto('/admin/settings')
+  await page.getByRole('button', { name: 'Выйти из аккаунта' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await logIn(page, CREDENTIALS.curator.email, CREDENTIALS.curator.password)
+  await expect(page).toHaveURL(/\/curator$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Доска периода' })).toBeVisible()
+  const menu = page.getByRole('navigation', { name: 'Главное меню' }).locator('visible=true')
+  await expect(menu.getByRole('link', { name: 'Выплаты' })).toHaveCount(0)
+})
+
+test.describe('сброс пароля: ответ сервера не раскрывает адрес', () => {
+  async function requestReset(page: import('@playwright/test').Page) {
+    await page.goto('/login/reset')
+    await page.getByLabel('Email').fill('nobody@navat.test')
+    await page.getByRole('button', { name: 'Отправить ссылку' }).click()
+  }
+
+  for (const [name, status, body] of [
+    ['адреса нет', 404, { code: 'user_not_found', error_code: 'user_not_found', msg: 'x' }],
+    [
+      'сбой сервера',
+      500,
+      { code: 'unexpected_failure', error_code: 'unexpected_failure', msg: 'x' },
+    ],
+  ] as const) {
+    test(`${name}: то же сообщение, что и при успехе`, async ({ page }) => {
+      // Ошибка: supabase-js считает 5xx сбоем сети, и форма пишет «Нет связи с сервером».
+      // Когда исправят, уберите эту строку.
+      test.fail(status >= 500, 'ответ 5xx показывается как «Нет связи с сервером»')
+      await fakeSupabase(page)
+      await page.route('https://supabase.e2e.invalid/auth/v1/recover**', (route) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
+      )
+      await requestReset(page)
+      await expect(page.getByRole('status')).toContainText('Если такой адрес есть в системе')
+      await expect(page.getByRole('alert')).toHaveCount(0)
+    })
+  }
+
+  test('нет сети: просим проверить интернет', async ({ page }) => {
+    await fakeSupabase(page)
+    await page.route('https://supabase.e2e.invalid/auth/v1/recover**', (route) =>
+      route.abort('internetdisconnected'),
+    )
+    await requestReset(page)
+    await expect(page.getByRole('alert')).toContainText('Нет связи с сервером')
+  })
+
+  test('лимит писем на этот адрес: то же сообщение, что и при успехе', async ({ page }) => {
+    await fakeSupabase(page)
+    await page.route('https://supabase.e2e.invalid/auth/v1/recover**', (route) =>
+      route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        // Как отвечает GoTrue: код ошибки в error_code, у новых версий API ещё и в code.
+        headers: { 'x-supabase-api-version': '2024-01-01' },
+        body: JSON.stringify({
+          code: 'over_email_send_rate_limit',
+          error_code: 'over_email_send_rate_limit',
+          msg: 'Too many',
+        }),
+      }),
+    )
+    await requestReset(page)
+    await expect(page.getByRole('status')).toContainText('Если такой адрес есть в системе')
+  })
+
+  test('лимит запросов: просим подождать', async ({ page }) => {
+    await fakeSupabase(page)
+    await page.route('https://supabase.e2e.invalid/auth/v1/recover**', (route) =>
+      route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        headers: { 'x-supabase-api-version': '2024-01-01' },
+        body: JSON.stringify({
+          code: 'over_request_rate_limit',
+          error_code: 'over_request_rate_limit',
+          msg: 'Too many',
+        }),
+      }),
+    )
+    await requestReset(page)
+    await expect(page.getByRole('alert')).toContainText('Слишком много попыток')
+  })
+})

@@ -16,6 +16,10 @@ interface Options {
   accounts?: Record<string, [string, string]>
   /** Сеть недоступна: и вход, и чтение профиля падают. */
   offline?: boolean
+  /** Чтение профиля ждёт releaseProfiles(): чтобы поймать момент «профиль ещё грузится». */
+  holdProfiles?: boolean
+  /** Падает только чтение профиля, вход проходит: сеть пропала после входа. */
+  profileOffline?: boolean
 }
 
 type Listener = (event: string, session: { user: { id: string } } | null) => void
@@ -27,11 +31,22 @@ export function fakeSupabase(options: Options = {}) {
   const emit = (event: string) => listeners.forEach((l) => l(event, session))
   const calls = { signIn: 0, reset: [] as string[], updates: [] as string[], signOut: 0 }
   const offline = () => new AuthRetryableFetchError('Failed to fetch', 0)
+  let held: (() => void)[] = []
 
   const client = {
     calls,
     setOffline(value: boolean) {
       options.offline = value
+    },
+    setProfileOffline(value: boolean) {
+      options.profileOffline = value
+    },
+    /** Отпустить все задержанные чтения профиля и больше не задерживать. */
+    releaseProfiles() {
+      options.holdProfiles = false
+      const waiting = held
+      held = []
+      waiting.forEach((resume) => resume())
     },
     auth: {
       onAuthStateChange(listener: Listener) {
@@ -80,10 +95,12 @@ export function fakeSupabase(options: Options = {}) {
           id = value
           return query
         },
-        maybeSingle: async () =>
-          options.offline
+        maybeSingle: async () => {
+          if (options.holdProfiles) await new Promise<void>((resume) => held.push(resume))
+          return options.offline || options.profileOffline
             ? { data: null, error: { message: 'Failed to fetch' } }
-            : { data: options.profiles?.[id] ?? null, error: null },
+            : { data: options.profiles?.[id] ?? null, error: null }
+        },
       }
       return query
     },
