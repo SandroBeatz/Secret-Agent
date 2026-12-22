@@ -203,17 +203,22 @@ test.describe('исправления после проверки', () => {
     await expect(page.getByRole('dialog')).toBeHidden()
   })
 
-  test('на 360 px переключатель темы в одну строку', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 740 })
-    await page.goto('/agent/profile')
-    const options = page.locator('.segmented-options')
-    const height = (await options.boundingBox())!.height
-    expect(height).toBeLessThan(60)
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    )
-    expect(overflow).toBe(0)
-  })
+  for (const width of [320, 360]) {
+    test(`на ${width} px переключатель темы в одну строку и не вылезает`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 })
+      for (const path of ['/agent/profile', '/admin/settings', '/ui']) {
+        await page.goto(path)
+        const options = (await page.locator('.segmented-options').boundingBox())!
+        const card = (await page.locator('.segmented').locator('..').boundingBox())!
+        expect(options.height, path).toBeLessThan(60)
+        expect(options.x + options.width, path).toBeLessThanOrEqual(card.x + card.width)
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow, path).toBe(0)
+      }
+    })
+  }
 
   test('последняя карточка не прячется под нижней панелью', async ({ page }) => {
     await page.goto('/ui')
