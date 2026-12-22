@@ -366,7 +366,7 @@ describe('загрузка профиля и смена пользователя
       fake.auth.signInWithPassword({ email: 'curator@navat.test', password: 'curator-pass' }),
     )
     await waitFor(() => expect(router.state.location.pathname).toBe('/curator'))
-    expect(screen.getByRole('heading', { level: 1, name: ru.nav.board })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: ru.nav.board })).toBeInTheDocument()
   })
 
   it('сеть пропала при загрузке профиля: «Повторить» без сети снова показывает ошибку, а не вечную загрузку', async () => {
