@@ -7,6 +7,17 @@
     <meta name="theme-color" content="#EFEDE8" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Тайный гость</title>
+    <script>
+      // Тема, выбранная вручную, ставится до отрисовки, чтобы экран не мигал. См. src/lib/theme.ts.
+      try {
+        var theme = localStorage.getItem('theme')
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.dataset.theme = theme
+          var bar = theme === 'dark' ? '#1E1F21' : '#EFEDE8'
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', bar)
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
