@@ -5,6 +5,7 @@ import { Button } from '../../components/Button'
 import { TextField } from '../../components/Field'
 import { LoadingState } from '../../components/States'
 import { afterSignIn, signIn, useAuth, type AuthProblem } from '../../lib/auth'
+import { focusFirstInvalid } from '../../lib/forms'
 import { AuthLayout, AuthNotice } from './AuthLayout'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -43,7 +44,8 @@ export function LoginPage() {
     }
     setErrors(next)
     setProblem(null)
-    if (next.email || next.password) return
+    if (next.email || next.password)
+      return focusFirstInvalid(event.currentTarget as HTMLFormElement)
     setPending(true)
     const result = await signIn(value, password)
     setPending(false)
@@ -100,9 +102,10 @@ export function LoginPage() {
               </Button>
             </>
           )}
-          <p className="auth-hint">
-            {t('auth.agentNote')} <Link to="/login/agent">{t('auth.agentLink')}</Link>
-          </p>
+          <p className="auth-hint">{t('auth.agentNote')}</p>
+          <Link className="auth-link auth-link-start" to="/login/agent">
+            {t('auth.agentLink')}
+          </Link>
         </form>
       )}
     </AuthLayout>

@@ -6,6 +6,7 @@ import { TextField } from '../../components/Field'
 import { LoadingState } from '../../components/States'
 import { afterSignIn, signInAgent, useAuth, type AuthProblem } from '../../lib/auth'
 import { normalizePhone } from '../../lib/phone'
+import { focusFirstInvalid } from '../../lib/forms'
 import { AuthLayout, AuthNotice } from './AuthLayout'
 
 /** Вход агента по телефону и паролю (макет AgentLogin). */
@@ -13,7 +14,7 @@ export function AgentLoginPage() {
   const { t } = useTranslation()
   const auth = useAuth()
   const location = useLocation()
-  const routeState = location.state as { from?: unknown; phone?: unknown } | null
+  const routeState = location.state as { from?: unknown; phone?: unknown; saved?: unknown } | null
   const [phone, setPhone] = useState(typeof routeState?.phone === 'string' ? routeState.phone : '')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ phone?: string; password?: string }>({})
@@ -37,7 +38,8 @@ export function AgentLoginPage() {
     }
     setErrors(next)
     setProblem(null)
-    if (!normalized || next.password) return
+    if (!normalized || next.password)
+      return focusFirstInvalid(event.currentTarget as HTMLFormElement)
     setPending(true)
     const result = await signInAgent(normalized, password)
     setPending(false)
@@ -64,7 +66,6 @@ export function AgentLoginPage() {
                 name="phone"
                 autoComplete="username"
                 inputMode="tel"
-                placeholder="+996 ___ __ __ __"
                 value={phone}
                 error={errors.phone}
                 onChange={(e) => {
@@ -85,6 +86,9 @@ export function AgentLoginPage() {
                 }}
               />
               <p className="auth-hint">{t('agentAuth.forgot')}</p>
+              {routeState?.saved === true && !shown && (
+                <AuthNotice tone="info">{t('agentAuth.saved')}</AuthNotice>
+              )}
               {shown && (
                 <AuthNotice tone="error">
                   {shown === 'invalidCredentials'

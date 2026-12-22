@@ -10,7 +10,8 @@ export function normalizePhone(input: string): string | null {
   let national: string
   if (digits.length === 12 && digits.startsWith('996')) national = digits.slice(3)
   else if (digits.length === 10 && digits.startsWith('0')) national = digits.slice(1)
-  else if (digits.length === 9) national = digits
+  // Девять цифр с нулём впереди — это местный формат 0XXX XX XX XX без одной цифры.
+  else if (digits.length === 9 && !digits.startsWith('0')) national = digits
   else return null
   return `+996${national}`
 }

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { Button, ButtonLink } from '../../components/Button'
 import { TextField } from '../../components/Field'
 import { ErrorState, LoadingState } from '../../components/States'
 import { MIN_PASSWORD_LENGTH, signInAgent, useAuth } from '../../lib/auth'
 import { acceptInvite, inviteInfo, type InviteError, type InviteInfo } from '../../lib/invites'
 import { formatPhone, normalizePhone } from '../../lib/phone'
+import { focusFirstInvalid } from '../../lib/forms'
 import { AuthLayout, AuthNotice } from './AuthLayout'
 
 type Field = 'name' | 'phone' | 'password'
@@ -27,6 +28,7 @@ export function AgentInvitePage() {
   const { t } = useTranslation()
   const { code = '' } = useParams()
   const auth = useAuth()
+  const navigate = useNavigate()
   const min = MIN_PASSWORD_LENGTH
   const [info, setInfo] = useState<InviteInfo | 'loading' | InviteError>('loading')
   const [name, setName] = useState('')
@@ -67,9 +69,10 @@ export function AgentInvitePage() {
       phone: normalized ? undefined : message('phone_invalid'),
       password: password.length >= min ? undefined : message('password_short'),
     }
+    const form = event.currentTarget as HTMLFormElement
     setErrors(next)
     setProblem(null)
-    if (!normalized || next.name || next.password) return
+    if (!normalized || next.name || next.password) return focusFirstInvalid(form)
     setPending(true)
     const { data, error } = await acceptInvite({
       code,
@@ -81,14 +84,22 @@ export function AgentInvitePage() {
       setPending(false)
       if (DEAD.includes(error)) return setInfo({ status: error as 'not_found' })
       const field = FIELD_OF[error]
-      if (field) setErrors({ [field]: message(error) })
-      else setProblem(error)
+      if (field) {
+        setErrors({ [field]: message(error) })
+        focusFirstInvalid(form)
+      } else setProblem(error)
       return
     }
     // Пароль задан: сразу входим, чтобы агент не вводил его второй раз.
     const signInProblem = await signInAgent(data.phone, password)
     setPending(false)
-    if (signInProblem) return setInfo({ status: 'used' })
+    // Пароль уже сохранён, не удался только вход: отправляем на вход по телефону.
+    if (signInProblem) {
+      return navigate('/login/agent', {
+        replace: true,
+        state: { phone: formatPhone(data.phone), saved: true },
+      })
+    }
     setDone(true)
   }
 
@@ -106,7 +117,7 @@ export function AgentInvitePage() {
     const error = typeof info === 'string' ? info : info.status
     const dead = DEAD.includes(error)
     return (
-      <AuthLayout title={t('invite.badTitle')}>
+      <AuthLayout title={dead ? t('invite.badTitle') : t('invite.loadTitle')}>
         <div className="auth-card">
           {dead ? (
             <>
@@ -117,7 +128,13 @@ export function AgentInvitePage() {
               </ButtonLink>
             </>
           ) : (
-            <ErrorState text={message(error)} onRetry={() => void load()} />
+            <>
+              <h1>{t('invite.loadTitle')}</h1>
+              <ErrorState text={message(error)} onRetry={() => void load()} />
+              <Link className="auth-link auth-link-start" to="/login/agent">
+                {t('invite.toLogin')}
+              </Link>
+            </>
           )}
         </div>
       </AuthLayout>
