@@ -259,7 +259,7 @@ select pg_temp.ok((select count(*) from public.agent_invites where agent_id = '3
 -- действующей остаётся только новая.
 select public.consume_agent_invite(pg_temp.h(26), 'Агент Второй', '+996000000002');
 select public.issue_agent_invite('30000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000001', pg_temp.h(27));
-do $$ begin perform public.release_agent_invite(pg_temp.h(26)); exception when others then null; end $$;
+select public.release_agent_invite(pg_temp.h(26));
 select pg_temp.ok((select status from public.agent_invite_info(pg_temp.h(26))) = 'used'
   and (select status from public.agent_invite_info(pg_temp.h(27))) = 'valid', 'release старой не оживляет её рядом с новой');
 

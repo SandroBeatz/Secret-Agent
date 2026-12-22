@@ -251,3 +251,8 @@ Deno.test('не POST и не JSON', async () => {
   const bad = await handler(new Request('https://x', { method: 'POST', body: '{' }))
   assertEquals(bad.status, 400)
 })
+
+Deno.test('сбой учёта попыток — ошибка сервера, а не «слишком много попыток»', async () => {
+  const admin = fakeAdmin({ note_invite_attempt: { error: { message: 'db down' } } })
+  assertEquals(await call(admin, { action: 'info', code: CODE }), [500, { error: 'server_error' }])
+})

@@ -57,13 +57,17 @@ export function createHandler(admin: Admin) {
     return data.user?.id ?? null
   }
 
-  /** Защита от перебора: 20 обращений без входа за 15 минут с одного адреса. */
-  async function allowed(who: string, maxAttempts = 20): Promise<boolean> {
+  /**
+   * Защита от перебора: обращений за 15 минут с одного адреса. Адрес за прокси Supabase
+   * определяется не наверняка, поэтому порог мягкий; главный лимит — по коду ссылки.
+   */
+  async function allowed(who: string, maxAttempts = 100): Promise<boolean> {
     const { data, error } = await admin.rpc('note_invite_attempt', {
       who,
       max_attempts: maxAttempts,
     })
-    return !error && data === true
+    if (error) throw error
+    return data === true
   }
 
   async function issue(agent: string, issuer: string) {
