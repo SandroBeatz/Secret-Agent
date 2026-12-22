@@ -821,6 +821,23 @@ select pg_temp.throws($q$update reports set receipt_path = (select task3 from id
   where assignment_id = (select task4 from ids)$q$, 'row-level security');
 reset role;
 
+-- Upsert черновика как у supabase-js: ключ конфликта тоже попадает в SET.
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000004';
+select pg_temp.ok(pg_temp.rows($q$insert into reports (assignment_id, review)
+  select task4, 'Через upsert' from ids
+  on conflict (assignment_id) do update
+    set assignment_id = excluded.assignment_id, review = excluded.review$q$) = 1,
+  'upsert черновика с ключом в SET проходит');
+reset role;
+
+-- Новая таблица закрыта для вошедших, пока права не выданы явно.
+create table public.rls_test_new (id int);
+select pg_temp.ok(not has_table_privilege('authenticated', 'public.rls_test_new', 'select')
+  and not has_table_privilege('authenticated', 'public.rls_test_new', 'truncate'),
+  'новая таблица закрыта для вошедших');
+drop table public.rls_test_new;
+
 -- Единственный админ не отключает сам себя.
 set local role authenticated;
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
