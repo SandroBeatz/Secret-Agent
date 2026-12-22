@@ -59,6 +59,7 @@ function catalog(): Catalog {
         check_limit: null,
         manager_email: null,
         status: 'active',
+        tasks: 0,
       },
       {
         id: 'l2',
@@ -70,6 +71,7 @@ function catalog(): Catalog {
         check_limit: 1800,
         manager_email: 'boss@example.kg',
         status: 'paused',
+        tasks: 0,
       },
     ],
     categories: [
@@ -263,7 +265,7 @@ describe('справочники', () => {
     let dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByRole('button', { name: c.delete })).not.toBeInTheDocument()
     expect(
-      within(dialog).getByText('В категории 12 вопросов: её можно только скрыть.'),
+      within(dialog).getByText('Вопросов в категории: 12. Её можно только скрыть.'),
     ).toBeInTheDocument()
     await user.selectOptions(within(dialog).getByLabelText(c.field.visibility), c.status.hidden)
     await user.click(within(dialog).getByRole('button', { name: c.save }))
@@ -285,7 +287,12 @@ describe('справочники', () => {
   it('на телефоне — только просмотр: нет кнопок добавления и правки', async () => {
     api.phone = true
     open()
-    expect(await screen.findByRole('rowheader', { name: /Ахунбаева/ })).toBeInTheDocument()
+    // На телефоне вместо таблицы карточки: все главные поля видны без прокрутки вбок.
+    const cards = await screen.findByRole('list', { name: c.tabs.locations })
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(within(cards).getByText('Нават · Ахунбаева, 129')).toBeInTheDocument()
+    expect(within(cards).getByText(c.status.paused)).toBeInTheDocument()
+    expect(within(cards).getByText(/^Нават — основной · 1\s800\sсом$/)).toBeInTheDocument()
     expect(screen.getByText(c.readOnly)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: c.add.locations })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Изменить/ })).not.toBeInTheDocument()
@@ -539,7 +546,7 @@ describe('справочники: правила', () => {
   it.each([
     ['forbidden', c.errors.forbidden],
     ['network', c.errors.network],
-    ['invalid', c.errors.invalid],
+    ['invalid', c.errors.invalid.cities],
   ] as const)('отказ базы при сохранении (%s): окно не закрывается', async (error, text) => {
     api.saveRecord.mockResolvedValue(error)
     open('/admin/locations?tab=cities')
@@ -578,5 +585,107 @@ describe('справочники: правила', () => {
       const cells = within(row).getAllByRole('cell')
       expect(cells[cells.length - 2]).toHaveTextContent(/^1$/)
     }
+  })
+})
+
+// Находки проверки интерфейса (#10): окно, фокус, связи между справочниками.
+describe('справочники: окно и форма', () => {
+  it('введённое не теряется молча: закрытие с изменениями спрашивает подтверждение', async () => {
+    open('/admin/locations?tab=cities')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: c.add.cities }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(c.field.name), 'Каракол')
+    await user.click(within(dialog).getByRole('button', { name: c.cancel }))
+    expect(within(dialog).getByText(c.leaveConfirm)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: c.leaveStay }))
+    expect(within(dialog).getByLabelText(c.field.name)).toHaveValue('Каракол')
+    await user.click(within(dialog).getByRole('button', { name: c.cancel }))
+    await user.click(within(dialog).getByRole('button', { name: c.leaveSure }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('без изменений окно закрывается сразу, фокус возвращается на кнопку', async () => {
+    open('/admin/locations?tab=cities')
+    const user = userEvent.setup()
+    const button = await screen.findByRole('button', { name: 'Изменить: Ош' })
+    await user.click(button)
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: c.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(button).toHaveFocus())
+  })
+
+  it('у локации с заданиями город и бренд заблокированы', async () => {
+    api.loadCatalog.mockResolvedValue({
+      data: (() => {
+        const data = catalog()
+        data.locations[0]!.tasks = 2
+        return data
+      })(),
+      error: null,
+    })
+    open()
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Изменить: Нават · Ахунбаева, 129' }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText(c.field.city)).toBeDisabled()
+    expect(within(dialog).getByLabelText(c.field.brand)).toBeDisabled()
+    expect(within(dialog).getByText(c.field.locked)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(c.field.address)).toBeEnabled()
+  })
+
+  it('единственный куратор города: варианта «Без куратора» нет', async () => {
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: c.add.locations }))
+    const dialog = await screen.findByRole('dialog')
+    await user.selectOptions(within(dialog).getByLabelText(c.field.city), 'Бишкек')
+    const curator = within(dialog).getByLabelText(c.field.curator)
+    expect(curator).toHaveValue('p1')
+    expect(within(curator).queryByRole('option', { name: c.field.curatorNone })).toBeNull()
+    // В Оше два куратора: выбор «без куратора» остаётся.
+    await user.selectOptions(within(dialog).getByLabelText(c.field.city), 'Ош')
+    expect(within(curator).getByRole('option', { name: c.field.curatorNone })).toBeInTheDocument()
+  })
+
+  it('без городов и брендов форма локации подсказывает, где их завести', async () => {
+    api.loadCatalog.mockResolvedValue({
+      data: { ...catalog(), cities: [], brands: [], locations: [] },
+      error: null,
+    })
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: c.add.locations }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(c.field.noCities)).toBeInTheDocument()
+    expect(within(dialog).getByText(c.field.noBrands)).toBeInTheDocument()
+  })
+
+  it('запись пропала до сохранения — окно говорит об этом, а не закрывается', async () => {
+    api.saveRecord.mockResolvedValue('not_found')
+    open('/admin/locations?tab=cities')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Изменить: Ош' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    expect(await within(dialog).findByText(c.errors.not_found)).toBeInTheDocument()
+  })
+
+  it('ошибка загрузки не говорит о сохранении', async () => {
+    api.loadCatalog.mockResolvedValueOnce({ data: null, error: 'server' })
+    open()
+    expect(await screen.findByText(c.errors.load)).toBeInTheDocument()
+  })
+
+  it('поиск локаций сохраняется при смене вкладки', async () => {
+    open()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(c.search), 'Ленина')
+    await user.click(screen.getByRole('tab', { name: /Бренды/ }))
+    await user.click(screen.getByRole('tab', { name: /Локации/ }))
+    expect(screen.getByLabelText(c.search)).toHaveValue('Ленина')
   })
 })

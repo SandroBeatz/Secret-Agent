@@ -40,6 +40,9 @@ interface ShellProps {
   onSave: () => Promise<CatalogError | 'invalid_form' | null>
   onDelete: () => Promise<CatalogError | null>
   onDone: () => void
+  /** Значения полей: если они изменились, закрытие без сохранения надо подтвердить. */
+  values: unknown
+  wide?: boolean
   children: ReactNode
 }
 
@@ -52,16 +55,29 @@ function FormShell({
   onSave,
   onDelete,
   onDone,
+  values,
+  wide,
   children,
 }: ShellProps) {
   const { t } = useTranslation()
   const [pending, setPending] = useState<'save' | 'delete' | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [problem, setProblem] = useState<CatalogError | null>(null)
+  const [initial] = useState(() => JSON.stringify(values))
+  const [leaving, setLeaving] = useState(false)
+  const dirty = JSON.stringify(values) !== initial
 
   function message(error: CatalogError) {
-    if (error === 'in_use' || error === 'duplicate') return t(`catalog.errors.${error}.${table}`)
+    if (error === 'in_use' || error === 'duplicate' || error === 'invalid') {
+      return t(`catalog.errors.${error}.${table}`)
+    }
     return t(`catalog.errors.${error}`)
+  }
+
+  /** Esc, фон или «Отмена»: с изменёнными полями сначала спрашиваем. */
+  function requestClose() {
+    if (dirty && !leaving) setLeaving(true)
+    else onClose()
   }
 
   async function run(kind: 'save' | 'delete', form?: HTMLFormElement) {
@@ -89,7 +105,12 @@ function FormShell({
 
   const title = t(`catalog.editTitle.${table}`)
   return (
-    <Dialog open onClose={onClose} title={name ? `${title}: ${name}` : t(`catalog.add.${table}`)}>
+    <Dialog
+      open
+      wide={wide}
+      onClose={requestClose}
+      title={name ? `${title}: ${name}` : t(`catalog.add.${table}`)}
+    >
       <form className="stack" onSubmit={submit} noValidate>
         {children}
         {name && deleteBlocked && <p className="field-hint">{deleteBlocked}</p>}
@@ -103,6 +124,19 @@ function FormShell({
             {message(problem)}
           </p>
         )}
+        {leaving && (
+          <div className="auth-notice auth-notice-error stack-tight" role="alert">
+            <p>{t('catalog.leaveConfirm')}</p>
+            <div className="row">
+              <Button variant="danger" size="sm" onClick={onClose}>
+                {t('catalog.leaveSure')}
+              </Button>
+              <Button variant="light" size="sm" onClick={() => setLeaving(false)}>
+                {t('catalog.leaveStay')}
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="dialog-actions">
           {name && !deleteBlocked && (
             <Button
@@ -114,7 +148,7 @@ function FormShell({
               {confirm ? t('catalog.deleteSure') : t('catalog.delete')}
             </Button>
           )}
-          <Button variant="light" onClick={onClose}>
+          <Button variant="light" onClick={requestClose}>
             {t('catalog.cancel')}
           </Button>
           <Button type="submit" loading={pending === 'save'}>
@@ -160,6 +194,7 @@ export function CityForm({ record, onClose, onDone }: FormProps<City>) {
       onClose={onClose}
       onDone={onDone}
       onDelete={() => deleteRecord('cities', record!.id)}
+      values={[name]}
       onSave={async () => {
         const next = { name: required(name) }
         setErrors(next)
@@ -194,6 +229,7 @@ export function BrandForm({ record, catalog, onClose, onDone }: FormProps<Brand>
       onClose={onClose}
       onDone={onDone}
       onDelete={() => deleteRecord('brands', record!.id)}
+      values={[name, questionnaire, limit, requirements]}
       onSave={async () => {
         const checkLimit = parseLimit(limit)
         const next = {
@@ -293,9 +329,15 @@ export function LocationForm({ record, catalog, onClose, onDone }: FormProps<Loc
 
   function chooseCity(next: string) {
     setCity(next)
+    // Вернули прежний город — возвращается и прежний куратор, даже если он отключён.
+    if (record && next === record.city_id) return setCurator(record.curator_id ?? '')
     const inCity = curatorsOf(catalog, next)
     if (!inCity.some((p) => p.id === curator)) setCurator(inCity.length === 1 ? inCity[0]!.id : '')
   }
+  // У локации с заданиями город и бренд не меняются (их проверяет и база).
+  const locked = (record?.tasks ?? 0) > 0
+  // Если куратор в городе один, «Без куратора» не сохранится: база подставит его сама.
+  const onlyOne = curators.length === 1 && !current
 
   const label = record
     ? `${catalog.brands.find((b) => b.id === record.brand_id)?.name ?? ''} · ${record.address}`
@@ -308,6 +350,8 @@ export function LocationForm({ record, catalog, onClose, onDone }: FormProps<Loc
       onClose={onClose}
       onDone={onDone}
       onDelete={() => deleteRecord('locations', record!.id)}
+      values={[city, brand, address, curator, questionnaire, limit, email, status]}
+      wide
       onSave={async () => {
         const checkLimit = parseLimit(limit)
         const next = {
@@ -337,6 +381,14 @@ export function LocationForm({ record, catalog, onClose, onDone }: FormProps<Loc
           value={city}
           onChange={(e) => chooseCity(e.target.value)}
           error={errors.city}
+          disabled={locked}
+          hint={
+            locked
+              ? t('catalog.field.locked')
+              : catalog.cities.length === 0
+                ? t('catalog.field.noCities')
+                : undefined
+          }
         >
           <option value="">{t('catalog.field.choose')}</option>
           {catalog.cities.map((c) => (
@@ -350,6 +402,8 @@ export function LocationForm({ record, catalog, onClose, onDone }: FormProps<Loc
           value={brand}
           onChange={(e) => setBrand(e.target.value)}
           error={errors.brand}
+          disabled={locked}
+          hint={catalog.brands.length === 0 ? t('catalog.field.noBrands') : undefined}
         >
           <option value="">{t('catalog.field.choose')}</option>
           {catalog.brands.map((b) => (
@@ -382,7 +436,7 @@ export function LocationForm({ record, catalog, onClose, onDone }: FormProps<Loc
                 : undefined
         }
       >
-        <option value="">{t('catalog.field.curatorNone')}</option>
+        {!onlyOne && <option value="">{t('catalog.field.curatorNone')}</option>}
         {curatorOptions.map((p) => (
           <option key={p.id} value={p.id}>
             {p.full_name}
@@ -453,6 +507,7 @@ export function CategoryForm({ record, onClose, onDone }: FormProps<Category>) {
       onClose={onClose}
       onDone={onDone}
       onDelete={() => deleteRecord('categories', record!.id)}
+      values={[code, name, description, active]}
       onSave={async () => {
         const next = { code: required(code), name: required(name) }
         setErrors(next)

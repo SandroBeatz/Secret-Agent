@@ -364,6 +364,24 @@ select pg_temp.ok(pg_temp.rows($q$delete from public.categories where id = 'ca00
   'категория без вопросов удалена');
 reset role;
 
+-- Повтор локации (тот же город, бренд и адрес без учёта регистра) — 23505.
+select pg_temp.fails($q$insert into public.locations (city_id, brand_id, address)
+  values ('c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', '  УЛ. ТЕСТОВАЯ, 1 ')$q$, '23505');
+-- Тот же адрес у другого бренда — можно.
+insert into public.locations (id, city_id, brand_id, address)
+values ('10c00000-0000-0000-0000-0000000000f7', 'c0000000-0000-0000-0000-000000000001',
+        'b0000000-0000-0000-0000-000000000002', 'ул. Тестовая, 1');
+-- У локации с заданиями город и бренд не меняются, у новой — меняются.
+select pg_temp.fails($q$update public.locations set city_id = 'c0000000-0000-0000-0000-000000000002', curator_id = null
+  where id = '10c00000-0000-0000-0000-000000000001'$q$, '23514');
+select pg_temp.fails($q$update public.locations set brand_id = 'b0000000-0000-0000-0000-000000000003'
+  where id = '10c00000-0000-0000-0000-000000000001'$q$, '23514');
+update public.locations set brand_id = 'b0000000-0000-0000-0000-000000000003'
+where id = '10c00000-0000-0000-0000-0000000000f7';
+update public.locations set address = 'ул. Тестовая, 1а' where id = '10c00000-0000-0000-0000-000000000001';
+select pg_temp.ok((select address from public.locations where id = '10c00000-0000-0000-0000-000000000001') = 'ул. Тестовая, 1а',
+  'адрес локации с заданиями менять можно');
+
 rollback;
 
 \echo catalog tests: ok

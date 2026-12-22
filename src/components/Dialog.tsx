@@ -9,13 +9,23 @@ interface DialogProps {
   children?: ReactNode
   /** Кнопки внизу. */
   actions?: ReactNode
+  /** Шире обычного: форма с полями в два столбца. */
+  wide?: boolean
 }
 
 /**
  * Модальное окно на <dialog>: фокус и Escape работают сами. На телефоне выезжает снизу.
  * Клик по затемнению закрывает окно, страница под ним не прокручивается.
  */
-export function Dialog({ open, onClose, title, description, children, actions }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  actions,
+  wide,
+}: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   // Закрываем по фону, только если и нажали, и отпустили на фоне: иначе выделение текста,
   // законченное на затемнении, закрыло бы окно вместе с введённым.
@@ -33,7 +43,7 @@ export function Dialog({ open, onClose, title, description, children, actions }:
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={wide ? 'dialog dialog-wide' : 'dialog'}
       aria-labelledby={titleId}
       aria-describedby={description ? textId : undefined}
       onCancel={(event) => {

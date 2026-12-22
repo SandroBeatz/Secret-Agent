@@ -337,6 +337,10 @@ html:has(.dialog[open]) {
   overflow: hidden;
 }
 
+.dialog-wide {
+  width: min(640px, calc(100% - 32px));
+}
+
 .dialog::backdrop {
   background: var(--scrim);
 }

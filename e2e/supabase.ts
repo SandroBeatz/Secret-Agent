@@ -108,6 +108,8 @@ function catalogTables(): Record<string, Row[]> {
         check_limit: null,
         manager_email: null,
         status: 'active',
+        // На локации l1 есть задание: город и бренд у неё не меняются.
+        assignments: [{ count: 1 }],
       },
     ],
     categories: [
@@ -175,23 +177,40 @@ async function restTable(route: Route, tables: Record<string, Row[]>, table: str
     if (referenced(tables, table, id!)) {
       return json(route, 409, { code: '23503', message: 'violates foreign key constraint' })
     }
+    const gone = rows.filter((r) => r.id === id)
     tables[table] = rows.filter((r) => r.id !== id)
-    return route.fulfill({ status: 204 })
+    return json(
+      route,
+      200,
+      gone.map((r) => ({ id: r.id })),
+    )
   }
   const body = request.postDataJSON() as Record<string, unknown>
   const key = UNIQUE[table]
   if (key && rows.some((r) => r.id !== id && r[key] === body[key])) {
     return json(route, 409, { code: '23505', message: 'duplicate key value' })
   }
+  const same = (r: Row) =>
+    r.city_id === body.city_id &&
+    r.brand_id === body.brand_id &&
+    String(r.address).trim().toLowerCase() === String(body.address).trim().toLowerCase()
+  if (table === 'locations' && rows.some((r) => r.id !== id && same(r))) {
+    return json(route, 409, { code: '23505', message: 'duplicate key value' })
+  }
   if (method === 'POST') {
-    const extra = table === 'categories' ? { questions: [{ count: 0 }] } : {}
+    const extra =
+      table === 'categories'
+        ? { questions: [{ count: 0 }] }
+        : table === 'locations'
+          ? { assignments: [{ count: 0 }] }
+          : {}
     rows.push({ ...body, ...extra, id: `new-${rows.length + 1}` })
     return route.fulfill({ status: 201 })
   }
   if (method === 'PATCH') {
     const row = rows.find((r) => r.id === id)
     if (row) Object.assign(row, body)
-    return route.fulfill({ status: 204 })
+    return json(route, 200, row ? [{ id: row.id }] : [])
   }
   return json(route, 405, {})
 }

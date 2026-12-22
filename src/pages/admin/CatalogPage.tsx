@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -7,7 +7,13 @@ import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
-import { loadCatalog, type Catalog, type CatalogError } from '../../lib/catalog'
+import {
+  loadCatalog,
+  type Brand,
+  type Catalog,
+  type CatalogError,
+  type Category,
+} from '../../lib/catalog'
 import { formatMoney } from '../../lib/format'
 import { usePhone } from '../../lib/media'
 import {
@@ -34,6 +40,10 @@ export function CatalogPage() {
   const tab = TABLES.find((x) => x === params.get('tab')) ?? 'locations'
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [editing, setEditing] = useState<Editing | null>(null)
+  // Поиск локаций живёт здесь, чтобы не сбрасываться при смене вкладки.
+  const [search, setSearch] = useState('')
+  // Кнопка, открывшая окно: после закрытия фокус возвращается на неё.
+  const opener = useRef<HTMLElement | null>(null)
 
   const reload = useCallback(async () => {
     const result = await loadCatalog()
@@ -58,11 +68,24 @@ export function CatalogPage() {
     categories: catalog?.categories.length ?? null,
   }
   const canEdit = !phone && catalog !== null
-  const edit = canEdit ? setEditing : undefined
   const title = t(`catalog.tabs.${tab}`)
 
-  function closeAndReload() {
+  function open(next: Editing) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setEditing(next)
+  }
+  const edit = canEdit ? open : undefined
+
+  function close() {
     setEditing(null)
+    const target = opener.current
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus()
+    })
+  }
+
+  function closeAndReload() {
+    close()
     void reload()
   }
 
@@ -78,7 +101,7 @@ export function CatalogPage() {
           <h1>{title}</h1>
         </div>
         {canEdit && (
-          <Button onClick={() => setEditing({ table: tab, record: null } as Editing)}>
+          <Button onClick={() => open({ table: tab, record: null } as Editing)}>
             {t(`catalog.add.${tab}`)}
           </Button>
         )}
@@ -95,30 +118,31 @@ export function CatalogPage() {
         value={tab}
         onChange={(id) => setParams(id === 'locations' ? {} : { tab: id }, { replace: true })}
       >
-        {phone && <p className="inset muted">{t('catalog.readOnly')}</p>}
+        {phone && <p className="inset muted catalog-note">{t('catalog.readOnly')}</p>}
         {load.state === 'loading' && <LoadingState />}
         {load.state === 'error' && (
           <section className="card">
             <ErrorState
               text={t(
-                `catalog.errors.${load.error === 'network' || load.error === 'forbidden' ? load.error : 'server'}`,
+                load.error === 'network'
+                  ? 'catalog.errors.network'
+                  : load.error === 'forbidden'
+                    ? 'catalog.errors.loadForbidden'
+                    : 'catalog.errors.load',
               )}
               onRetry={() => void reload()}
             />
           </section>
         )}
-        {catalog && tab === 'locations' && <LocationsTable catalog={catalog} onEdit={edit} />}
+        {catalog && tab === 'locations' && (
+          <LocationsTable catalog={catalog} onEdit={edit} search={search} onSearch={setSearch} />
+        )}
         {catalog && tab === 'brands' && <BrandsTable catalog={catalog} onEdit={edit} />}
         {catalog && tab === 'cities' && <CitiesTable catalog={catalog} onEdit={edit} />}
         {catalog && tab === 'categories' && <CategoriesTable catalog={catalog} onEdit={edit} />}
       </Tabs>
       {catalog && editing && (
-        <EditDialog
-          editing={editing}
-          catalog={catalog}
-          onClose={() => setEditing(null)}
-          onDone={closeAndReload}
-        />
+        <EditDialog editing={editing} catalog={catalog} onClose={close} onDone={closeAndReload} />
       )}
     </>
   )
@@ -158,7 +182,7 @@ function EditButton({ name, onClick }: { name: string; onClick: () => void }) {
   const { t } = useTranslation()
   return (
     <Button
-      variant="light"
+      variant="secondary"
       size="sm"
       onClick={onClick}
       aria-label={t('catalog.editLabel', { name })}
@@ -177,6 +201,36 @@ function TableWrap({ label, children }: { label: string; children: ReactNode }) 
   )
 }
 
+/** Строка справочника на телефоне: таблица там не помещается, поэтому карточки. */
+interface Card {
+  id: string
+  title: string
+  lines: string[]
+  badge?: ReactNode
+}
+
+function CardList({ label, cards }: { label: string; cards: Card[] }) {
+  return (
+    <ul className="catalog-cards" aria-label={label}>
+      {cards.map((c) => (
+        <li key={c.id}>
+          <div className="catalog-card-head">
+            <strong>{c.title}</strong>
+            {c.badge}
+          </div>
+          {c.lines.map((line, i) => (
+            <p key={i} className="muted">
+              {line}
+            </p>
+          ))}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const ORDER = { numeric: true } as const
+
 function Empty({ table }: { table: CatalogTable }) {
   const { t } = useTranslation()
   return (
@@ -186,9 +240,13 @@ function Empty({ table }: { table: CatalogTable }) {
   )
 }
 
-function LocationsTable({ catalog, onEdit }: TableProps) {
+function LocationsTable({
+  catalog,
+  onEdit,
+  search,
+  onSearch,
+}: TableProps & { search: string; onSearch: (value: string) => void }) {
   const { t } = useTranslation()
-  const [search, setSearch] = useState('')
   const names = useMemo(() => {
     const of = <T extends { id: string; name: string }>(list: T[]) =>
       new Map(list.map((x) => [x.id, x.name]))
@@ -213,7 +271,9 @@ function LocationsTable({ catalog, onEdit }: TableProps) {
         limit: l.check_limit ?? brand?.check_limit ?? 0,
       }
     })
-    .sort((a, b) => a.city.localeCompare(b.city, 'ru') || a.label.localeCompare(b.label, 'ru'))
+    .sort(
+      (a, b) => a.city.localeCompare(b.city, 'ru') || a.label.localeCompare(b.label, 'ru', ORDER),
+    )
 
   if (rows.length === 0) return <Empty table="locations" />
   const needle = search.trim().toLowerCase()
@@ -228,11 +288,28 @@ function LocationsTable({ catalog, onEdit }: TableProps) {
         type="search"
         placeholder={t('catalog.searchPlaceholder')}
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        onChange={(e) => onSearch(e.target.value)}
         className="catalog-search"
       />
       {shown.length === 0 ? (
         <EmptyState icon="pin" title={t('catalog.noResults')} text={t('catalog.noResultsText')} />
+      ) : !onEdit ? (
+        <CardList
+          label={t('catalog.tabs.locations')}
+          cards={shown.map((r) => ({
+            id: r.location.id,
+            title: r.label,
+            lines: [
+              `${r.city} · ${r.curator ?? t('catalog.noCurator')}`,
+              `${r.questionnaire ?? t('catalog.none')} · ${formatMoney(r.limit)}`,
+            ],
+            badge: (
+              <Badge tone={r.location.status === 'active' ? 'soft' : 'sand'}>
+                {t(`catalog.status.${r.location.status}`)}
+              </Badge>
+            ),
+          }))}
+        />
       ) : (
         <TableWrap label={t('catalog.tabs.locations')}>
           <table className="table">
@@ -247,11 +324,9 @@ function LocationsTable({ catalog, onEdit }: TableProps) {
                   {t('catalog.col.limit')}
                 </th>
                 <th scope="col">{t('catalog.col.status')}</th>
-                {onEdit && (
-                  <th scope="col">
-                    <span className="visually-hidden">{t('catalog.col.actions')}</span>
-                  </th>
-                )}
+                <th scope="col">
+                  <span className="visually-hidden">{t('catalog.col.actions')}</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -269,14 +344,12 @@ function LocationsTable({ catalog, onEdit }: TableProps) {
                       {t(`catalog.status.${r.location.status}`)}
                     </Badge>
                   </td>
-                  {onEdit && (
-                    <td className="num">
-                      <EditButton
-                        name={r.label}
-                        onClick={() => onEdit({ table: 'locations', record: r.location })}
-                      />
-                    </td>
-                  )}
+                  <td className="num">
+                    <EditButton
+                      name={r.label}
+                      onClick={() => onEdit({ table: 'locations', record: r.location })}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -291,6 +364,29 @@ function BrandsTable({ catalog, onEdit }: TableProps) {
   const { t } = useTranslation()
   if (catalog.brands.length === 0) return <Empty table="brands" />
   const questionnaire = new Map(catalog.questionnaires.map((q) => [q.id, q.name]))
+  const requirements = (b: Brand) =>
+    b.visit_requirements.length
+      ? b.visit_requirements.join(t('catalog.requirementsJoin'))
+      : t('catalog.noRequirements')
+  const questionnaireOf = (b: Brand) =>
+    (b.questionnaire_id && questionnaire.get(b.questionnaire_id)) || t('catalog.none')
+  const locations = (b: Brand) => catalog.locations.filter((l) => l.brand_id === b.id).length
+  if (!onEdit) {
+    return (
+      <CardList
+        label={t('catalog.tabs.brands')}
+        cards={catalog.brands.map((b) => ({
+          id: b.id,
+          title: b.name,
+          lines: [
+            `${questionnaireOf(b)} · ${formatMoney(b.check_limit)}`,
+            requirements(b),
+            t('catalog.locationsCount', { count: locations(b) }),
+          ],
+        }))}
+      />
+    )
+  }
   return (
     <section className="card">
       <TableWrap label={t('catalog.tabs.brands')}>
@@ -307,38 +403,25 @@ function BrandsTable({ catalog, onEdit }: TableProps) {
               <th scope="col" className="num">
                 {t('catalog.col.locations')}
               </th>
-              {onEdit && (
-                <th scope="col">
-                  <span className="visually-hidden">{t('catalog.col.actions')}</span>
-                </th>
-              )}
+              <th scope="col">
+                <span className="visually-hidden">{t('catalog.col.actions')}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {catalog.brands.map((b) => (
               <tr key={b.id}>
                 <th scope="row">{b.name}</th>
-                <td>
-                  {(b.questionnaire_id && questionnaire.get(b.questionnaire_id)) ??
-                    t('catalog.none')}
-                </td>
+                <td>{questionnaireOf(b)}</td>
                 <td className="num nowrap">{formatMoney(b.check_limit)}</td>
-                <td className="muted">
-                  {b.visit_requirements.length
-                    ? b.visit_requirements.join(' + ')
-                    : t('catalog.noRequirements')}
-                </td>
+                <td className="muted">{requirements(b)}</td>
+                <td className="num">{locations(b)}</td>
                 <td className="num">
-                  {catalog.locations.filter((l) => l.brand_id === b.id).length}
+                  <EditButton
+                    name={b.name}
+                    onClick={() => onEdit({ table: 'brands', record: b })}
+                  />
                 </td>
-                {onEdit && (
-                  <td className="num">
-                    <EditButton
-                      name={b.name}
-                      onClick={() => onEdit({ table: 'brands', record: b })}
-                    />
-                  </td>
-                )}
               </tr>
             ))}
           </tbody>
@@ -352,6 +435,28 @@ function CitiesTable({ catalog, onEdit }: TableProps) {
   const { t } = useTranslation()
   if (catalog.cities.length === 0) return <Empty table="cities" />
   const active = catalog.people.filter((p) => p.status === 'active')
+  const curatorsIn = (id: string) => active.filter((p) => p.role === 'curator' && p.city_id === id)
+  const curatorNames = (id: string) =>
+    curatorsIn(id)
+      .map((p) => p.full_name)
+      .join(', ') || t('catalog.noCurator')
+  const agents = (id: string) => active.filter((p) => p.role === 'agent' && p.city_id === id).length
+  const locations = (id: string) => catalog.locations.filter((l) => l.city_id === id).length
+  if (!onEdit) {
+    return (
+      <CardList
+        label={t('catalog.tabs.cities')}
+        cards={catalog.cities.map((c) => ({
+          id: c.id,
+          title: c.name,
+          lines: [
+            curatorNames(c.id),
+            `${t('catalog.locationsCount', { count: locations(c.id) })} · ${t('catalog.agentsCount', { count: agents(c.id) })}`,
+          ],
+        }))}
+      />
+    )
+  }
   return (
     <section className="card">
       <TableWrap label={t('catalog.tabs.cities')}>
@@ -367,38 +472,26 @@ function CitiesTable({ catalog, onEdit }: TableProps) {
               <th scope="col" className="num">
                 {t('catalog.col.agents')}
               </th>
-              {onEdit && (
-                <th scope="col">
-                  <span className="visually-hidden">{t('catalog.col.actions')}</span>
-                </th>
-              )}
+              <th scope="col">
+                <span className="visually-hidden">{t('catalog.col.actions')}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {catalog.cities.map((c) => {
-              const curators = active.filter((p) => p.role === 'curator' && p.city_id === c.id)
+              const hasCurators = curatorsIn(c.id).length > 0
               return (
                 <tr key={c.id}>
                   <th scope="row">{c.name}</th>
+                  <td className="num">{locations(c.id)}</td>
+                  <td className={hasCurators ? undefined : 'muted'}>{curatorNames(c.id)}</td>
+                  <td className="num">{agents(c.id)}</td>
                   <td className="num">
-                    {catalog.locations.filter((l) => l.city_id === c.id).length}
+                    <EditButton
+                      name={c.name}
+                      onClick={() => onEdit({ table: 'cities', record: c })}
+                    />
                   </td>
-                  <td className={curators.length ? undefined : 'muted'}>
-                    {curators.length
-                      ? curators.map((p) => p.full_name).join(', ')
-                      : t('catalog.noCurator')}
-                  </td>
-                  <td className="num">
-                    {active.filter((p) => p.role === 'agent' && p.city_id === c.id).length}
-                  </td>
-                  {onEdit && (
-                    <td className="num">
-                      <EditButton
-                        name={c.name}
-                        onClick={() => onEdit({ table: 'cities', record: c })}
-                      />
-                    </td>
-                  )}
                 </tr>
               )
             })}
@@ -413,6 +506,27 @@ function CitiesTable({ catalog, onEdit }: TableProps) {
 function CategoriesTable({ catalog, onEdit }: TableProps) {
   const { t } = useTranslation()
   if (catalog.categories.length === 0) return <Empty table="categories" />
+  const status = (c: Category) => (
+    <Badge tone={c.is_active ? 'soft' : 'sand'}>
+      {t(`catalog.status.${c.is_active ? 'active' : 'hidden'}`)}
+    </Badge>
+  )
+  if (!onEdit) {
+    return (
+      <CardList
+        label={t('catalog.tabs.categories')}
+        cards={catalog.categories.map((c) => ({
+          id: c.id,
+          title: `${c.code} · ${c.name}`,
+          lines: [
+            c.description ?? t('catalog.none'),
+            t('catalog.questionsCount', { count: c.questions }),
+          ],
+          badge: status(c),
+        }))}
+      />
+    )
+  }
   return (
     <section className="card">
       <TableWrap label={t('catalog.tabs.categories')}>
@@ -427,11 +541,9 @@ function CategoriesTable({ catalog, onEdit }: TableProps) {
                 {t('catalog.col.questions')}
               </th>
               <th scope="col">{t('catalog.col.status')}</th>
-              {onEdit && (
-                <th scope="col">
-                  <span className="visually-hidden">{t('catalog.col.actions')}</span>
-                </th>
-              )}
+              <th scope="col">
+                <span className="visually-hidden">{t('catalog.col.actions')}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -443,19 +555,13 @@ function CategoriesTable({ catalog, onEdit }: TableProps) {
                 <th scope="row">{c.name}</th>
                 <td className="muted">{c.description ?? t('catalog.none')}</td>
                 <td className="num">{c.questions}</td>
-                <td>
-                  <Badge tone={c.is_active ? 'soft' : 'sand'}>
-                    {t(`catalog.status.${c.is_active ? 'active' : 'hidden'}`)}
-                  </Badge>
+                <td>{status(c)}</td>
+                <td className="num">
+                  <EditButton
+                    name={`${c.code} · ${c.name}`}
+                    onClick={() => onEdit({ table: 'categories', record: c })}
+                  />
                 </td>
-                {onEdit && (
-                  <td className="num">
-                    <EditButton
-                      name={`${c.code} · ${c.name}`}
-                      onClick={() => onEdit({ table: 'categories', record: c })}
-                    />
-                  </td>
-                )}
               </tr>
             ))}
           </tbody>

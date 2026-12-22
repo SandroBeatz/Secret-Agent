@@ -42,13 +42,28 @@ test.describe('справочники админа', () => {
     await expect(row.getByText('Нурлан')).toBeVisible()
     await expect(row.getByText(/1\s500\sсом/)).toBeVisible()
 
-    // Локация из заданий не удаляется.
-    await page.getByRole('button', { name: 'Изменить: Нават · Ахунбаева, 129' }).click()
+    // Та же локация второй раз не заводится.
+    await page.getByRole('button', { name: 'Добавить локацию' }).click()
+    await location.getByLabel('Город').selectOption({ label: 'Ош' })
+    await location.getByLabel('Бренд').selectOption({ label: 'Капито' })
+    await location.getByLabel('Адрес').fill('ленина, 33 ')
+    await location.getByRole('button', { name: 'Сохранить' }).click()
+    await expect(location.getByText('Такая локация уже есть.')).toBeVisible()
+    await location.getByRole('button', { name: 'Отмена' }).click()
+    await location.getByRole('button', { name: 'Закрыть без сохранения' }).click()
+    await expect(location).toBeHidden()
+
+    // Локация из заданий не удаляется, город и бренд у неё не меняются.
+    const opener = page.getByRole('button', { name: 'Изменить: Нават · Ахунбаева, 129' })
+    await opener.click()
     const edit = page.getByRole('dialog')
+    await expect(edit.getByLabel('Город')).toBeDisabled()
     await edit.getByRole('button', { name: 'Удалить' }).click()
     await edit.getByRole('button', { name: 'Да, удалить' }).click()
     await expect(edit.getByText(/Удалить её нельзя — поставьте на паузу/)).toBeVisible()
     await edit.getByRole('button', { name: 'Отмена' }).click()
+    await expect(edit).toBeHidden()
+    await expect(opener).toBeFocused()
 
     for (const tab of ['Бренды', 'Категории']) {
       await page.getByRole('tab', { name: new RegExp(tab) }).click()
@@ -65,7 +80,9 @@ test.describe('справочники админа', () => {
     await page.getByRole('link', { name: 'Локации' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Локации' })).toBeVisible()
     await expect(page.getByText(/режиме просмотра/)).toBeVisible()
-    await expect(page.getByRole('rowheader', { name: 'Нават · Ахунбаева, 129' })).toBeVisible()
+    await expect(page.getByText('Нават · Ахунбаева, 129')).toBeVisible()
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await expect(page.getByText('Активна')).toBeVisible()
     await expect(page.getByRole('button', { name: /Добавить|Изменить/ })).toHaveCount(0)
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     const width = await page.evaluate(() => document.documentElement.scrollWidth)

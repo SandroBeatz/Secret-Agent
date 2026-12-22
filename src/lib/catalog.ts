@@ -30,6 +30,8 @@ export interface Location {
   check_limit: number | null
   manager_email: string | null
   status: LocationStatus
+  /** Сколько заданий на локации: с ними город и бренд не меняются. */
+  tasks: number
 }
 
 export interface Category {
@@ -64,7 +66,8 @@ export interface Catalog {
 }
 
 /** Ошибка записи. Текст для каждой — в ru.ts, `catalog.errors`. */
-export type CatalogError = 'in_use' | 'duplicate' | 'invalid' | 'forbidden' | 'network' | 'server'
+export type CatalogError =
+  'in_use' | 'duplicate' | 'invalid' | 'forbidden' | 'not_found' | 'network' | 'server'
 
 interface DbError {
   code?: string
@@ -91,6 +94,9 @@ export function catalogError(error: DbError): CatalogError {
 
 const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name, 'ru')
 
+/** Число из встроенного подсчёта PostgREST: [{ count: 3 }]. */
+const count = (value: unknown) => (value as { count: number }[] | null)?.[0]?.count ?? 0
+
 /** Всё для экрана справочников одним заходом. */
 export async function loadCatalog(): Promise<
   { data: Catalog; error: null } | { data: null; error: CatalogError }
@@ -102,9 +108,13 @@ export async function loadCatalog(): Promise<
     db
       .from('locations')
       .select(
-        'id, city_id, brand_id, address, curator_id, questionnaire_id, check_limit, manager_email, status',
+        'id, city_id, brand_id, address, curator_id, questionnaire_id, check_limit, manager_email, status, assignments(count)',
       ),
-    db.from('categories').select('id, code, name, description, is_active, questions(count)'),
+    // Категории в порядке заведения: СО, СБ, СУ, СВ, как в опроснике.
+    db
+      .from('categories')
+      .select('id, code, name, description, is_active, questions(count)')
+      .order('created_at'),
     db
       .from('profiles')
       .select('id, full_name, role, city_id, status')
@@ -119,13 +129,14 @@ export async function loadCatalog(): Promise<
     data: {
       cities: [...(cities.data ?? [])].sort(byName),
       brands: [...(brands.data ?? [])].sort(byName),
-      locations: (locations.data ?? []) as Location[],
-      categories: (categories.data ?? [])
-        .map(({ questions, ...rest }) => ({
-          ...rest,
-          questions: (questions as { count: number }[] | null)?.[0]?.count ?? 0,
-        }))
-        .sort((a, b) => a.code.localeCompare(b.code, 'ru')),
+      locations: (locations.data ?? []).map(({ assignments, ...rest }) => ({
+        ...(rest as Omit<Location, 'tasks'>),
+        tasks: count(assignments),
+      })),
+      categories: (categories.data ?? []).map(({ questions, ...rest }) => ({
+        ...rest,
+        questions: count(questions),
+      })),
       people: (people.data ?? []) as Person[],
       questionnaires: [...(questionnaires.data ?? [])].sort(byName),
     },
@@ -138,9 +149,11 @@ type Table = 'cities' | 'brands' | 'locations' | 'categories'
 type Draft = {
   cities: Omit<City, 'id'>
   brands: Omit<Brand, 'id'>
-  locations: Omit<Location, 'id'>
+  locations: Omit<Location, 'id' | 'tasks'>
   categories: Omit<Category, 'id' | 'questions'>
 }
+
+type Rows = PromiseLike<{ data: unknown[] | null; error: DbError | null }>
 
 /** Создать запись (id нет) или сохранить изменения. */
 export async function saveRecord<T extends Table>(
@@ -152,15 +165,23 @@ export async function saveRecord<T extends Table>(
   // Типы supabase-js не сводят объединение таблиц к одной: значения уже проверены типом Draft.
   const query = db.from(table) as unknown as {
     insert: (v: unknown) => PromiseLike<{ error: DbError | null }>
-    update: (v: unknown) => { eq: (c: string, v: string) => PromiseLike<{ error: DbError | null }> }
+    update: (v: unknown) => { eq: (c: string, v: string) => { select: (c: string) => Rows } }
   }
-  const { error } = id ? await query.update(values).eq('id', id) : await query.insert(values)
-  return error ? catalogError(error) : null
+  if (!id) {
+    const { error } = await query.insert(values)
+    return error ? catalogError(error) : null
+  }
+  return changed(await query.update(values).eq('id', id).select('id'))
 }
 
 export async function deleteRecord(table: Table, id: string): Promise<CatalogError | null> {
-  const { error } = await getSupabase().from(table).delete().eq('id', id)
-  return error ? catalogError(error) : null
+  return changed(await getSupabase().from(table).delete().eq('id', id).select('id'))
+}
+
+/** Правка без единой изменённой строки: запись уже удалили или RLS её не пустила. */
+function changed({ data, error }: { data: unknown[] | null; error: DbError | null }) {
+  if (error) return catalogError(error)
+  return data?.length ? null : 'not_found'
 }
 
 /** Простая проверка адреса почты управляющего: на него уйдёт отчёт заведению. */

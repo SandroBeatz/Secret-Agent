@@ -19,6 +19,8 @@ vi.mock('./supabase', () => ({
         return Object.assign(result, {
           eq: (...eqArgs: unknown[]) => chain(`${op}.eq`, eqArgs),
           in: (...inArgs: unknown[]) => chain(`${op}.in`, inArgs),
+          order: (...orderArgs: unknown[]) => chain(`${op}.order`, orderArgs),
+          select: (...selectArgs: unknown[]) => chain(`${op}.select`, selectArgs),
         })
       }
       return {
@@ -53,11 +55,29 @@ describe('загрузка справочников', () => {
       ],
     }
     const { data } = await loadCatalog()
+    // Порядок — как вернула база (по дате заведения), без пересортировки по коду.
     expect(data!.categories.map((c) => [c.code, c.questions, c.is_active])).toEqual([
+      ['СО', 12, true],
       ['СБ', 0, false],
       ['СВ', 0, true],
-      ['СО', 12, true],
     ])
+    const order = db.calls.find((c) => c.table === 'categories' && c.op === 'select.order')
+    expect(order?.args).toEqual(['created_at'])
+  })
+
+  it('у локации есть число заданий: с ними город и бренд не меняются', async () => {
+    db.answers.locations = {
+      data: [
+        { id: 'l1', assignments: [{ count: 3 }] },
+        { id: 'l2', assignments: [] },
+      ],
+    }
+    const { data } = await loadCatalog()
+    expect(data!.locations.map((l) => [l.id, l.tasks])).toEqual([
+      ['l1', 3],
+      ['l2', 0],
+    ])
+    expect(data!.locations[0]).not.toHaveProperty('assignments')
   })
 
   it('люди: только кураторы и агенты, админ не попадает в выбор куратора', async () => {
@@ -89,12 +109,14 @@ describe('загрузка справочников', () => {
 
 describe('запись справочников', () => {
   it('без id — вставка, с id — правка именно этой записи', async () => {
+    db.answers.cities = { data: [{ id: 'c1' }] }
     expect(await saveRecord('cities', null, { name: 'Каракол' })).toBeNull()
     expect(await saveRecord('cities', 'c1', { name: 'Бишкек' })).toBeNull()
     expect(db.calls).toEqual([
       { table: 'cities', op: 'insert', args: [{ name: 'Каракол' }] },
       { table: 'cities', op: 'update', args: [{ name: 'Бишкек' }] },
       { table: 'cities', op: 'update.eq', args: ['id', 'c1'] },
+      { table: 'cities', op: 'update.eq.select', args: ['id'] },
     ])
   })
 
@@ -104,7 +126,16 @@ describe('запись справочников', () => {
     expect(db.calls.map((c) => [c.op, c.args])).toEqual([
       ['delete', []],
       ['delete.eq', ['id', 'l1']],
+      ['delete.eq.select', ['id']],
     ])
+  })
+
+  it('правка или удаление без единой строки — запись пропала или нет прав', async () => {
+    db.answers.cities = { data: [] }
+    expect(await saveRecord('cities', 'c1', { name: 'Бишкек' })).toBe('not_found')
+    expect(await deleteRecord('cities', 'c1')).toBe('not_found')
+    db.answers.cities = { data: [{ id: 'c1' }] }
+    expect(await deleteRecord('cities', 'c1')).toBeNull()
   })
 
   it('отказы базы переводятся в понятные ошибки', async () => {
