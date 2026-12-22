@@ -365,6 +365,39 @@ set local role authenticated;
 select pg_temp.throws($q$select public.rls_test_probe()$q$, 'permission denied');
 reset role;
 
+-- Права ролей на таблицы одинаковы в hosted-проекте и в локальном CLI (миграция grants).
+create temp view public_tables as
+  select c.oid, c.relname from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r';
+select pg_temp.ok(not exists (
+  select 1 from public_tables where not has_table_privilege('authenticated', oid, 'select')
+), 'вошедший может читать каждую таблицу (строки отбирают политики)');
+select pg_temp.ok(not exists (
+  select 1 from public_tables
+  where has_table_privilege('authenticated', oid, 'truncate')
+     or has_table_privilege('anon', oid, 'select')
+), 'ни truncate у вошедшего, ни чтения у гостя');
+select pg_temp.ok(not exists (
+  select 1 from public_tables
+  where not has_table_privilege('service_role', oid, 'select, insert, update, delete')
+), 'сервер работает со всеми таблицами');
+-- Запись целиком в таблицу (не по колонкам): только задания плана.
+select pg_temp.ok(
+  (select array_agg(relname order by relname) from public_tables
+   where relname in ('payouts', 'audit_log', 'notifications', 'profiles', 'reports',
+                     'assignments', 'permissions', 'role_permissions')
+     and (has_table_privilege('authenticated', oid, 'insert')
+       or has_table_privilege('authenticated', oid, 'update')))
+  = array['assignments']::name[],
+  'на выплаты, журнал, уведомления, профили, отчёты и права клиенту записи всей строки нет');
+select pg_temp.ok(
+  has_column_privilege('authenticated', 'public.reports', 'review', 'update')
+  and not has_column_privilege('authenticated', 'public.reports', 'score_points', 'update')
+  and not has_column_privilege('authenticated', 'public.reports', 'submitted_at', 'insert')
+  and has_column_privilege('authenticated', 'public.notifications', 'read_at', 'update')
+  and not has_column_privilege('authenticated', 'public.profiles', 'curator_id', 'update'),
+  'права по колонкам: черновик отчёта — да, баллы и отправка — нет');
+
 -- У каждой таблицы public есть хотя бы одна политика.
 select pg_temp.ok(not exists (
   select 1 from pg_tables t
