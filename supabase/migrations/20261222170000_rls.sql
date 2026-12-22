@@ -44,6 +44,23 @@ language sql stable security definer set search_path = '' as $$
   )
 $$;
 
+-- Содержимое отчёта (ответы, фото, чек) видно: админу; агенту задания; куратору —
+-- только после отправки (SPEC, раздел 5: куратор проверяет сданные отчёты).
+create function public.can_see_report(assignment uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.assignments a
+    where a.id = assignment
+      and (
+        public.has_permission('reports.review_admin')
+        or (public.has_permission('reports.review_curator') and a.curator_id = auth.uid()
+            and a.status in ('curator_review', 'admin_review', 'approved', 'returned'))
+        or (public.has_permission('reports.fill') and a.agent_id = auth.uid()
+            and a.status <> 'planned')
+      )
+  )
+$$;
+
 -- Агент может править отчёт своего задания: пока он не отправлен или после возврата.
 create function public.agent_can_edit(assignment uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -56,9 +73,11 @@ language sql stable security definer set search_path = '' as $$
   )
 $$;
 
+-- Задание отчёта — только если задание видно: иначе через RPC узнавали бы чужие id.
 create function public.report_assignment(report uuid) returns uuid
 language sql stable security definer set search_path = '' as $$
-  select assignment_id from public.reports where id = report
+  select assignment_id from public.reports
+  where id = report and public.can_see_assignment(assignment_id)
 $$;
 
 -- Локация видна: тому, кто ведёт справочники или план; её текущему куратору и
@@ -100,6 +119,7 @@ $$;
 
 revoke execute on function
   public.can_see_assignment(uuid),
+  public.can_see_report(uuid),
   public.agent_can_edit(uuid),
   public.report_assignment(uuid),
   public.can_see_location(uuid),
@@ -109,6 +129,7 @@ from public, anon;
 
 grant execute on function
   public.can_see_assignment(uuid),
+  public.can_see_report(uuid),
   public.agent_can_edit(uuid),
   public.report_assignment(uuid),
   public.can_see_location(uuid),
@@ -175,16 +196,16 @@ create policy profiles_update on public.profiles for update to authenticated
     or ((select public.has_permission('team.agents.manage')) and curator_id = (select auth.uid()))
   );
 
--- Свой статус меняет только тот, кто ведёт кураторов: иначе куратор отключил бы
--- себя, а отключённый — включил. Серверные функции (не authenticated) не ограничены.
+-- Свой статус через клиент не меняет никто: куратор отключил бы себя, отключённый —
+-- включил, а единственный админ, отключив себя, остался бы без входа.
+-- Серверные функции (не authenticated) не ограничены.
 create function public.profiles_guard_client() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if current_user = 'authenticated'
      and new.status is distinct from old.status
-     and new.id = auth.uid()
-     and not public.has_permission('team.curators.manage') then
-    raise exception 'Свой статус меняет только администратор' using errcode = '42501';
+     and new.id = auth.uid() then
+    raise exception 'Свой статус через приложение не меняется' using errcode = '42501';
   end if;
   return new;
 end $$;
@@ -222,7 +243,8 @@ $$;
 
 create function public.question_version(question uuid) returns uuid
 language sql stable security definer set search_path = '' as $$
-  select version_id from public.questions where id = question
+  select version_id from public.questions
+  where id = question and public.version_is_readable(version_id)
 $$;
 
 revoke execute on function public.version_is_readable(uuid), public.question_version(uuid) from public, anon;
@@ -262,8 +284,16 @@ create policy periods_update on public.periods for update to authenticated
 -- статусов — серверные функции (#16). Удалить можно только пустое задание плана.
 revoke update, truncate on public.assignments from authenticated;
 
+-- Условие по колонкам самой строки, а не через can_see_assignment: иначе
+-- insert ... returning (supabase-js .insert().select()) не видел бы новую строку.
+-- Должно совпадать с can_see_assignment.
 create policy assignments_read on public.assignments for select to authenticated
-  using (public.can_see_assignment(id));
+  using (
+    (select public.has_permission('plan.manage'))
+    or ((select public.has_permission('reports.review_curator')) and curator_id = (select auth.uid()))
+    or ((select public.has_permission('reports.fill')) and agent_id = (select auth.uid())
+        and status <> 'planned')
+  );
 create policy assignments_insert on public.assignments for insert to authenticated
   with check (
     (select public.has_permission('plan.manage')) and status = 'planned' and agent_id is null
@@ -330,18 +360,25 @@ grant update (waiter_name, visit_started_at, visit_ended_at, guests, review,
   on public.reports to authenticated;
 
 create policy reports_read on public.reports for select to authenticated
-  using (public.can_see_assignment(assignment_id));
+  using (public.can_see_report(assignment_id));
+-- Фото чека лежит в папке своего задания, как и остальные фото.
 create policy reports_insert on public.reports for insert to authenticated
-  with check (public.agent_can_edit(assignment_id));
+  with check (
+    public.agent_can_edit(assignment_id)
+    and (receipt_path is null or public.storage_assignment(receipt_path) = assignment_id)
+  );
 create policy reports_update on public.reports for update to authenticated
   using (public.agent_can_edit(assignment_id))
-  with check (public.agent_can_edit(assignment_id));
+  with check (
+    public.agent_can_edit(assignment_id)
+    and (receipt_path is null or public.storage_assignment(receipt_path) = assignment_id)
+  );
 
 revoke truncate on public.answers, public.photos from authenticated;
 revoke update on public.photos from authenticated;
 
 create policy answers_read on public.answers for select to authenticated
-  using (public.can_see_assignment(public.report_assignment(report_id)));
+  using (public.can_see_report(public.report_assignment(report_id)));
 create policy answers_insert on public.answers for insert to authenticated
   with check (public.agent_can_edit(public.report_assignment(report_id)));
 create policy answers_update on public.answers for update to authenticated
@@ -352,7 +389,7 @@ create policy answers_delete on public.answers for delete to authenticated
 
 -- Путь фото начинается с id задания: по нему же проверяется хранилище.
 create policy photos_read on public.photos for select to authenticated
-  using (public.can_see_assignment(public.report_assignment(report_id)));
+  using (public.can_see_report(public.report_assignment(report_id)));
 create policy photos_insert on public.photos for insert to authenticated
   with check (
     public.agent_can_edit(public.report_assignment(report_id))
@@ -392,15 +429,20 @@ create policy audit_log_read on public.audit_log for select to authenticated
   using ((select public.has_permission('reports.review_admin')));
 
 -- ─── Хранилище фото и чеков ──────────────────────────────────────────────────
--- Закрытый бакет. Путь: <id задания>/<файл>. Читают те, кому видно задание;
--- кладут и удаляют — агент, пока может править отчёт.
+-- Закрытый бакет. Путь: <id задания>/<файл>. Читают те, кому виден отчёт;
+-- кладут, перезаписывают и удаляют — агент, пока может править отчёт.
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('reports', 'reports', false, 10485760, array['image/jpeg', 'image/png', 'image/webp'])
 on conflict (id) do nothing;
 
 create policy reports_files_read on storage.objects for select to authenticated
-  using (bucket_id = 'reports' and public.can_see_assignment(public.storage_assignment(name)));
+  using (bucket_id = 'reports' and public.can_see_report(public.storage_assignment(name)));
+-- Перезапись (upsert) нужна для повторной досылки фото после обрыва связи.
+-- Перенести файл в чужое задание нельзя: WITH CHECK проверяет новый путь.
+create policy reports_files_update on storage.objects for update to authenticated
+  using (bucket_id = 'reports' and public.agent_can_edit(public.storage_assignment(name)))
+  with check (bucket_id = 'reports' and public.agent_can_edit(public.storage_assignment(name)));
 create policy reports_files_insert on storage.objects for insert to authenticated
   with check (bucket_id = 'reports' and public.agent_can_edit(public.storage_assignment(name)));
 create policy reports_files_delete on storage.objects for delete to authenticated
