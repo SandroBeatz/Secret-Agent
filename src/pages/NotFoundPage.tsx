@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { ButtonLink } from '../components/Button'
 
 export function NotFoundPage() {
   const { t } = useTranslation()
@@ -10,9 +10,9 @@ export function NotFoundPage() {
       <section className="card">
         <h1>{t('notFound.title')}</h1>
         <p className="muted">{t('notFound.text')}</p>
-        <Link className="button" to="/">
+        <ButtonLink size="lg" to="/">
           {t('notFound.home')}
-        </Link>
+        </ButtonLink>
       </section>
     </main>
   )
