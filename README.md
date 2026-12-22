@@ -27,9 +27,10 @@ npm run dev
 |---|---|
 | `supabase db start` | Локальный Postgres с миграциями и тестовыми данными. Нужен Docker |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/schema.test.sql` | Проверки схемы |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/rls.test.sql` | Проверки прав доступа: что видит и меняет каждая роль |
 | `npm run db:types` | Типы TypeScript из схемы проекта Supabase в `src/lib/database.types.ts`. Нужен `supabase link` |
 
-Изменения схемы — только новой миграцией, старые не правятся. Проверки схемы идут в GitHub Actions вместе с остальными.
+Права доступа задаёт RLS в миграции `rls`: новую таблицу закрывайте политиками там же, где создаёте, а новой функции выдавайте право вызова явно (по умолчанию его нет ни у кого). Изменения схемы — только новой миграцией, старые не правятся. Проверки схемы идут в GitHub Actions вместе с остальными.
 
 ## Развёртывание
 
