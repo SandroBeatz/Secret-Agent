@@ -5,3 +5,4 @@ package-lock.json
 docs
 public
 *.md
+src/lib/database.types.ts
