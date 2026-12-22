@@ -124,9 +124,11 @@ select pg_temp.ok(public.note_invite_attempt('1.2.3.4'), 'через 15 мину
 
 -- Сброс пароля закрывает все входы агента, чужие не трогает.
 reset role;
-insert into auth.sessions (user_id) values
-  ('30000000-0000-0000-0000-000000000001'), ('30000000-0000-0000-0000-000000000001'),
-  ('30000000-0000-0000-0000-000000000003');
+-- В настоящей auth.sessions у id нет значения по умолчанию.
+insert into auth.sessions (id, user_id) values
+  (gen_random_uuid(), '30000000-0000-0000-0000-000000000001'),
+  (gen_random_uuid(), '30000000-0000-0000-0000-000000000001'),
+  (gen_random_uuid(), '30000000-0000-0000-0000-000000000003');
 set local role service_role;
 select public.revoke_agent_sessions('30000000-0000-0000-0000-000000000001');
 reset role;
