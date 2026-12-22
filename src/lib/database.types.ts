@@ -942,6 +942,12 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      agent_can_edit: { Args: { assignment: string }; Returns: boolean }
+      can_plan_assignment: { Args: { assignment: string }; Returns: boolean }
+      can_see_assignment: { Args: { assignment: string }; Returns: boolean }
+      can_see_location: { Args: { location: string }; Returns: boolean }
+      can_see_profile: { Args: { profile: string }; Returns: boolean }
+      can_see_report: { Args: { assignment: string }; Returns: boolean }
       ensure_period: {
         Args: { day: string }
         Returns: {
@@ -963,6 +969,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Database["public"]["Enums"]["user_role"]
       }
+      question_version: { Args: { question: string }; Returns: string }
+      report_assignment: { Args: { report: string }; Returns: string }
+      storage_assignment: { Args: { name: string }; Returns: string }
+      version_is_readable: { Args: { version: string }; Returns: boolean }
     }
     Enums: {
       assignment_status:
