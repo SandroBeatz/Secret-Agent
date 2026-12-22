@@ -29,6 +29,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/schema.test.sql` | Проверки схемы |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/rls.test.sql` | Проверки прав доступа: что видит и меняет каждая роль |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/invites.test.sql` | Проверки приглашений агентов |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/catalog.test.sql` | Проверки справочников: удаление, повторы, куратор локации |
 | `cd supabase/functions && deno test` | Тесты серверных функций (Edge Functions) |
 | `npm run db:types` | Типы TypeScript из схемы проекта Supabase в `src/lib/database.types.ts`. Нужен `supabase link` |
 

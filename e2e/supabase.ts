@@ -72,6 +72,130 @@ function profileOf(id: string) {
 const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
+type Row = Record<string, unknown> & { id: string }
+
+/** Справочники для e2e (#10). Локация L1 уже есть в заданиях: удалить её нельзя. */
+function catalogTables(): Record<string, Row[]> {
+  return {
+    cities: [
+      { id: 'c1', name: 'Бишкек' },
+      { id: 'c2', name: 'Ош' },
+    ],
+    brands: [
+      {
+        id: 'b1',
+        name: 'Нават',
+        questionnaire_id: 'q1',
+        check_limit: 2000,
+        visit_requirements: ['горячее', 'десерт', 'напиток'],
+      },
+      {
+        id: 'b2',
+        name: 'Капито',
+        questionnaire_id: null,
+        check_limit: 1500,
+        visit_requirements: [],
+      },
+    ],
+    locations: [
+      {
+        id: 'l1',
+        city_id: 'c1',
+        brand_id: 'b1',
+        address: 'Ахунбаева, 129',
+        curator_id: USERS.curator.id,
+        questionnaire_id: null,
+        check_limit: null,
+        manager_email: null,
+        status: 'active',
+      },
+    ],
+    categories: [
+      {
+        id: 'k1',
+        code: 'СО',
+        name: 'Обслуживание',
+        description: 'Официант и зал',
+        is_active: true,
+        questions: [{ count: 12 }],
+      },
+      {
+        id: 'k2',
+        code: 'СБ',
+        name: 'Безопасность',
+        description: null,
+        is_active: true,
+        questions: [{ count: 0 }],
+      },
+    ],
+    questionnaires: [{ id: 'q1', name: 'Нават — основной' }],
+    people: [
+      {
+        id: USERS.curator.id,
+        full_name: 'Айгерим',
+        role: 'curator',
+        city_id: 'c1',
+        status: 'active',
+      },
+      { id: 'p-osh', full_name: 'Нурлан', role: 'curator', city_id: 'c2', status: 'active' },
+      {
+        id: USERS.agent.id,
+        full_name: 'Агент Первый',
+        role: 'agent',
+        city_id: 'c1',
+        status: 'active',
+      },
+    ],
+  }
+}
+
+/** Что ещё ссылается на запись: тогда база отвечает 23503. */
+function referenced(tables: Record<string, Row[]>, table: string, id: string) {
+  if (table === 'locations') return id === 'l1'
+  if (table === 'brands') return tables.locations!.some((l) => l.brand_id === id)
+  if (table === 'cities')
+    return [...tables.locations!, ...tables.people!].some((r) => r.city_id === id)
+  if (table === 'categories')
+    return (
+      (tables.categories!.find((c) => c.id === id)?.questions as { count: number }[])[0]!.count > 0
+    )
+  return false
+}
+
+const UNIQUE: Record<string, string> = { cities: 'name', brands: 'name', categories: 'code' }
+
+async function restTable(route: Route, tables: Record<string, Row[]>, table: string) {
+  const request = route.request()
+  const url = new URL(request.url())
+  const rows = tables[table]!
+  const id = url.searchParams.get('id')?.replace(/^eq\./, '')
+  const method = request.method()
+  if (method === 'GET') return json(route, 200, rows)
+  if (method === 'DELETE') {
+    if (referenced(tables, table, id!)) {
+      return json(route, 409, { code: '23503', message: 'violates foreign key constraint' })
+    }
+    tables[table] = rows.filter((r) => r.id !== id)
+    return route.fulfill({ status: 204 })
+  }
+  const body = request.postDataJSON() as Record<string, unknown>
+  const key = UNIQUE[table]
+  if (key && rows.some((r) => r.id !== id && r[key] === body[key])) {
+    return json(route, 409, { code: '23505', message: 'duplicate key value' })
+  }
+  if (method === 'POST') {
+    const extra = table === 'categories' ? { questions: [{ count: 0 }] } : {}
+    rows.push({ ...body, ...extra, id: `new-${rows.length + 1}` })
+    return route.fulfill({ status: 201 })
+  }
+  if (method === 'PATCH') {
+    const row = rows.find((r) => r.id === id)
+    if (row) Object.assign(row, body)
+    return route.fulfill({ status: 204 })
+  }
+  return json(route, 405, {})
+}
+
 /** Перехватывает запросы к Supabase. Вызывайте до page.goto. */
 /** Действующий код приглашения для агента из USERS. Любой другой код — «не найдена». */
 export const INVITE_CODE = 'ABCD-EFGH-JKMN-PQRS'
@@ -83,6 +207,7 @@ export async function fakeSupabase(page: Page) {
     [...Object.values(USERS), DEACTIVATED].map((u) => [u.email, u.password]),
   )
   let inviteUsed = false
+  const tables = catalogTables()
   await page.route(`${SUPABASE_URL}/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -135,6 +260,14 @@ export async function fakeSupabase(page: Page) {
     if (url.pathname === '/auth/v1/recover') {
       calls.recover.push((request.postDataJSON() as { email: string }).email)
       return json(route, 200, {})
+    }
+    const table = /^\/rest\/v1\/(cities|brands|locations|categories|questionnaires)$/.exec(
+      url.pathname,
+    )?.[1]
+    if (table) return restTable(route, tables, table)
+    // Список людей для справочников: запрос без id.
+    if (url.pathname === '/rest/v1/profiles' && !url.searchParams.has('id')) {
+      return json(route, 200, tables.people)
     }
     if (url.pathname === '/rest/v1/profiles') {
       const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? ''

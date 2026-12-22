@@ -1,0 +1,500 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '../../components/Button'
+import { Dialog } from '../../components/Dialog'
+import { SelectField, TextAreaField, TextField } from '../../components/Field'
+import {
+  deleteRecord,
+  isEmail,
+  parseRequirements,
+  saveRecord,
+  type Brand,
+  type Catalog,
+  type CatalogError,
+  type Category,
+  type City,
+  type Location,
+  curatorsOf,
+} from '../../lib/catalog'
+import { formatMoney } from '../../lib/format'
+import { focusFirstInvalid } from '../../lib/forms'
+
+export type CatalogTable = 'locations' | 'brands' | 'cities' | 'categories'
+
+/** Что открыто в окне: новая запись или существующая. */
+export type Editing =
+  | { table: 'locations'; record: Location | null }
+  | { table: 'brands'; record: Brand | null }
+  | { table: 'cities'; record: City | null }
+  | { table: 'categories'; record: Category | null }
+
+type Errors = Record<string, string | undefined>
+
+interface ShellProps {
+  table: CatalogTable
+  /** Имя записи для подтверждения удаления; null — запись новая. */
+  name: string | null
+  /** Почему удалить нельзя (вместо кнопки «Удалить»). */
+  deleteBlocked?: string
+  onClose: () => void
+  onSave: () => Promise<CatalogError | 'invalid_form' | null>
+  onDelete: () => Promise<CatalogError | null>
+  onDone: () => void
+  children: ReactNode
+}
+
+/** Общее у всех окон справочника: сохранение, удаление с подтверждением, ошибки базы. */
+function FormShell({
+  table,
+  name,
+  deleteBlocked,
+  onClose,
+  onSave,
+  onDelete,
+  onDone,
+  children,
+}: ShellProps) {
+  const { t } = useTranslation()
+  const [pending, setPending] = useState<'save' | 'delete' | null>(null)
+  const [confirm, setConfirm] = useState(false)
+  const [problem, setProblem] = useState<CatalogError | null>(null)
+
+  function message(error: CatalogError) {
+    if (error === 'in_use' || error === 'duplicate') return t(`catalog.errors.${error}.${table}`)
+    return t(`catalog.errors.${error}`)
+  }
+
+  async function run(kind: 'save' | 'delete', form?: HTMLFormElement) {
+    if (pending) return
+    setProblem(null)
+    setPending(kind)
+    const error = kind === 'save' ? await onSave() : await onDelete()
+    setPending(null)
+    if (error === 'invalid_form') {
+      if (form) focusFirstInvalid(form)
+      return
+    }
+    if (error) {
+      setProblem(error)
+      setConfirm(false)
+      return
+    }
+    onDone()
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void run('save', event.currentTarget)
+  }
+
+  const title = t(`catalog.editTitle.${table}`)
+  return (
+    <Dialog open onClose={onClose} title={name ? `${title}: ${name}` : t(`catalog.add.${table}`)}>
+      <form className="stack" onSubmit={submit} noValidate>
+        {children}
+        {name && deleteBlocked && <p className="field-hint">{deleteBlocked}</p>}
+        {confirm && name && (
+          <p className="auth-notice auth-notice-error" role="alert">
+            {t('catalog.deleteConfirm', { name })}
+          </p>
+        )}
+        {problem && (
+          <p className="auth-notice auth-notice-error" role="alert">
+            {message(problem)}
+          </p>
+        )}
+        <div className="dialog-actions">
+          {name && !deleteBlocked && (
+            <Button
+              variant="danger"
+              className="dialog-delete"
+              loading={pending === 'delete'}
+              onClick={() => (confirm ? void run('delete') : setConfirm(true))}
+            >
+              {confirm ? t('catalog.deleteSure') : t('catalog.delete')}
+            </Button>
+          )}
+          <Button variant="light" onClick={onClose}>
+            {t('catalog.cancel')}
+          </Button>
+          <Button type="submit" loading={pending === 'save'}>
+            {t('catalog.save')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+interface FormProps<T> {
+  record: T | null
+  catalog: Catalog
+  onClose: () => void
+  onDone: () => void
+}
+
+function useRequired() {
+  const { t } = useTranslation()
+  return (value: string) => (value.trim() ? undefined : t('catalog.invalid.required'))
+}
+
+/** «2000» → 2000, «» → null, иначе undefined (ошибка). */
+function parseLimit(text: string): number | null | undefined {
+  const clean = text.replace(/\s/g, '')
+  if (!clean) return null
+  return /^\d{1,7}$/.test(clean) ? Number(clean) : undefined
+}
+
+const hasErrors = (errors: Errors) => Object.values(errors).some(Boolean)
+
+export function CityForm({ record, onClose, onDone }: FormProps<City>) {
+  const { t } = useTranslation()
+  const required = useRequired()
+  const [name, setName] = useState(record?.name ?? '')
+  const [errors, setErrors] = useState<Errors>({})
+
+  return (
+    <FormShell
+      table="cities"
+      name={record?.name ?? null}
+      onClose={onClose}
+      onDone={onDone}
+      onDelete={() => deleteRecord('cities', record!.id)}
+      onSave={async () => {
+        const next = { name: required(name) }
+        setErrors(next)
+        if (hasErrors(next)) return 'invalid_form'
+        return saveRecord('cities', record?.id ?? null, { name: name.trim() })
+      }}
+    >
+      <TextField
+        label={t('catalog.field.name')}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        error={errors.name}
+        autoComplete="off"
+      />
+    </FormShell>
+  )
+}
+
+export function BrandForm({ record, catalog, onClose, onDone }: FormProps<Brand>) {
+  const { t } = useTranslation()
+  const required = useRequired()
+  const [name, setName] = useState(record?.name ?? '')
+  const [questionnaire, setQuestionnaire] = useState(record?.questionnaire_id ?? '')
+  const [limit, setLimit] = useState(String(record?.check_limit ?? 2000))
+  const [requirements, setRequirements] = useState((record?.visit_requirements ?? []).join('\n'))
+  const [errors, setErrors] = useState<Errors>({})
+
+  return (
+    <FormShell
+      table="brands"
+      name={record?.name ?? null}
+      onClose={onClose}
+      onDone={onDone}
+      onDelete={() => deleteRecord('brands', record!.id)}
+      onSave={async () => {
+        const checkLimit = parseLimit(limit)
+        const next = {
+          name: required(name),
+          limit: typeof checkLimit === 'number' ? undefined : t('catalog.invalid.limit'),
+        }
+        setErrors(next)
+        if (hasErrors(next) || typeof checkLimit !== 'number') return 'invalid_form'
+        return saveRecord('brands', record?.id ?? null, {
+          name: name.trim(),
+          questionnaire_id: questionnaire || null,
+          check_limit: checkLimit,
+          visit_requirements: parseRequirements(requirements),
+        })
+      }}
+    >
+      <TextField
+        label={t('catalog.field.name')}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        error={errors.name}
+        autoComplete="off"
+      />
+      <QuestionnaireSelect
+        catalog={catalog}
+        value={questionnaire}
+        onChange={setQuestionnaire}
+        emptyLabel={t('catalog.field.questionnaireNone')}
+      />
+      <TextField
+        label={t('catalog.field.limit')}
+        inputMode="numeric"
+        value={limit}
+        onChange={(e) => setLimit(e.target.value)}
+        error={errors.limit}
+        autoComplete="off"
+      />
+      <TextAreaField
+        label={t('catalog.field.requirements')}
+        hint={t('catalog.field.requirementsHint')}
+        value={requirements}
+        onChange={(e) => setRequirements(e.target.value)}
+      />
+    </FormShell>
+  )
+}
+
+function QuestionnaireSelect({
+  catalog,
+  value,
+  onChange,
+  emptyLabel,
+}: {
+  catalog: Catalog
+  value: string
+  onChange: (value: string) => void
+  emptyLabel: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <SelectField
+      label={t('catalog.field.questionnaire')}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      hint={catalog.questionnaires.length ? undefined : t('catalog.field.questionnaireHint')}
+    >
+      <option value="">{emptyLabel}</option>
+      {catalog.questionnaires.map((q) => (
+        <option key={q.id} value={q.id}>
+          {q.name}
+        </option>
+      ))}
+    </SelectField>
+  )
+}
+
+export function LocationForm({ record, catalog, onClose, onDone }: FormProps<Location>) {
+  const { t } = useTranslation()
+  const required = useRequired()
+  const [city, setCity] = useState(record?.city_id ?? '')
+  const [brand, setBrand] = useState(record?.brand_id ?? '')
+  const [address, setAddress] = useState(record?.address ?? '')
+  const [curator, setCurator] = useState(record?.curator_id ?? '')
+  const [questionnaire, setQuestionnaire] = useState(record?.questionnaire_id ?? '')
+  const [limit, setLimit] = useState(record?.check_limit == null ? '' : String(record.check_limit))
+  const [email, setEmail] = useState(record?.manager_email ?? '')
+  const [status, setStatus] = useState(record?.status ?? 'active')
+  const [errors, setErrors] = useState<Errors>({})
+
+  const curators = curatorsOf(catalog, city)
+  // Нынешний куратор мог уйти из списка (отключён): показываем его, чтобы не сбросить молча.
+  const current = record?.curator_id
+    ? catalog.people.find((p) => p.id === record.curator_id && p.city_id === city)
+    : undefined
+  const curatorOptions = current && !curators.includes(current) ? [current, ...curators] : curators
+  const brandLimit = catalog.brands.find((b) => b.id === brand)?.check_limit
+
+  function chooseCity(next: string) {
+    setCity(next)
+    const inCity = curatorsOf(catalog, next)
+    if (!inCity.some((p) => p.id === curator)) setCurator(inCity.length === 1 ? inCity[0]!.id : '')
+  }
+
+  const label = record
+    ? `${catalog.brands.find((b) => b.id === record.brand_id)?.name ?? ''} · ${record.address}`
+    : null
+
+  return (
+    <FormShell
+      table="locations"
+      name={label}
+      onClose={onClose}
+      onDone={onDone}
+      onDelete={() => deleteRecord('locations', record!.id)}
+      onSave={async () => {
+        const checkLimit = parseLimit(limit)
+        const next = {
+          city: required(city),
+          brand: required(brand),
+          address: required(address),
+          limit: checkLimit === undefined ? t('catalog.invalid.limit') : undefined,
+          email: email.trim() && !isEmail(email.trim()) ? t('catalog.invalid.email') : undefined,
+        }
+        setErrors(next)
+        if (hasErrors(next) || checkLimit === undefined) return 'invalid_form'
+        return saveRecord('locations', record?.id ?? null, {
+          city_id: city,
+          brand_id: brand,
+          address: address.trim(),
+          curator_id: curator || null,
+          questionnaire_id: questionnaire || null,
+          check_limit: checkLimit,
+          manager_email: email.trim() || null,
+          status,
+        })
+      }}
+    >
+      <div className="grid-2">
+        <SelectField
+          label={t('catalog.field.city')}
+          value={city}
+          onChange={(e) => chooseCity(e.target.value)}
+          error={errors.city}
+        >
+          <option value="">{t('catalog.field.choose')}</option>
+          {catalog.cities.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label={t('catalog.field.brand')}
+          value={brand}
+          onChange={(e) => setBrand(e.target.value)}
+          error={errors.brand}
+        >
+          <option value="">{t('catalog.field.choose')}</option>
+          {catalog.brands.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+      <TextField
+        label={t('catalog.field.address')}
+        placeholder={t('catalog.field.addressPlaceholder')}
+        value={address}
+        onChange={(e) => setAddress(e.target.value)}
+        error={errors.address}
+        autoComplete="off"
+      />
+      <SelectField
+        label={t('catalog.field.curator')}
+        value={curator}
+        onChange={(e) => setCurator(e.target.value)}
+        disabled={!city}
+        hint={
+          !city
+            ? undefined
+            : curators.length === 0
+              ? t('catalog.field.curatorNoneInCity')
+              : curators.length === 1 && curator === curators[0]!.id
+                ? t('catalog.field.curatorOnly')
+                : undefined
+        }
+      >
+        <option value="">{t('catalog.field.curatorNone')}</option>
+        {curatorOptions.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.full_name}
+          </option>
+        ))}
+      </SelectField>
+      <QuestionnaireSelect
+        catalog={catalog}
+        value={questionnaire}
+        onChange={setQuestionnaire}
+        emptyLabel={t('catalog.field.questionnaireBrand')}
+      />
+      <div className="grid-2">
+        <TextField
+          label={t('catalog.field.limit')}
+          inputMode="numeric"
+          value={limit}
+          placeholder={brandLimit === undefined ? undefined : String(brandLimit)}
+          hint={
+            brandLimit === undefined
+              ? undefined
+              : t('catalog.field.limitBrand', { limit: formatMoney(brandLimit) })
+          }
+          onChange={(e) => setLimit(e.target.value)}
+          error={errors.limit}
+          autoComplete="off"
+        />
+        <SelectField
+          label={t('catalog.field.status')}
+          value={status}
+          onChange={(e) => setStatus(e.target.value as Location['status'])}
+        >
+          <option value="active">{t('catalog.status.active')}</option>
+          <option value="paused">{t('catalog.status.paused')}</option>
+        </SelectField>
+      </div>
+      <TextField
+        label={t('catalog.field.managerEmail')}
+        type="email"
+        hint={t('catalog.field.managerEmailHint')}
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        error={errors.email}
+        autoComplete="off"
+      />
+    </FormShell>
+  )
+}
+
+export function CategoryForm({ record, onClose, onDone }: FormProps<Category>) {
+  const { t } = useTranslation()
+  const required = useRequired()
+  const [code, setCode] = useState(record?.code ?? '')
+  const [name, setName] = useState(record?.name ?? '')
+  const [description, setDescription] = useState(record?.description ?? '')
+  const [active, setActive] = useState(record?.is_active ?? true)
+  const [errors, setErrors] = useState<Errors>({})
+
+  return (
+    <FormShell
+      table="categories"
+      name={record ? `${record.code} · ${record.name}` : null}
+      deleteBlocked={
+        record && record.questions > 0
+          ? t('catalog.categoryInUse', { count: record.questions })
+          : undefined
+      }
+      onClose={onClose}
+      onDone={onDone}
+      onDelete={() => deleteRecord('categories', record!.id)}
+      onSave={async () => {
+        const next = { code: required(code), name: required(name) }
+        setErrors(next)
+        if (hasErrors(next)) return 'invalid_form'
+        return saveRecord('categories', record?.id ?? null, {
+          code: code.trim(),
+          name: name.trim(),
+          description: description.trim() || null,
+          is_active: active,
+        })
+      }}
+    >
+      <div className="grid-2">
+        <TextField
+          label={t('catalog.field.code')}
+          hint={t('catalog.field.codeHint')}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          error={errors.code}
+          autoComplete="off"
+        />
+        <SelectField
+          label={t('catalog.field.visibility')}
+          value={active ? 'active' : 'hidden'}
+          onChange={(e) => setActive(e.target.value === 'active')}
+        >
+          <option value="active">{t('catalog.status.active')}</option>
+          <option value="hidden">{t('catalog.status.hidden')}</option>
+        </SelectField>
+      </div>
+      <TextField
+        label={t('catalog.field.name')}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        error={errors.name}
+        autoComplete="off"
+      />
+      <TextAreaField
+        label={t('catalog.field.description')}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
+    </FormShell>
+  )
+}

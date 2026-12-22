@@ -485,6 +485,20 @@ a {
   }
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Справочники (#10). */
+.catalog-search {
+  max-width: 360px;
+}
+
+/* «Удалить» в окне справочника стоит слева, подальше от «Сохранить». */
+.dialog-actions .dialog-delete {
+  margin-right: auto;
+}
+
 .align-start {
   align-self: flex-start;
 }

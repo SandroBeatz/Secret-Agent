@@ -1,0 +1,76 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from '@playwright/test'
+import { signInAs } from './supabase'
+
+test.describe('справочники админа', () => {
+  test('компьютер: добавить город и локацию, отказ в удалении, все вкладки без нарушений', async ({
+    page,
+  }, info) => {
+    test.skip(info.project.name !== 'desktop', 'Править справочники можно только с компьютера')
+    await signInAs(page, 'admin')
+    await page.goto('/admin/locations')
+    await expect(page.getByRole('heading', { level: 1, name: 'Локации' })).toBeVisible()
+    await expect(page.getByRole('rowheader', { name: 'Нават · Ахунбаева, 129' })).toBeVisible()
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+
+    // Новый город.
+    await page.getByRole('tab', { name: /Города/ }).click()
+    await expect(page).toHaveURL(/tab=cities/)
+    await page.getByRole('button', { name: 'Добавить город' }).click()
+    const city = page.getByRole('dialog', { name: 'Добавить город' })
+    await city.getByLabel('Название').fill('Ош')
+    await city.getByRole('button', { name: 'Сохранить' }).click()
+    await expect(city.getByText('Такой город уже есть.')).toBeVisible()
+    await city.getByLabel('Название').fill('Каракол')
+    await city.getByRole('button', { name: 'Сохранить' }).click()
+    await expect(city).toBeHidden()
+    await expect(page.getByRole('rowheader', { name: 'Каракол' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Города · 3' })).toBeVisible()
+
+    // Новая локация в Оше: куратор там один и подставляется сам.
+    await page.getByRole('tab', { name: /Локации/ }).click()
+    await page.getByRole('button', { name: 'Добавить локацию' }).click()
+    const location = page.getByRole('dialog', { name: 'Добавить локацию' })
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    await location.getByLabel('Город').selectOption({ label: 'Ош' })
+    await expect(location.getByLabel('Ответственный куратор')).toHaveValue('p-osh')
+    await location.getByLabel('Бренд').selectOption({ label: 'Капито' })
+    await location.getByLabel('Адрес').fill('Ленина, 33')
+    await location.getByRole('button', { name: 'Сохранить' }).click()
+    await expect(location).toBeHidden()
+    const row = page.getByRole('row').filter({ has: page.getByText('Капито · Ленина, 33') })
+    await expect(row.getByText('Нурлан')).toBeVisible()
+    await expect(row.getByText(/1\s500\sсом/)).toBeVisible()
+
+    // Локация из заданий не удаляется.
+    await page.getByRole('button', { name: 'Изменить: Нават · Ахунбаева, 129' }).click()
+    const edit = page.getByRole('dialog')
+    await edit.getByRole('button', { name: 'Удалить' }).click()
+    await edit.getByRole('button', { name: 'Да, удалить' }).click()
+    await expect(edit.getByText(/Удалить её нельзя — поставьте на паузу/)).toBeVisible()
+    await edit.getByRole('button', { name: 'Отмена' }).click()
+
+    for (const tab of ['Бренды', 'Категории']) {
+      await page.getByRole('tab', { name: new RegExp(tab) }).click()
+      await expect(page.getByRole('heading', { level: 1, name: tab })).toBeVisible()
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    }
+    await expect(page.getByText('Удалить категорию с вопросами нельзя')).toBeVisible()
+  })
+
+  test('телефон: из «Ещё» открывается просмотр без правки', async ({ page }, info) => {
+    test.skip(info.project.name !== 'phone', 'Режим просмотра — на телефоне')
+    await signInAs(page, 'admin')
+    await page.goto('/admin/more')
+    await page.getByRole('link', { name: 'Локации' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Локации' })).toBeVisible()
+    await expect(page.getByText(/режиме просмотра/)).toBeVisible()
+    await expect(page.getByRole('rowheader', { name: 'Нават · Ахунбаева, 129' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Добавить|Изменить/ })).toHaveCount(0)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    const width = await page.evaluate(() => document.documentElement.scrollWidth)
+    expect(width).toBeLessThanOrEqual(390)
+    await page.getByRole('link', { name: 'Назад' }).click()
+    await expect(page).toHaveURL(/\/admin\/more$/)
+  })
+})
