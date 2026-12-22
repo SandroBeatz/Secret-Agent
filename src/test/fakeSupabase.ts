@@ -1,4 +1,9 @@
-import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  FunctionsFetchError,
+  FunctionsHttpError,
+} from '@supabase/supabase-js'
 import type { Role } from '../app/nav'
 
 export interface FakeProfile {
@@ -22,6 +27,8 @@ interface Options {
   holdProfiles?: boolean
   /** Падает только чтение профиля, вход проходит: сеть пропала после входа. */
   profileOffline?: boolean
+  /** Ответ серверной функции agent-invite: статус и тело, или 'offline' — сети нет. */
+  invite?: (body: Record<string, unknown>) => { status: number; body: unknown } | 'offline'
 }
 
 type Listener = (event: string, session: { user: { id: string } } | null) => void
@@ -31,7 +38,13 @@ export function fakeSupabase(options: Options = {}) {
   let session = options.signedInAs ? { user: { id: options.signedInAs } } : null
   const listeners = new Set<Listener>()
   const emit = (event: string) => listeners.forEach((l) => l(event, session))
-  const calls = { signIn: 0, reset: [] as string[], updates: [] as string[], signOut: 0 }
+  const calls = {
+    signIn: 0,
+    reset: [] as string[],
+    updates: [] as string[],
+    signOut: 0,
+    invite: [] as Record<string, unknown>[],
+  }
   const offline = () => new AuthRetryableFetchError('Failed to fetch', 0)
   let held: (() => void)[] = []
 
@@ -89,6 +102,21 @@ export function fakeSupabase(options: Options = {}) {
         if (options.offline) return { data: { user: null }, error: offline() }
         calls.updates.push(password)
         return { data: { user: session?.user ?? null }, error: null }
+      },
+    },
+    functions: {
+      async invoke(name: string, { body }: { body: Record<string, unknown> }) {
+        if (name !== 'agent-invite') throw new Error(`Функция ${name} в подделке не описана`)
+        calls.invite.push(body)
+        const answer = options.invite?.(body) ?? { status: 500, body: { error: 'server_error' } }
+        if (answer === 'offline') {
+          return { data: null, error: new FunctionsFetchError(new TypeError('Failed to fetch')) }
+        }
+        if (answer.status >= 400) {
+          const response = new Response(JSON.stringify(answer.body), { status: answer.status })
+          return { data: null, error: new FunctionsHttpError(response) }
+        }
+        return { data: answer.body, error: null }
       },
     },
     from(table: string) {

@@ -6,6 +6,7 @@ import {
 } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import type { Role } from '../app/nav'
+import { agentLoginEmail } from './phone'
 import { getSupabase } from './supabase'
 
 /** Почему пользователь не вошёл или вход не удался. Текст для каждого — в ru.ts, `auth.problems`. */
@@ -176,6 +177,11 @@ function waitFor(done: (s: AuthState) => boolean): Promise<AuthState> {
       resolve(state)
     })
   })
+}
+
+/** Вход агента: телефон превращается в технический email (см. src/lib/phone.ts). */
+export function signInAgent(phone: string, password: string): Promise<AuthProblem | null> {
+  return signIn(agentLoginEmail(phone), password)
 }
 
 export async function signOut() {

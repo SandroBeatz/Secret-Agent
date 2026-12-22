@@ -4,6 +4,8 @@ import { MorePage } from '../pages/MorePage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { SectionPage } from '../pages/SectionPage'
 import { ShowcasePage } from '../pages/ShowcasePage'
+import { AgentInvitePage } from '../pages/auth/AgentInvitePage'
+import { AgentLoginPage } from '../pages/auth/AgentLoginPage'
 import { LoginPage } from '../pages/auth/LoginPage'
 import { NewPasswordPage } from '../pages/auth/NewPasswordPage'
 import { ResetPasswordPage } from '../pages/auth/ResetPasswordPage'
@@ -39,6 +41,8 @@ export const routes: RouteObject[] = [
       { path: 'login', element: <LoginPage /> },
       { path: 'login/reset', element: <ResetPasswordPage /> },
       { path: 'login/new-password', element: <NewPasswordPage /> },
+      { path: 'login/agent', element: <AgentLoginPage /> },
+      { path: 'i/:code', element: <AgentInvitePage /> },
       { path: 'ui', element: <ShowcasePage /> },
       ...ROLES.map(roleRoutes),
       { path: '*', element: <NotFoundPage /> },

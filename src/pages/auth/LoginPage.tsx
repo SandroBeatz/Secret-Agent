@@ -100,7 +100,9 @@ export function LoginPage() {
               </Button>
             </>
           )}
-          <p className="auth-hint">{t('auth.agentNote')}</p>
+          <p className="auth-hint">
+            {t('auth.agentNote')} <Link to="/login/agent">{t('auth.agentLink')}</Link>
+          </p>
         </form>
       )}
     </AuthLayout>

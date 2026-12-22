@@ -49,15 +49,15 @@ describe('чужие разделы закрыты', () => {
     expect(router.state.location.pathname).toBe(`/${visitor}`)
   })
 
-  const guest = ROLES.flatMap((owner) => hrefsOf(owner).map((href) => ({ href })))
+  const guest = ROLES.flatMap((owner) => hrefsOf(owner).map((href) => ({ owner, href })))
 
-  it.each(guest)('гость на $href попадает на вход', async ({ href }) => {
+  // Агента — на вход по телефону, остальных — на вход по email.
+  it.each(guest)('гость на $href попадает на вход', async ({ owner, href }) => {
     installFakeSupabase({ profiles: PROFILES })
     const router = open(href)
-    expect(
-      await screen.findByRole('heading', { level: 1, name: ru.auth.title }),
-    ).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/login')
+    const title = owner === 'agent' ? ru.agentAuth.title : ru.auth.title
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(owner === 'agent' ? '/login/agent' : '/login')
     expect(router.state.location.state).toEqual({ from: href })
   })
 

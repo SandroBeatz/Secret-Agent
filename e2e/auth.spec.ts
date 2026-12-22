@@ -94,7 +94,7 @@ for (const theme of ['light', 'dark'] as const) {
 }
 
 test.describe('чужие разделы закрыты', () => {
-  for (const href of ['/admin', '/admin/payouts', '/curator/agents', '/agent/history']) {
+  for (const href of ['/admin', '/admin/payouts', '/curator/agents']) {
     test(`гость на ${href} попадает на вход`, async ({ page }) => {
       await fakeSupabase(page)
       await page.goto(href)
@@ -102,6 +102,13 @@ test.describe('чужие разделы закрыты', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'Вход' })).toBeVisible()
     })
   }
+
+  test('гость на /agent/history попадает на вход по телефону', async ({ page }) => {
+    await fakeSupabase(page)
+    await page.goto('/agent/history')
+    await expect(page).toHaveURL(/\/login\/agent$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Тайный гость' })).toBeVisible()
+  })
 
   const cases = [
     { role: 'agent', href: '/admin/payouts', home: '/agent' },

@@ -73,8 +73,16 @@ const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
 /** Перехватывает запросы к Supabase. Вызывайте до page.goto. */
+/** Действующий код приглашения для агента из USERS. Любой другой код — «не найдена». */
+export const INVITE_CODE = 'ABCD-EFGH-JKMN-PQRS'
+
 export async function fakeSupabase(page: Page) {
-  const calls = { recover: [] as string[], logout: 0 }
+  const calls = { recover: [] as string[], logout: 0, invite: [] as Record<string, unknown>[] }
+  // Пароль агента меняется после активации приглашения.
+  const passwords = new Map(
+    [...Object.values(USERS), DEACTIVATED].map((u) => [u.email, u.password]),
+  )
+  let inviteUsed = false
   await page.route(`${SUPABASE_URL}/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -83,7 +91,7 @@ export async function fakeSupabase(page: Page) {
     if (url.pathname === '/auth/v1/token') {
       const { email, password } = request.postDataJSON() as { email: string; password: string }
       const user = [...Object.values(USERS), DEACTIVATED].find((u) => u.email === email)
-      if (!user || user.password !== password) {
+      if (!user || passwords.get(user.email) !== password) {
         return json(route, 400, {
           code: 'invalid_credentials',
           error_code: 'invalid_credentials',
@@ -95,6 +103,34 @@ export async function fakeSupabase(page: Page) {
     if (url.pathname === '/auth/v1/logout') {
       calls.logout++
       return route.fulfill({ status: 204 })
+    }
+    if (url.pathname === '/functions/v1/agent-invite') {
+      const body = request.postDataJSON() as Record<string, unknown>
+      calls.invite.push(body)
+      // Как настоящая функция: регистр и дефисы в коде не важны.
+      const clean = (code: unknown) =>
+        String(code)
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+      const known = clean(body.code) === clean(INVITE_CODE)
+      if (body.action === 'info') {
+        if (!known) return json(route, 200, { status: 'not_found' })
+        if (inviteUsed) return json(route, 200, { status: 'used' })
+        return json(route, 200, {
+          status: 'valid',
+          full_name: 'Агент Первый',
+          phone: '+996000000001',
+          curator_name: 'Айгерим',
+          city_name: 'Бишкек',
+        })
+      }
+      if (body.action === 'accept') {
+        if (!known || inviteUsed) return json(route, 410, { error: known ? 'used' : 'not_found' })
+        inviteUsed = true
+        passwords.set(USERS.agent.email, String(body.password))
+        return json(route, 200, { phone: '+996000000001' })
+      }
+      return json(route, 400, { error: 'bad_request' })
     }
     if (url.pathname === '/auth/v1/recover') {
       calls.recover.push((request.postDataJSON() as { email: string }).email)
