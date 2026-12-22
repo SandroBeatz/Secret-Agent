@@ -1,4 +1,9 @@
-import { isAuthApiError, isAuthRetryableFetchError, type Session } from '@supabase/supabase-js'
+import {
+  isAuthError,
+  isAuthRetryableFetchError,
+  isAuthWeakPasswordError,
+  type Session,
+} from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import type { Role } from '../app/nav'
 import { getSupabase } from './supabase'
@@ -27,8 +32,10 @@ export type AuthState =
   | { status: 'unavailable' }
   /** Не удалось загрузить профиль, например нет сети. */
   | { status: 'error' }
-  | { status: 'signedOut'; problem?: AuthProblem }
-  | { status: 'signedIn'; account: Account }
+  /** manual — человек сам нажал «Выйти»: после входа не возвращаем его туда, откуда вышел. */
+  | { status: 'signedOut'; problem?: AuthProblem; manual?: boolean }
+  /** recovery — вошли по ссылке из письма о сбросе: сначала нужно задать новый пароль. */
+  | { status: 'signedIn'; account: Account; recovery?: boolean }
 
 let state: AuthState = { status: 'loading' }
 const listeners = new Set<() => void>()
@@ -37,6 +44,10 @@ let started = false
 let generation = 0
 /** Причина, по которой нас только что вывели. Показывается на экране входа до новой попытки. */
 let exitProblem: AuthProblem | undefined
+/** Выход по кнопке «Выйти». */
+let manualExit = false
+/** Пришло событие PASSWORD_RECOVERY: пока пароль не сменён, пускаем только на экран нового пароля. */
+let recovery = false
 
 function setState(next: AuthState) {
   state = next
@@ -64,7 +75,8 @@ export function startAuth() {
     setState({ status: 'unavailable' })
     return
   }
-  supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') recovery = true
     // Внутри обработчика нельзя ждать других вызовов Supabase: клиент держит блокировку.
     setTimeout(() => void resolveSession(session), 0)
   })
@@ -73,11 +85,15 @@ export function startAuth() {
 async function resolveSession(session: Session | null) {
   const current = ++generation
   if (!session) {
-    setState({ status: 'signedOut', problem: exitProblem })
+    recovery = false
+    setState({ status: 'signedOut', problem: exitProblem, manual: manualExit || undefined })
     return
   }
   // Обновление токена приходит каждый час: профиль того же человека не перечитываем.
-  if (state.status === 'signedIn' && state.account.id === session.user.id) return
+  if (state.status === 'signedIn' && state.account.id === session.user.id) {
+    if (recovery && !state.recovery) setState({ ...state, recovery: true })
+    return
+  }
 
   const { data, error } = await getSupabase()
     .from('profiles')
@@ -97,6 +113,7 @@ async function resolveSession(session: Session | null) {
     setState({
       status: 'signedIn',
       account: { id: session.user.id, role: data.role, fullName: data.full_name },
+      recovery: recovery || undefined,
     })
   }
 }
@@ -111,7 +128,10 @@ export async function retryAuth() {
 export function authProblem(error: unknown): AuthProblem {
   if (isAuthRetryableFetchError(error)) return 'network'
   if (typeof navigator !== 'undefined' && !navigator.onLine) return 'network'
-  if (isAuthApiError(error)) {
+  // supabase-js выбрасывает часть ответов сервера отдельными классами (AuthWeakPasswordError и др.),
+  // поэтому смотрим на код любой ошибки Auth, а не только AuthApiError.
+  if (isAuthWeakPasswordError(error)) return 'weakPassword'
+  if (isAuthError(error)) {
     switch (error.code) {
       case 'invalid_credentials':
         return 'invalidCredentials'
@@ -130,7 +150,9 @@ export function authProblem(error: unknown): AuthProblem {
 /** Вход по email и паролю. Возвращает причину отказа или null, если вошли. */
 export async function signIn(email: string, password: string): Promise<AuthProblem | null> {
   exitProblem = undefined
-  if (state.status === 'signedOut') setState({ status: 'signedOut' })
+  manualExit = false
+  // Старое сообщение и прошлая ошибка загрузки профиля не должны стать ответом на эту попытку.
+  if (state.status === 'signedOut' || state.status === 'error') setState({ status: 'signedOut' })
   const { data, error } = await getSupabase().auth.signInWithPassword({ email, password })
   if (error) return authProblem(error)
   // Профиль загрузит подписка на вход: ждём, чем она закончится.
@@ -158,6 +180,7 @@ function waitFor(done: (s: AuthState) => boolean): Promise<AuthState> {
 
 export async function signOut() {
   exitProblem = undefined
+  manualExit = true
   await getSupabase().auth.signOut({ scope: 'local' })
 }
 
@@ -170,6 +193,12 @@ export async function requestPasswordReset(email: string): Promise<AuthProblem |
     redirectTo: `${window.location.origin}/login/new-password`,
   })
   if (!error) return null
+  // Повторное письмо на существующий адрес сервер отклоняет (не чаще раза в минуту), а на
+  // несуществующий отвечает «ок». Чтобы по форме нельзя было проверить адрес, это тоже успех.
+  if (isAuthError(error) && error.code === 'over_email_send_rate_limit') return null
+  // Ответ 5xx («письмо не ушло») сервер даёт только для существующего адреса. supabase-js
+  // считает его сетевой ошибкой, а мы — успехом: про сеть говорим, лишь если ответа не было.
+  if (isAuthRetryableFetchError(error) && error.status >= 500) return null
   const problem = authProblem(error)
   return problem === 'network' || problem === 'rateLimit' ? problem : null
 }
@@ -178,7 +207,10 @@ export const MIN_PASSWORD_LENGTH = 8
 
 export async function setNewPassword(password: string): Promise<AuthProblem | null> {
   const { error } = await getSupabase().auth.updateUser({ password })
-  return error ? authProblem(error) : null
+  if (error) return authProblem(error)
+  recovery = false
+  if (state.status === 'signedIn' && state.recovery) setState({ ...state, recovery: undefined })
+  return null
 }
 
 /** Главный экран роли. */
@@ -199,5 +231,7 @@ export function resetAuthForTests() {
   started = false
   generation = 0
   exitProblem = undefined
+  manualExit = false
+  recovery = false
   listeners.clear()
 }

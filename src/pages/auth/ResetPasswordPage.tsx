@@ -29,9 +29,9 @@ export function ResetPasswordPage() {
         ? t('auth.emailInvalid')
         : undefined
     setError(next)
+    setProblem(null)
     if (next) return
     setPending(true)
-    setProblem(null)
     const result = await requestPasswordReset(value)
     setPending(false)
     setProblem(result)
@@ -59,7 +59,10 @@ export function ResetPasswordPage() {
               spellCheck={false}
               value={email}
               error={error}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                setError(undefined)
+              }}
             />
             {problem && <AuthNotice tone="error">{t(`auth.problems.${problem}`)}</AuthNotice>}
             <Button type="submit" size="lg" block loading={pending}>
@@ -67,7 +70,7 @@ export function ResetPasswordPage() {
             </Button>
           </>
         )}
-        <Link className="auth-link auth-link-start" to="/login">
+        <Link className="auth-link auth-link-start" to="/login" state={{ email: email.trim() }}>
           {t('auth.backToLogin')}
         </Link>
       </form>

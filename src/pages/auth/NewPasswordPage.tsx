@@ -37,9 +37,9 @@ export function NewPasswordPage() {
       repeat: !tooShort && repeat !== password ? t('auth.newMismatch') : undefined,
     }
     setErrors(next)
+    setProblem(null)
     if (next.password || next.repeat) return
     setPending(true)
-    setProblem(null)
     const result = await setNewPassword(password)
     setPending(false)
     setProblem(result)

@@ -159,9 +159,6 @@ test.describe('сброс пароля: ответ сервера не раск�
     ],
   ] as const) {
     test(`${name}: то же сообщение, что и при успехе`, async ({ page }) => {
-      // Ошибка: supabase-js считает 5xx сбоем сети, и форма пишет «Нет связи с сервером».
-      // Когда исправят, уберите эту строку.
-      test.fail(status >= 500, 'ответ 5xx показывается как «Нет связи с сервером»')
       await fakeSupabase(page)
       await page.route('https://supabase.e2e.invalid/auth/v1/recover**', (route) =>
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }),
@@ -217,4 +214,31 @@ test.describe('сброс пароля: ответ сервера не раск�
     await requestReset(page)
     await expect(page.getByRole('alert')).toContainText('Слишком много попыток')
   })
+})
+
+for (const viewport of [
+  { width: 1024, height: 768 },
+  { width: 960, height: 800 },
+]) {
+  test(`на ${viewport.width}×${viewport.height} кнопка «Войти» видна без прокрутки`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport)
+    await fakeSupabase(page)
+    await page.goto('/login')
+    await expect(page.getByRole('button', { name: 'Войти' })).toBeInViewport({ ratio: 1 })
+  })
+}
+
+test('ссылки на экране входа удобно нажимать пальцем', async ({ page }) => {
+  await fakeSupabase(page)
+  await page.goto('/login')
+  const forgot = (await page.getByRole('link', { name: 'Забыли пароль?' }).boundingBox())!
+  expect(forgot.height).toBeGreaterThanOrEqual(44)
+  await page.getByLabel('Email').fill('me@navat.test')
+  await page.getByRole('link', { name: 'Забыли пароль?' }).click()
+  const back = page.getByRole('link', { name: 'Вернуться ко входу' })
+  expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await back.click()
+  await expect(page.getByLabel('Email')).toHaveValue('me@navat.test')
 })

@@ -13,14 +13,16 @@ export function LoginPage() {
   const { t } = useTranslation()
   const auth = useAuth()
   const location = useLocation()
-  const from: unknown = (location.state as { from?: unknown } | null)?.from
-  const [email, setEmail] = useState('')
+  const routeState = location.state as { from?: unknown; email?: unknown } | null
+  const from = routeState?.from
+  const [email, setEmail] = useState(typeof routeState?.email === 'string' ? routeState.email : '')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
   const [problem, setProblem] = useState<AuthProblem | null>(null)
   const [pending, setPending] = useState(false)
 
   if (auth.status === 'signedIn') {
+    if (auth.recovery) return <Navigate to="/login/new-password" replace />
     return <Navigate to={afterSignIn(auth.account.role, from)} replace />
   }
 
@@ -40,9 +42,9 @@ export function LoginPage() {
       password: password ? undefined : t('auth.passwordRequired'),
     }
     setErrors(next)
+    setProblem(null)
     if (next.email || next.password) return
     setPending(true)
-    setProblem(null)
     const result = await signIn(value, password)
     setPending(false)
     setProblem(result)
@@ -72,7 +74,10 @@ export function LoginPage() {
                 spellCheck={false}
                 value={email}
                 error={errors.email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value)
+                  setErrors((old) => ({ ...old, email: undefined }))
+                }}
               />
               <TextField
                 label={t('auth.password')}
@@ -81,7 +86,10 @@ export function LoginPage() {
                 autoComplete="current-password"
                 value={password}
                 error={errors.password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  setErrors((old) => ({ ...old, password: undefined }))
+                }}
               />
               <Link className="auth-link" to="/login/reset" state={{ email: email.trim() }}>
                 {t('auth.forgot')}

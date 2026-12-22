@@ -4,6 +4,8 @@ import { ErrorState, LoadingState } from '../components/States'
 import { homeOf, retryAuth, useAuth } from '../lib/auth'
 import type { Role } from './nav'
 
+const NEW_PASSWORD = '/login/new-password'
+
 /**
  * Пускает в разделы роли только вошедшего с этой ролью. Остальных отправляет на вход
  * или на главную своей роли. Данные всё равно закрывает RLS: это лишь навигация.
@@ -26,13 +28,16 @@ export function RequireRole({ role, children }: { role: Role; children: ReactNod
         </main>
       )
     case 'signedIn':
-      return auth.account.role === role ? (
-        children
-      ) : (
-        <Navigate to={homeOf(auth.account.role)} replace />
+      if (auth.recovery) return <Navigate to={NEW_PASSWORD} replace />
+      if (auth.account.role !== role) return <Navigate to={homeOf(auth.account.role)} replace />
+      return children
+    default: {
+      // После «Выйти» не запоминаем страницу: следующий вход ведёт на главную.
+      const manual = auth.status === 'signedOut' && auth.manual
+      return (
+        <Navigate to="/login" replace state={manual ? undefined : { from: pathname + search }} />
       )
-    default:
-      return <Navigate to="/login" replace state={{ from: pathname + search }} />
+    }
   }
 }
 
@@ -53,5 +58,6 @@ export function HomeRedirect() {
       </main>
     )
   }
-  return <Navigate to={auth.status === 'signedIn' ? homeOf(auth.account.role) : '/login'} replace />
+  if (auth.status !== 'signedIn') return <Navigate to="/login" replace />
+  return <Navigate to={auth.recovery ? NEW_PASSWORD : homeOf(auth.account.role)} replace />
 }

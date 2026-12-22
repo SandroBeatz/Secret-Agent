@@ -14,6 +14,8 @@ interface Options {
   profiles?: Record<string, FakeProfile>
   /** Пароли по email: email → [id пользователя, пароль]. */
   accounts?: Record<string, [string, string]>
+  /** Открыли ссылку из письма о сбросе пароля: первым придёт событие PASSWORD_RECOVERY. */
+  recovery?: boolean
   /** Сеть недоступна: и вход, и чтение профиля падают. */
   offline?: boolean
   /** Чтение профиля ждёт releaseProfiles(): чтобы поймать момент «профиль ещё грузится». */
@@ -51,7 +53,10 @@ export function fakeSupabase(options: Options = {}) {
     auth: {
       onAuthStateChange(listener: Listener) {
         listeners.add(listener)
-        queueMicrotask(() => listener('INITIAL_SESSION', session))
+        queueMicrotask(() => {
+          if (options.recovery) listener('PASSWORD_RECOVERY', session)
+          listener('INITIAL_SESSION', session)
+        })
         return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } }
       },
       async getSession() {

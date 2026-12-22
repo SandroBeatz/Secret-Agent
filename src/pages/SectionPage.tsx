@@ -44,7 +44,7 @@ export function SectionPage({ role, section }: { role: Role; section: Section })
       {(section.key === 'settings' || section.key === 'profile') && (
         <section className="card">
           <ThemeSwitch />
-          <Button variant="danger" onClick={() => void signOut()}>
+          <Button variant="danger" className="align-start" onClick={() => void signOut()}>
             {t('auth.signOut')}
           </Button>
         </section>

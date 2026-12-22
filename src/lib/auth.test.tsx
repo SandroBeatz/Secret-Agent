@@ -1,4 +1,4 @@
-import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
+import { AuthApiError, AuthRetryableFetchError, AuthWeakPasswordError } from '@supabase/supabase-js'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -44,7 +44,9 @@ describe('authProblem', () => {
     )
     expect(authProblem(new AuthRetryableFetchError('x', 0))).toBe('network')
     expect(authProblem(new AuthApiError('x', 429, 'over_request_rate_limit'))).toBe('rateLimit')
-    expect(authProblem(new AuthApiError('x', 422, 'weak_password'))).toBe('weakPassword')
+    // Так supabase-js выбрасывает ответ с кодом weak_password: отдельным классом, не AuthApiError.
+    expect(authProblem(new AuthWeakPasswordError('x', 422, ['length']))).toBe('weakPassword')
+    expect(authProblem(new AuthApiError('x', 422, 'same_password'))).toBe('samePassword')
     expect(authProblem(new Error('x'))).toBe('unknown')
   })
 })
@@ -400,7 +402,7 @@ describe('сброс пароля не раскрывает, есть ли ад�
   // Ошибка: настоящий supabase-js отдаёт любой ответ 5xx как AuthRetryableFetchError, и форма
   // пишет «Нет связи». Supabase отвечает 500 «Error sending recovery email» только для
   // существующего адреса, так что по ответу видно, есть ли адрес. Когда исправят, уберите .fails.
-  it.fails('сбой сервера при отправке письма (5xx): тот же ответ, что и при успехе', async () => {
+  it('сбой сервера при отправке письма (5xx): тот же ответ, что и при успехе', async () => {
     const fake = installFakeSupabase({ profiles })
     vi.spyOn(fake.auth, 'resetPasswordForEmail').mockResolvedValue({
       data: null,
@@ -450,5 +452,48 @@ describe('сброс пароля не раскрывает, есть ли ад�
     await user.click(screen.getByRole('button', { name: ru.auth.resetSubmit }))
     expect(screen.getByText(ru.auth.emailInvalid)).toBeInTheDocument()
     expect(fake.calls.reset).toEqual([])
+  })
+})
+
+describe('после проверки', () => {
+  it('ссылка из письма ведёт на новый пароль, даже если открылась главная', async () => {
+    const fake = installFakeSupabase({ profiles, signedInAs: ADMIN_ID, recovery: true })
+    const router = open('/')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.auth.newTitle }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login/new-password')
+
+    // Раздел роли тоже не открывается, пока пароль не задан.
+    await act(() => router.navigate('/admin/plan'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login/new-password'))
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText(ru.auth.newPassword), 'brand-new-pass')
+    await user.type(screen.getByLabelText(ru.auth.newRepeat), 'brand-new-pass')
+    await user.click(screen.getByRole('button', { name: ru.auth.newSubmit }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
+    expect(fake.calls.updates).toEqual(['brand-new-pass'])
+  })
+
+  it('после «Выйти» следующий вход ведёт на главную, а не в настройки', async () => {
+    installFakeSupabase({ profiles, accounts: ACCOUNTS, signedInAs: ADMIN_ID })
+    const router = open('/admin/settings')
+    await userEvent.setup().click(await screen.findByRole('button', { name: ru.auth.signOut }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    await logIn('admin@navat.test', 'admin-pass')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
+  })
+
+  it('ошибка проверки полей убирает старое сообщение сервера', async () => {
+    installFakeSupabase({ profiles, accounts: ACCOUNTS })
+    open('/login')
+    await logIn('admin@navat.test', 'wrong')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.clear(screen.getByLabelText(ru.auth.email))
+    await user.click(screen.getByRole('button', { name: ru.auth.submit }))
+    expect(screen.getByText(ru.auth.emailRequired)).toBeInTheDocument()
+    expect(screen.queryByText(ru.auth.problems.invalidCredentials)).not.toBeInTheDocument()
   })
 })
