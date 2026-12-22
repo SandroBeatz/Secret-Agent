@@ -19,6 +19,18 @@ npm run dev
 
 Приложение откроется на http://localhost:5173. База для этого не нужна. Когда проект Supabase появится, скопируйте `.env.example` в `.env.local` и заполните обе переменные.
 
+## База данных
+
+Схема лежит в `supabase/migrations`, тестовые данные с вымышленными людьми — в `supabase/seed.sql` (пароль у всех `password123`), проверки правил схемы — в `supabase/tests`.
+
+| Команда | Что делает |
+|---|---|
+| `supabase db start` | Локальный Postgres с миграциями и тестовыми данными. Нужен Docker |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/schema.test.sql` | Проверки схемы |
+| `npm run db:types` | Типы TypeScript из схемы проекта Supabase в `src/lib/database.types.ts`. Нужен `supabase link` |
+
+Изменения схемы — только новой миграцией, старые не правятся. Проверки схемы идут в GitHub Actions вместе с остальными.
+
 ## Проверки
 
 | Команда | Что делает |
