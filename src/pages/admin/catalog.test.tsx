@@ -310,3 +310,273 @@ describe('справочники', () => {
     expect(screen.getByRole('button', { name: c.add.locations })).toBeInTheDocument()
   })
 })
+
+// Правила справочников (#10) по SPEC: лимит чека (раздел 7), ответственный куратор и
+// единственный куратор города (раздел 2), статусы, отказы базы.
+describe('справочники: правила', () => {
+  function withCatalog(change: (data: Catalog) => void) {
+    const data = catalog()
+    change(data)
+    api.loadCatalog.mockResolvedValue({ data, error: null })
+  }
+
+  async function editDialog(name: string) {
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: `Изменить: ${name}` }))
+    return { user, dialog: await screen.findByRole('dialog') }
+  }
+
+  it('пустой лимит локации сохраняется пустым: берётся с бренда', async () => {
+    open()
+    const { user, dialog } = await editDialog('Нават · Ахунбаева, 129')
+    const limit = within(dialog).getByLabelText(c.field.limit)
+    expect(limit).toHaveValue('')
+    expect(limit).toHaveAttribute('placeholder', '1500')
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith(
+        'locations',
+        'l1',
+        expect.objectContaining({ check_limit: null }),
+      ),
+    )
+  })
+
+  it('лимит локации 0 — это ноль, а не лимит бренда', async () => {
+    withCatalog((data) => {
+      data.locations[0]!.check_limit = 0
+    })
+    open()
+    const row = (await screen.findByRole('rowheader', { name: 'Нават · Ахунбаева, 129' })).closest(
+      'tr',
+    )!
+    expect(within(row).getByText(/^0\sсом$/)).toBeInTheDocument()
+    const { user, dialog } = await editDialog('Нават · Ахунбаева, 129')
+    expect(within(dialog).getByLabelText(c.field.limit)).toHaveValue('0')
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith(
+        'locations',
+        'l1',
+        expect.objectContaining({ check_limit: 0 }),
+      ),
+    )
+  })
+
+  it.each([
+    ['0', 0],
+    ['1999', 1999],
+    ['2 000', 2000],
+    ['2001', 2001],
+  ])('лимит бренда «%s» принимается как %i', async (text, expected) => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    await user.clear(within(dialog).getByLabelText(c.field.limit))
+    await user.type(within(dialog).getByLabelText(c.field.limit), text)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith(
+        'brands',
+        'b1',
+        expect.objectContaining({ check_limit: expected }),
+      ),
+    )
+  })
+
+  it.each(['-1', '1500.5', '1,5', 'две тысячи'])(
+    'лимит «%s» не принимается ни у бренда, ни у локации',
+    async (text) => {
+      open('/admin/locations?tab=brands')
+      let { user, dialog } = await editDialog('Капито')
+      await user.clear(within(dialog).getByLabelText(c.field.limit))
+      await user.type(within(dialog).getByLabelText(c.field.limit), text)
+      await user.click(within(dialog).getByRole('button', { name: c.save }))
+      expect(within(dialog).getByText(c.invalid.limit)).toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: c.cancel }))
+
+      await user.click(screen.getByRole('tab', { name: /Локации/ }))
+      ;({ user, dialog } = await editDialog('Нават · Ахунбаева, 129'))
+      await user.type(within(dialog).getByLabelText(c.field.limit), text)
+      await user.click(within(dialog).getByRole('button', { name: c.save }))
+      expect(within(dialog).getByText(c.invalid.limit)).toBeInTheDocument()
+      expect(api.saveRecord).not.toHaveBeenCalled()
+    },
+  )
+
+  it('новый бренд: лимит 2 000 по умолчанию, без требований', async () => {
+    open('/admin/locations?tab=brands')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: c.add.brands }))
+    const dialog = await screen.findByRole('dialog', { name: c.add.brands })
+    expect(within(dialog).getByLabelText(c.field.limit)).toHaveValue('2000')
+    await user.type(within(dialog).getByLabelText(c.field.name), 'Скайберри')
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith('brands', null, {
+        name: 'Скайберри',
+        questionnaire_id: null,
+        check_limit: 2000,
+        visit_requirements: [],
+      }),
+    )
+  })
+
+  it('локация переезжает в другой город: куратор прежнего города не остаётся', async () => {
+    open()
+    const { user, dialog } = await editDialog('Нават · Ахунбаева, 129')
+    const curator = within(dialog).getByLabelText(c.field.curator)
+    expect(curator).toHaveValue('p1')
+    await user.selectOptions(within(dialog).getByLabelText(c.field.city), 'Ош')
+    expect(curator).toHaveValue('')
+    expect(within(curator).queryByRole('option', { name: 'Айгерим' })).not.toBeInTheDocument()
+    // В Оше кураторов двое: без выбора админа уходит «без куратора», а не прежний бишкекский.
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith(
+        'locations',
+        'l1',
+        expect.objectContaining({ city_id: OSH, curator_id: null }),
+      ),
+    )
+  })
+
+  it('отключённый куратор не в счёт: подставляется оставшийся, а у старой локации прежний не сбрасывается', async () => {
+    withCatalog((data) => {
+      data.people[0]!.status = 'deactivated'
+      data.people.push({
+        id: 'p6',
+        full_name: 'Эрмек',
+        role: 'curator',
+        city_id: BISHKEK,
+        status: 'active',
+      })
+    })
+    open()
+    const { user, dialog: edit } = await editDialog('Нават · Ахунбаева, 129')
+    let dialog = edit
+    // Прежний куратор виден и не сбрасывается молча при сохранении.
+    expect(within(dialog).getByLabelText(c.field.curator)).toHaveValue('p1')
+    await user.selectOptions(within(dialog).getByLabelText(c.field.status), c.status.paused)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith(
+        'locations',
+        'l1',
+        expect.objectContaining({ curator_id: 'p1', status: 'paused' }),
+      ),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: c.add.locations }))
+    dialog = await screen.findByRole('dialog', { name: c.add.locations })
+    await user.selectOptions(within(dialog).getByLabelText(c.field.city), 'Бишкек')
+    const curator = within(dialog).getByLabelText(c.field.curator)
+    expect(curator).toHaveValue('p6')
+    expect(within(curator).queryByRole('option', { name: 'Айгерим' })).not.toBeInTheDocument()
+  })
+
+  it('статус локации: с паузы обратно в активные', async () => {
+    open()
+    const { user, dialog } = await editDialog('Капито · Ленина, 33')
+    expect(within(dialog).getByLabelText(c.field.status)).toHaveValue('paused')
+    await user.selectOptions(within(dialog).getByLabelText(c.field.status), c.status.active)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith('locations', 'l2', {
+        city_id: OSH,
+        brand_id: 'b1',
+        address: 'Ленина, 33',
+        curator_id: null,
+        questionnaire_id: 'q1',
+        check_limit: 1800,
+        manager_email: 'boss@example.kg',
+        status: 'active',
+      }),
+    )
+  })
+
+  it('скрытую категорию можно вернуть, категорию без вопросов — удалить после подтверждения', async () => {
+    withCatalog((data) => {
+      data.categories[1]!.is_active = false
+    })
+    open('/admin/locations?tab=categories')
+    const row = (await screen.findByRole('rowheader', { name: 'Обслуживание' })).closest('tr')!
+    expect(within(row).getByText(c.status.hidden)).toBeInTheDocument()
+    let { user, dialog } = await editDialog('СО · Обслуживание')
+    expect(within(dialog).getByLabelText(c.field.visibility)).toHaveValue('hidden')
+    await user.selectOptions(within(dialog).getByLabelText(c.field.visibility), c.status.active)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveRecord).toHaveBeenCalledWith(
+        'categories',
+        'k2',
+        expect.objectContaining({ is_active: true }),
+      ),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    ;({ user, dialog } = await editDialog('СБ · Безопасность'))
+    await user.click(within(dialog).getByRole('button', { name: c.delete }))
+    expect(api.deleteRecord).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: c.deleteSure }))
+    expect(api.deleteRecord).toHaveBeenCalledWith('categories', 'k1')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it.each([
+    ['brands', 'Нават', c.errors.in_use.brands],
+    ['cities', 'Бишкек', c.errors.in_use.cities],
+  ] as const)('%s: база не дала удалить — окно объясняет почему', async (tab, name, text) => {
+    api.deleteRecord.mockResolvedValue('in_use')
+    open(`/admin/locations?tab=${tab}`)
+    const { user, dialog } = await editDialog(name)
+    await user.click(within(dialog).getByRole('button', { name: c.delete }))
+    await user.click(within(dialog).getByRole('button', { name: c.deleteSure }))
+    expect(await within(dialog).findByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['forbidden', c.errors.forbidden],
+    ['network', c.errors.network],
+    ['invalid', c.errors.invalid],
+  ] as const)('отказ базы при сохранении (%s): окно не закрывается', async (error, text) => {
+    api.saveRecord.mockResolvedValue(error)
+    open('/admin/locations?tab=cities')
+    const { user, dialog } = await editDialog('Ош')
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    expect(await within(dialog).findByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(api.loadCatalog).toHaveBeenCalledTimes(1)
+  })
+
+  it('города: только активные кураторы и агенты, пустой город — без куратора', async () => {
+    withCatalog((data) => {
+      data.people.push({
+        id: 'p7',
+        full_name: 'Отключённый',
+        role: 'curator',
+        city_id: BISHKEK,
+        status: 'deactivated',
+      })
+    })
+    open('/admin/locations?tab=cities')
+    const bishkek = (await screen.findByRole('rowheader', { name: 'Бишкек' })).closest('tr')!
+    expect(within(bishkek).queryByText(/Отключённый/)).not.toBeInTheDocument()
+    const karakol = screen.getByRole('rowheader', { name: 'Каракол' }).closest('tr')!
+    expect(
+      within(karakol)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['0', c.noCurator, '0', c.edit])
+  })
+
+  it('бренды: число локаций у каждого', async () => {
+    open('/admin/locations?tab=brands')
+    for (const name of ['Нават', 'Капито']) {
+      const row = (await screen.findByRole('rowheader', { name })).closest('tr')!
+      const cells = within(row).getAllByRole('cell')
+      expect(cells[cells.length - 2]).toHaveTextContent(/^1$/)
+    }
+  })
+})
