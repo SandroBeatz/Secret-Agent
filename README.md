@@ -29,7 +29,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/schema.test.sql` | Проверки схемы |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/rls.test.sql` | Проверки прав доступа: что видит и меняет каждая роль |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/invites.test.sql` | Проверки приглашений агентов |
-| `deno test supabase/functions` | Тесты серверных функций (Edge Functions) |
+| `cd supabase/functions && deno test` | Тесты серверных функций (Edge Functions) |
 | `npm run db:types` | Типы TypeScript из схемы проекта Supabase в `src/lib/database.types.ts`. Нужен `supabase link` |
 
 Права доступа задают миграции `rls` (какие строки видит каждая роль) и `grants` (какие таблицы и колонки роли вообще могут читать и писать). В новых проектах Supabase таблицы по умолчанию закрыты от API, а в локальном CLI открыты, поэтому новой таблице в той же миграции выдавайте права явно и пишите политики, а новой функции явно выдавайте право вызова: по умолчанию его нет ни у кого. Изменения схемы — только новой миграцией, старые не правятся. Проверки схемы идут в GitHub Actions вместе с остальными.
