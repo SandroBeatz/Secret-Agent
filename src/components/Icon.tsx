@@ -73,6 +73,12 @@ const ICONS = {
       <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
     </>
   ),
+  alert: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v5M12 16.5h.01" />
+    </>
+  ),
   more: (
     <>
       <circle cx="9" cy="6" r="1" />

@@ -3,6 +3,7 @@ import { ErrorPage } from '../pages/ErrorPage'
 import { MorePage } from '../pages/MorePage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { SectionPage } from '../pages/SectionPage'
+import { ShowcasePage } from '../pages/ShowcasePage'
 import { StartPage } from '../pages/StartPage'
 import { ROLES, SECTIONS, type Role } from './nav'
 import { RoleLayout } from './RoleLayout'
@@ -24,6 +25,7 @@ export const routes: RouteObject[] = [
     errorElement: <ErrorPage />,
     children: [
       { index: true, element: <StartPage /> },
+      { path: 'ui', element: <ShowcasePage /> },
       ...ROLES.map(roleRoutes),
       { path: '*', element: <NotFoundPage /> },
     ],

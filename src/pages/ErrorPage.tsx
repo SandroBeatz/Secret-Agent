@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Button } from '../components/Button'
 
 export function ErrorPage() {
   const { t } = useTranslation()
@@ -9,9 +10,9 @@ export function ErrorPage() {
       <section className="card" role="alert">
         <h1>{t('error.title')}</h1>
         <p className="muted">{t('error.text')}</p>
-        <button type="button" className="button" onClick={() => window.location.reload()}>
+        <Button size="lg" onClick={() => window.location.reload()}>
           {t('error.reload')}
-        </button>
+        </Button>
       </section>
     </main>
   )

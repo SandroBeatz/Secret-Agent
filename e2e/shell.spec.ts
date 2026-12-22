@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
-const paths = ['/', '/admin', '/admin/more', '/curator', '/agent', '/no-such-page']
+const paths = ['/', '/ui', '/admin', '/admin/more', '/curator', '/agent', '/no-such-page']
 
 for (const path of paths) {
   test(`${path}: без ошибок, прокрутки вбок и проблем доступности`, async ({ page }) => {
@@ -36,4 +36,37 @@ test('админ доходит до опросников через меню с
     await page.getByRole('link', { name: 'Назад' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Ещё' })).toBeVisible()
   }
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`витрина в теме «${theme}»: контраст и доступность`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('theme', value), theme)
+    await page.goto('/ui')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await page.getByRole('button', { name: 'Открыть диалог' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  })
+}
+
+test('системная тёмная тема включается без выбора', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/ui')
+  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  expect(bg).toBe('rgb(30, 31, 33)')
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+})
+
+test('выбранная тема переживает перезагрузку и побеждает систему', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/admin/settings')
+  await page.getByText('Светлая', { exact: true }).click()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  expect(bg).toBe('rgb(239, 237, 232)')
+  await expect(page.getByRole('radio', { name: 'Светлая' })).toBeChecked()
 })

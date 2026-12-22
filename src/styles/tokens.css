@@ -1,13 +1,127 @@
-/* Светлая тема из макетов. Тёмная добавится вместе с дизайн-системой. */
+/*
+ * Токены из макетов docs/design. Светлая тема — по умолчанию, тёмная включается
+ * системной настройкой или выбором в профиле (атрибут data-theme на <html>).
+ * Новые цвета добавляйте парой: в светлую и в оба тёмных блока.
+ */
 :root {
+  color-scheme: light;
+
   --bg: #efede8;
   --card: #ffffff;
   --ink: #141414;
   --muted: #5e5a52;
+  /* В макетах #8C877D и #9A9A94: светлее, но не проходят контраст 4.5:1. */
+  --faint: #6f6a60;
   --line: #e8e5de;
+  /* Подложка кнопок второго плана, меток, переключателей. */
+  --surface: #f2f0eb;
+  /* Подложка полей ввода и вложенных блоков внутри карточки. */
+  --surface-soft: #f7f6f3;
+  /* Пустые деления прогресса, рамка фото. */
+  --border: #d9d4ca;
+  --column: #e7e3db;
+
   --teal: #1b3e3d;
+  --on-teal: #ffffff;
+  /* Зелёный, когда он текст или иконка на фоне карточки. */
+  --teal-ink: #1b3e3d;
   --teal-tint: #e2eae8;
+  --ring: inset 0 0 0 2px #1b3e3d;
+
   --sand: #d5bba2;
+  --on-sand: #1b3e3d;
+  --sand-tint: #f6eadc;
+  --sand-ink: #6e5238;
+
+  --danger-tint: #ffe1d6;
+  --danger-ink: #8a2a0a;
+  --alert: #e2582a;
+
+  --shadow-float: 0 6px 20px rgb(20 20 20 / 8%);
+  --scrim: rgb(20 20 20 / 35%);
+
+  /* Картинки, у которых есть вариант для тёмной темы (логотип). */
+  --show-light: inline-block;
+  --show-dark: none;
+
   --radius-card: 28px;
+  --radius-block: 24px;
+  --radius-inner: 16px;
+  --radius-control: 14px;
+  --radius-badge: 12px;
+
   --font: 'Manrope Variable', system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+
+    --bg: #1e1f21;
+    --card: #2a2b2e;
+    --ink: #f2f2f0;
+    --muted: #b9b9b5;
+    --faint: #a3a39d;
+    --line: #3b3c40;
+    --surface: #37383c;
+    --surface-soft: #323337;
+    --border: #424347;
+    --column: #232427;
+
+    --teal: #2b5e5c;
+    --on-teal: #ffffff;
+    --teal-ink: #8fc1bc;
+    --teal-tint: #1b3e3d;
+    --ring: inset 0 0 0 1px #3e7a77;
+
+    --sand: #d5bba2;
+    --on-sand: #1a1612;
+    --sand-tint: #3a3127;
+    --sand-ink: #e8cdb0;
+
+    --danger-tint: #4a2a24;
+    --danger-ink: #ffb59c;
+    --alert: #ff8a5c;
+
+    --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
+    --scrim: rgb(0 0 0 / 55%);
+    --show-light: none;
+    --show-dark: inline-block;
+  }
+}
+
+/* Тот же набор, что выше: тёмная тема, выбранная вручную. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #1e1f21;
+  --card: #2a2b2e;
+  --ink: #f2f2f0;
+  --muted: #b9b9b5;
+  --faint: #a3a39d;
+  --line: #3b3c40;
+  --surface: #37383c;
+  --surface-soft: #323337;
+  --border: #424347;
+  --column: #232427;
+
+  --teal: #2b5e5c;
+  --on-teal: #ffffff;
+  --teal-ink: #8fc1bc;
+  --teal-tint: #1b3e3d;
+  --ring: inset 0 0 0 1px #3e7a77;
+
+  --sand: #d5bba2;
+  --on-sand: #1a1612;
+  --sand-tint: #3a3127;
+  --sand-ink: #e8cdb0;
+
+  --danger-tint: #4a2a24;
+  --danger-ink: #ffb59c;
+  --alert: #ff8a5c;
+
+  --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
+  --scrim: rgb(0 0 0 / 55%);
+  --show-light: none;
+  --show-dark: inline-block;
 }
