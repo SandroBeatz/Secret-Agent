@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { signInAs } from './supabase'
 
 const LIGHT_BG = 'rgb(239, 237, 232)'
 const DARK_BG = 'rgb(30, 31, 33)'
@@ -206,7 +207,12 @@ test.describe('исправления после проверки', () => {
   for (const width of [320, 360]) {
     test(`на ${width} px переключатель темы в одну строку и не вылезает`, async ({ page }) => {
       await page.setViewportSize({ width, height: 740 })
-      for (const path of ['/agent/profile', '/admin/settings', '/ui']) {
+      for (const [path, role] of [
+        ['/agent/profile', 'agent'],
+        ['/admin/settings', 'admin'],
+        ['/ui', null],
+      ] as const) {
+        if (role) await signInAs(page, role)
         await page.goto(path)
         const options = (await page.locator('.segmented-options').boundingBox())!
         const card = (await page.locator('.segmented').locator('..').boundingBox())!

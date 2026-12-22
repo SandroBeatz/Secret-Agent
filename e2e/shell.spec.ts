@@ -1,14 +1,26 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
+import { CREDENTIALS, fakeSupabase, signInAs } from './supabase'
 
-const paths = ['/', '/ui', '/admin', '/admin/more', '/curator', '/agent', '/no-such-page']
+const paths: { path: string; role?: 'admin' | 'curator' | 'agent' }[] = [
+  { path: '/login' },
+  { path: '/login/reset' },
+  { path: '/ui' },
+  { path: '/no-such-page' },
+  { path: '/admin', role: 'admin' },
+  { path: '/admin/more', role: 'admin' },
+  { path: '/curator', role: 'curator' },
+  { path: '/agent', role: 'agent' },
+]
 
-for (const path of paths) {
+for (const { path, role } of paths) {
   test(`${path}: без ошибок, прокрутки вбок и проблем доступности`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
 
+    if (role) await signInAs(page, role)
+    else await fakeSupabase(page)
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 
@@ -21,9 +33,13 @@ for (const path of paths) {
   })
 }
 
-test('админ доходит до опросников через меню своего экрана', async ({ page }, info) => {
+test('админ входит и доходит до опросников через меню своего экрана', async ({ page }, info) => {
+  await fakeSupabase(page)
   await page.goto('/')
-  await page.getByRole('link', { name: 'Админ' }).click()
+  await page.getByLabel('Email').fill(CREDENTIALS.admin.email)
+  await page.getByLabel('Пароль').fill(CREDENTIALS.admin.password)
+  await page.getByRole('button', { name: 'Войти' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Аналитика' })).toBeVisible()
 
   const menu = page.getByRole('navigation', { name: 'Главное меню' })
   if (info.project.name === 'phone') await menu.getByRole('link', { name: 'Ещё' }).click()
@@ -62,6 +78,7 @@ test('системная тёмная тема включается без вы�
 
 test('выбранная тема переживает перезагрузку и побеждает систему', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
+  await signInAs(page, 'admin')
   await page.goto('/admin/settings')
   await page.getByText('Светлая', { exact: true }).click()
   await page.reload()

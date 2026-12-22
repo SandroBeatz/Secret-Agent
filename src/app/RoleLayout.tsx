@@ -31,8 +31,12 @@ export function RoleLayout({ role }: { role: Role }) {
     <div className="shell" data-role={role}>
       {role !== 'agent' && (
         <nav className="sidebar" aria-label={t('nav.main')}>
-          {/* Пока нет входа, логотип возвращает к выбору роли. */}
-          <Link className="logo" to="/" aria-label={t('start.home')} title={t('start.home')}>
+          <Link
+            className="logo"
+            to={sectionHref(role, '')}
+            aria-label={t('nav.home')}
+            title={t('nav.home')}
+          >
             <img src="/navat-mark.svg" alt="" width={40} height={40} />
           </Link>
           {sections.filter((s) => !s.desktopBottom).map(link)}

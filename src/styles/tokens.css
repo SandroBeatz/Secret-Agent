@@ -23,6 +23,9 @@
 
   --teal: #1b3e3d;
   --on-teal: #ffffff;
+  /* Тёмная панель экрана входа: в обеих темах как в макете Login. */
+  --promo: #1b3e3d;
+  --on-promo-muted: #a9bdbb;
   /* Зелёный, когда он текст или иконка на фоне карточки. */
   --teal-ink: #1b3e3d;
   --teal-tint: #e2eae8;
@@ -70,6 +73,8 @@
 
     --teal: #2b5e5c;
     --on-teal: #ffffff;
+    --promo: #1b3e3d;
+    --on-promo-muted: #a9bdbb;
     --teal-ink: #8fc1bc;
     --teal-tint: #1b3e3d;
     --ring: inset 0 0 0 1px #3e7a77;
@@ -107,6 +112,8 @@
 
   --teal: #2b5e5c;
   --on-teal: #ffffff;
+  --promo: #1b3e3d;
+  --on-promo-muted: #a9bdbb;
   --teal-ink: #8fc1bc;
   --teal-tint: #1b3e3d;
   --ring: inset 0 0 0 1px #3e7a77;

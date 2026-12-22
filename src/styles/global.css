@@ -338,3 +338,137 @@ a {
 .has-bottom-bar.has-bottom-bar {
   padding-bottom: calc(120px + env(safe-area-inset-bottom));
 }
+
+/* Экран входа (макет Login): тёмная панель слева, форма справа. На телефоне — только форма. */
+.auth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  min-height: 100dvh;
+  padding: 20px;
+}
+
+.auth-promo {
+  display: flex;
+  flex: 1 1 520px;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 40px;
+  padding: 56px;
+  border-radius: 32px;
+  background: var(--promo);
+}
+
+.auth-promo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 520px;
+}
+
+.auth-promo-title {
+  color: var(--on-teal);
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.auth-promo-lead {
+  color: var(--sand);
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.auth-promo-brands {
+  color: var(--on-promo-muted);
+  font-size: 13px;
+}
+
+.auth-main {
+  display: flex;
+  flex: 1 1 480px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.auth-logo {
+  display: none;
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 400px;
+  padding: 40px;
+  border-radius: 32px;
+  background: var(--card);
+}
+
+.auth-card h1 {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.auth-lead {
+  margin: -8px 0 4px;
+}
+
+.auth-link {
+  align-self: flex-end;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-link-start {
+  align-self: flex-start;
+}
+
+.auth-notice,
+.auth-hint {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.auth-hint {
+  margin-top: 6px;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.auth-notice-error {
+  background: var(--danger-tint);
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.auth-notice-info {
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+}
+
+@media (max-width: 900px) {
+  .auth {
+    padding: 16px;
+  }
+
+  .auth-promo {
+    display: none;
+  }
+
+  .auth-logo {
+    display: block;
+  }
+
+  .auth-card {
+    padding: 28px 20px;
+    border-radius: var(--radius-card);
+  }
+}
