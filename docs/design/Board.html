@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Куратор — доска периода</title>
+</head>
+<body>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EFEDE8}
+a{color:#141414}a:hover{color:#000}
+</style>
+<div style="font-family: Manrope, system-ui, sans-serif; color: #141414; background: #EFEDE8; min-height: 100vh; box-sizing: border-box; padding: 20px; display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+
+  <nav aria-label="Главное меню" style="flex: 0 0 72px; background: #FFFFFF; border-radius: 28px; padding: 18px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 860px; box-sizing: border-box">
+<img src="assets/navat-mark.svg" alt="Нават" style="width: 40px; height: 40px; margin-bottom: 18px; display: block"><a href="Board.html" aria-label="Доска периода" title="Доска периода" style="width: 48px; height: 48px; border-radius: 50%; background: #E2EAE8; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1B3E3D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="18" rx="2"/><rect x="14" y="3" width="7" height="11" rx="2"/></svg></a><a href="CuratorQueue.html" aria-label="Проверка отчётов" title="Проверка отчётов" style="width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5E5A52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></a><a href="CuratorAgents.html" aria-label="Агенты" title="Агенты" style="width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5E5A52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4.5a3.5 3.5 0 0 1 0 7M22 20c0-3-2-5-5-5.7"/></svg></a><a href="CuratorNotifications.html" aria-label="Уведомления" title="Уведомления" style="width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5E5A52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></svg></a>
+<div style="flex: 1"></div>
+<a href="CuratorSettings.html" aria-label="Настройки" style="width: 40px; height: 40px; border-radius: 50%; background: #F2F0EB; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; text-decoration: none">АЙ</a>
+</nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between">
+      <div>
+        <p style="margin: 0 0 4px; font-size: 14px; color: #5E5A52; font-weight: 500">Бишкек · куратор Айгерим</p>
+        <h1 style="margin: 0; font-size: 40px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1">Период 01–15 февраля</h1>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+        <span style="height: 44px; padding: 0 18px; border-radius: 22px; background: #FFFFFF; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #E2582A"></span>До дедлайна 6 дней</span>
+        <button style="height: 44px; padding: 0 18px; border-radius: 22px; border: none; background: #FFFFFF; font: 600 14px Manrope, sans-serif; color: #141414">+ Агент</button>
+        <button style="height: 44px; padding: 0 20px; border-radius: 22px; border: none; background: #1B3E3D; font: 600 14px Manrope, sans-serif; color: #FFFFFF">Раздать автоматически</button>
+      </div>
+    </header>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: start">
+
+      <section aria-label="Не назначено" style="background: #E7E3DB; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">Не назначено</h2><span style="background: #FFFFFF; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px">2</span></div>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 0 0 2px #141414">
+          <div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Капито</p><h3 style="margin: 2px 0 0; font-size: 16px; font-weight: 700">Фрунзе, 112</h3></div>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #5E5A52; font-weight: 600">Агент
+            <select style="height: 40px; border-radius: 12px; border: 1px solid #E7E3DB; padding: 0 10px; font: 600 14px Manrope, sans-serif; background: #F7F6F3; color: #141414"><option>Бекзат Т.</option></select>
+          </label>
+          <p style="margin: 0; font-size: 12px; line-height: 1.4; color: #8A2A0A; background: #FFE9E0; border-radius: 10px; padding: 8px 10px">Бекзат был здесь 18 января</p>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px"><span style="font-size: 12px; background: #F2F0EB; border-radius: 10px; padding: 4px 8px">Горячее + десерт</span><span style="font-size: 12px; background: #F2F0EB; border-radius: 10px; padding: 4px 8px">Оплата картой</span></div>
+          <button style="height: 40px; border-radius: 20px; border: none; background: #1B3E3D; color: #FFFFFF; font: 600 14px Manrope, sans-serif">Назначить</button>
+        </article>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Скайберри</p><h3 style="margin: 2px 0 0; font-size: 16px; font-weight: 700">Токтогула, 98</h3></div>
+          <span style="font-size: 13px; color: #5E5A52">Лимит чека 2 000 сом</span>
+        </article>
+      </section>
+
+      <section aria-label="Назначено" style="background: #E7E3DB; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">Назначено</h2><span style="background: #FFFFFF; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px">2</span></div>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Нават</p><h3 style="margin: 2px 0 0; font-size: 16px; font-weight: 700">Манаса, 40</h3></div>
+          <div style="display: flex; align-items: center; gap: 8px"><span style="width: 28px; height: 28px; border-radius: 50%; background: #1B3E3D; color: #FFFFFF; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center">АС</span><span style="font-size: 14px; font-weight: 600">Алина С.</span></div>
+          <span style="font-size: 12px; color: #5E5A52">Ждём подтверждения</span>
+        </article>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Капито</p><h3 style="margin: 2px 0 0; font-size: 16px; font-weight: 700">Карпинка, 31</h3></div>
+          <div style="display: flex; align-items: center; gap: 8px"><span style="width: 28px; height: 28px; border-radius: 50%; background: #F2F0EB; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center">ДК</span><span style="font-size: 14px; font-weight: 600">Данияр К.</span></div>
+          <span style="font-size: 12px; color: #8A2A0A; font-weight: 600">Отказался: болеет</span>
+        </article>
+      </section>
+
+      <section aria-label="В работе" style="background: #E7E3DB; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">В работе</h2><span style="background: #FFFFFF; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px">1</span></div>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Нават</p><h3 style="margin: 2px 0 0; font-size: 16px; font-weight: 700">Ахунбаева, 129</h3></div>
+          <div style="display: flex; align-items: center; gap: 8px"><span style="width: 28px; height: 28px; border-radius: 50%; background: #F2F0EB; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center">АМ</span><span style="font-size: 14px; font-weight: 600">Арсен М.</span></div>
+          <div style="height: 6px; border-radius: 3px; background: #F2F0EB; overflow: hidden"><div style="width: 60%; height: 100%; background: #1B3E3D"></div></div>
+          <span style="font-size: 12px; color: #5E5A52">Черновик · 34 из 56 вопросов</span>
+        </article>
+      </section>
+
+      <section aria-label="На проверке" style="background: #E7E3DB; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">На проверке</h2><span style="background: #1B3E3D; color: #FFFFFF; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px">2</span></div>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start"><div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Нават</p><h3 style="margin: 2px 0 0; font-size: 16px; font-weight: 700">Советская, 7</h3></div><span style="background: #1B3E3D; color: #FFFFFF; font-size: 13px; font-weight: 700; padding: 4px 9px; border-radius: 10px">84%</span></div>
+          <span style="font-size: 13px; color: #5E5A52">Чек 1 860 сом · 14 фото</span>
+          <div style="display: flex; gap: 8px"><button style="flex: 1; height: 40px; border-radius: 20px; border: none; background: #F2F0EB; font: 600 13px Manrope, sans-serif; color: #141414">Вернуть</button><a href="CuratorReview.html" style="flex: 1; height: 40px; border-radius: 20px; border: none; background: #1B3E3D; color: #FFFFFF; font: 600 13px Manrope, sans-serif; display: flex; align-items: center; justify-content: center; text-decoration: none">Открыть</a></div>
+        </article>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start"><div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Капито</p><h3 style="margin: 2px 0 0; font-size: 16px; font-weight: 700">Чуй, 155</h3></div><span style="background: #FFE1D6; color: #8A2A0A; font-size: 13px; font-weight: 700; padding: 4px 9px; border-radius: 10px">61%</span></div>
+          <span style="font-size: 13px; color: #8A2A0A; font-weight: 600">Чек 2 340 сом, выше лимита на 340</span>
+        </article>
+      </section>
+
+      <section aria-label="Передано админу" style="background: #E7E3DB; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">Передано админу</h2><span style="background: #FFFFFF; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px">5</span></div>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; justify-content: space-between; align-items: center"><div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Нават</p><h3 style="margin: 2px 0 0; font-size: 15px; font-weight: 700">Жибек Жолу, 52</h3></div><span style="font-size: 13px; font-weight: 700">91%</span></article>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; justify-content: space-between; align-items: center"><div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Капито</p><h3 style="margin: 2px 0 0; font-size: 15px; font-weight: 700">Московская, 77</h3></div><span style="font-size: 13px; font-weight: 700">86%</span></article>
+        <article style="background: #FFFFFF; border-radius: 22px; padding: 16px; display: flex; justify-content: space-between; align-items: center"><div><p style="margin: 0; font-size: 12px; color: #5E5A52; font-weight: 600">Скайберри</p><h3 style="margin: 2px 0 0; font-size: 15px; font-weight: 700">Исанова, 2</h3></div><span style="font-size: 13px; font-weight: 700">81%</span></article>
+        <button style="height: 40px; border-radius: 20px; border: none; background: transparent; font: 600 13px Manrope, sans-serif; color: #5E5A52">Ещё 2</button>
+      </section>
+    </div>
+  </main>
+</div>
+</body>
+</html>
