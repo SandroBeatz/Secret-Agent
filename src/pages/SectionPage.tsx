@@ -2,7 +2,9 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { SECTIONS, sectionHref, type Role, type Section } from '../app/nav'
 import { Icon } from '../components/Icon'
+import { Button } from '../components/Button'
 import { ThemeSwitch } from '../components/ThemeSwitch'
+import { signOut } from '../lib/auth'
 
 /** Заглушка раздела. Настоящие экраны заменяют её по одному в router.tsx. */
 export function SectionPage({ role, section }: { role: Role; section: Section }) {
@@ -38,10 +40,13 @@ export function SectionPage({ role, section }: { role: Role; section: Section })
         <h2>{t('placeholder.title')}</h2>
         <p className="muted">{t('placeholder.text')}</p>
       </section>
-      {/* Пока экрана настроек нет (#29), выбор темы живёт здесь. */}
+      {/* Пока экрана настроек нет (#29), выбор темы и выход живут здесь. */}
       {(section.key === 'settings' || section.key === 'profile') && (
         <section className="card">
           <ThemeSwitch />
+          <Button variant="danger" className="align-start" onClick={() => void signOut()}>
+            {t('auth.signOut')}
+          </Button>
         </section>
       )}
     </>

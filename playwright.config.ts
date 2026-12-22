@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { SUPABASE_URL } from './e2e/supabase'
 
 const port = 4173
 
@@ -26,5 +27,7 @@ export default defineConfig({
     command: `npm run build && npm run preview -- --port ${port} --strictPort`,
     port,
     reuseExistingServer: !process.env.CI,
+    // Сборка для тестов ходит в поддельный Supabase, его подменяет e2e/supabase.ts.
+    env: { VITE_SUPABASE_URL: SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY: 'e2e-publishable-key' },
   },
 })

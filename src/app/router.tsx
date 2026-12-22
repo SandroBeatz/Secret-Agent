@@ -4,8 +4,11 @@ import { MorePage } from '../pages/MorePage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { SectionPage } from '../pages/SectionPage'
 import { ShowcasePage } from '../pages/ShowcasePage'
-import { StartPage } from '../pages/StartPage'
+import { LoginPage } from '../pages/auth/LoginPage'
+import { NewPasswordPage } from '../pages/auth/NewPasswordPage'
+import { ResetPasswordPage } from '../pages/auth/ResetPasswordPage'
 import { ROLES, SECTIONS, type Role } from './nav'
+import { HomeRedirect, RequireRole } from './RequireRole'
 import { RoleLayout } from './RoleLayout'
 
 function roleRoutes(role: Role): RouteObject {
@@ -16,15 +19,26 @@ function roleRoutes(role: Role): RouteObject {
   if (SECTIONS[role].some((s) => s.mobile === 'more')) {
     children.push({ path: 'more', element: <MorePage role={role} /> })
   }
-  return { path: role, element: <RoleLayout role={role} />, children }
+  return {
+    path: role,
+    element: (
+      <RequireRole role={role}>
+        <RoleLayout role={role} />
+      </RequireRole>
+    ),
+    children,
+  }
 }
 
-// Доступа по ролям здесь пока нет: он появится вместе со входом, а данные закроет RLS в базе.
+// Разделы роли открывает RequireRole, но настоящая защита данных — RLS в базе.
 export const routes: RouteObject[] = [
   {
     errorElement: <ErrorPage />,
     children: [
-      { index: true, element: <StartPage /> },
+      { index: true, element: <HomeRedirect /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: 'login/reset', element: <ResetPasswordPage /> },
+      { path: 'login/new-password', element: <NewPasswordPage /> },
       { path: 'ui', element: <ShowcasePage /> },
       ...ROLES.map(roleRoutes),
       { path: '*', element: <NotFoundPage /> },

@@ -1,0 +1,63 @@
+import type { ReactNode } from 'react'
+import { Navigate, useLocation } from 'react-router'
+import { ErrorState, LoadingState } from '../components/States'
+import { homeOf, retryAuth, useAuth } from '../lib/auth'
+import type { Role } from './nav'
+
+const NEW_PASSWORD = '/login/new-password'
+
+/**
+ * Пускает в разделы роли только вошедшего с этой ролью. Остальных отправляет на вход
+ * или на главную своей роли. Данные всё равно закрывает RLS: это лишь навигация.
+ */
+export function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
+  const auth = useAuth()
+  const { pathname, search } = useLocation()
+
+  switch (auth.status) {
+    case 'loading':
+      return (
+        <main className="centered">
+          <LoadingState />
+        </main>
+      )
+    case 'error':
+      return (
+        <main className="centered">
+          <ErrorState onRetry={() => void retryAuth()} />
+        </main>
+      )
+    case 'signedIn':
+      if (auth.recovery) return <Navigate to={NEW_PASSWORD} replace />
+      if (auth.account.role !== role) return <Navigate to={homeOf(auth.account.role)} replace />
+      return children
+    default: {
+      // После «Выйти» не запоминаем страницу: следующий вход ведёт на главную.
+      const manual = auth.status === 'signedOut' && auth.manual
+      return (
+        <Navigate to="/login" replace state={manual ? undefined : { from: pathname + search }} />
+      )
+    }
+  }
+}
+
+/** Корень сайта: вошедшего — на главную его роли, остальных — на вход. */
+export function HomeRedirect() {
+  const auth = useAuth()
+  if (auth.status === 'loading') {
+    return (
+      <main className="centered">
+        <LoadingState />
+      </main>
+    )
+  }
+  if (auth.status === 'error') {
+    return (
+      <main className="centered">
+        <ErrorState onRetry={() => void retryAuth()} />
+      </main>
+    )
+  }
+  if (auth.status !== 'signedIn') return <Navigate to="/login" replace />
+  return <Navigate to={auth.recovery ? NEW_PASSWORD : homeOf(auth.account.role)} replace />
+}
