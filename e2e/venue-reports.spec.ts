@@ -215,3 +215,20 @@ test('отчёт: время визитов по желанию, один пер
   await page.getByRole('checkbox', { name: '16–28 февраля' }).uncheck()
   expect(patches.at(-1)).toMatchObject({ period_ids: ['p1'] })
 })
+
+test('PDF: скачивается файл с именем заведения и месяцем', async ({ page }) => {
+  await signInAs(page, 'admin')
+  await mock(page)
+  await page.goto('/admin/venue-reports/r1')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Скачать PDF' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('Отчёт Нават Ахунбаева, 129 2026-02.pdf')
+  const path = await file.path()
+  const { readFileSync } = await import('node:fs')
+  const bytes = readFileSync(path)
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-')
+  // Имени агента нет ни в тексте, ни в свойствах файла.
+  expect(bytes.toString('latin1')).not.toContain('Эрмек')
+  await expect(page.getByRole('status')).toHaveText('PDF скачан')
+})

@@ -1,5 +1,6 @@
 // Ежемесячные отчёты заведениям (#37). Расчёт — в базе (venue_month, venue_report), здесь
 // только вызовы и приведение чисел. Имени агента в этих данных нет.
+import type { TFunction } from 'i18next'
 import { assignmentError } from './assignments'
 import { getSupabase } from './supabase'
 
@@ -205,4 +206,23 @@ export function visibleNotes(notes: VenueNote[]): VenueNote[] {
   return notes
     .filter((n) => !n.hidden)
     .map((n) => ({ ...n, photos: n.photos.filter((p) => !p.hidden) }))
+}
+
+/** Предыдущий месяц по строке «2026-02-01», без Date: пояс устройства не влияет. */
+export function previousMonth(month: string): string {
+  const [year, mon] = month.slice(0, 7).split('-').map(Number) as [number, number]
+  return mon === 1 ? `${year - 1}-12-01` : `${year}-${String(mon - 1).padStart(2, '0')}-01`
+}
+
+/** Имя файла: заведение и месяц. Имени агента нет. Запрещённые в именах файлов символы убраны. */
+export function venuePdfName(t: TFunction, report: VenueReport): string {
+  const name = t('venuePdf.fileName', {
+    brand: report.location.brand_name,
+    address: report.location.address,
+    month: report.month.slice(0, 7),
+  })
+  return `${name
+    .replace(/[\\/:*?"<>|\n\r\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()}.pdf`
 }

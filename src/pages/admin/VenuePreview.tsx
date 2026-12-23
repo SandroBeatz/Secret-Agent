@@ -6,7 +6,7 @@ import {
   formatPercent,
   formatPeriod,
 } from '../../lib/format'
-import { monthDelta, visibleNotes, type VenueReport } from '../../lib/venueReports'
+import { monthDelta, previousMonth, visibleNotes, type VenueReport } from '../../lib/venueReports'
 import { StoredImage } from '../agent/QuestionPhotos'
 
 /**
@@ -21,15 +21,12 @@ export function VenuePreview({ report }: { report: VenueReport }) {
     n.photos.flatMap((p) => (p.storage_path ? [{ ...p, path: p.storage_path, note: n }] : [])),
   )
   const change = monthDelta(report.percent, report.previous)
-  // Прошлый месяц считаем по строке «2026-02-01», без Date: пояс устройства не влияет.
-  const [year, mon] = report.month.slice(0, 7).split('-').map(Number) as [number, number]
-  const previousMonth =
-    mon === 1 ? `${year - 1}-12-01` : `${year}-${String(mon - 1).padStart(2, '0')}-01`
+  const previous = previousMonth(report.month)
   const comparisons = [
     change !== null &&
       t('venuePreview.toPrevious', {
         delta: formatDelta(change),
-        month: formatMonth(previousMonth),
+        month: formatMonth(previous),
       }),
     report.brand !== null &&
       t('venuePreview.brand', {
