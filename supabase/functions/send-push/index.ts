@@ -1,4 +1,4 @@
-// Отправка пушей (#28). Закрытый VAPID-ключ и секрет вызова есть только здесь, в Supabase Secrets.
+// Отправка пушей (#28). Закрытый VAPID-ключ и секрет вызова есть только на сервере (Supabase Vault).
 // Что делает функция — см. handler.ts.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -11,11 +11,25 @@ const admin = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } },
 )
 
-webpush.setVapidDetails(
-  Deno.env.get('VAPID_SUBJECT') ?? 'https://navat-crm.vercel.app',
-  Deno.env.get('VAPID_PUBLIC_KEY')!,
-  Deno.env.get('VAPID_PRIVATE_KEY')!,
-)
+// Ключи: из переменных окружения функции, иначе из Supabase Vault (push_config, только service_role).
+const { data: vault } = await admin.rpc('push_config').maybeSingle<{
+  vapid_public: string | null
+  vapid_private: string | null
+  hook_secret: string | null
+}>()
+const config = {
+  publicKey: Deno.env.get('VAPID_PUBLIC_KEY') ?? vault?.vapid_public ?? '',
+  privateKey: Deno.env.get('VAPID_PRIVATE_KEY') ?? vault?.vapid_private ?? '',
+  secret: Deno.env.get('PUSH_HOOK_SECRET') ?? vault?.hook_secret ?? '',
+}
+
+if (config.publicKey && config.privateKey) {
+  webpush.setVapidDetails(
+    Deno.env.get('VAPID_SUBJECT') ?? 'https://navat-crm.vercel.app',
+    config.publicKey,
+    config.privateKey,
+  )
+}
 
 const store: Store = {
   async notification(id) {
@@ -57,6 +71,6 @@ Deno.serve(
         { TTL: 86400, urgency: 'high' },
       )
     },
-    Deno.env.get('PUSH_HOOK_SECRET') ?? '',
+    config.secret,
   ),
 )

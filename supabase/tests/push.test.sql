@@ -72,6 +72,10 @@ select pg_temp.fails($q$select public.save_push_subscription('https://push.examp
 select pg_temp.fails($q$select public.delete_push_subscription('https://push.example.test/3')$q$, '42501');
 reset role;
 select pg_temp.fails($q$select public.notifications_push()$q$, '0A000');
+-- Ключи читает только service_role.
+set local role authenticated;
+select pg_temp.fails($q$select * from public.push_config()$q$, '42501');
+reset role;
 
 select 'push tests: ok';
 rollback;

@@ -1,8 +1,9 @@
 -- Пуш-уведомления (#28).
 --
 -- Каждое новое уведомление (#27) уходит в серверную функцию send-push, если у получателя есть
--- подписки. Функция сама проверяет настройки пушей и отправляет Web Push. Адрес функции и
--- общий секрет лежат в Vault (push_hook_url, push_hook_secret) и в репозиторий не попадают;
+-- подписки. Функция сама проверяет настройки пушей и отправляет Web Push. Адрес функции,
+-- общий секрет и VAPID-ключи лежат в Supabase Vault (push_hook_url, push_hook_secret,
+-- vapid_public_key, vapid_private_key) и в репозиторий не попадают;
 -- без них, как и без pg_net (локальные тесты), пуши просто не отправляются.
 
 do $$
@@ -66,6 +67,27 @@ begin
   delete from public.push_subscriptions s
   where s.endpoint = delete_push_subscription.endpoint and s.user_id = auth.uid();
 end $$;
+
+-- Ключи для функции send-push: VAPID и секрет вызова лежат в Vault, читает только service_role.
+create function public.push_config() returns table (
+  vapid_public text,
+  vapid_private text,
+  hook_secret text
+)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if to_regclass('vault.decrypted_secrets') is null then
+    return;
+  end if;
+  return query execute $q$
+    select max(decrypted_secret) filter (where name = 'vapid_public_key'),
+           max(decrypted_secret) filter (where name = 'vapid_private_key'),
+           max(decrypted_secret) filter (where name = 'push_hook_secret')
+    from vault.decrypted_secrets$q$;
+end $$;
+
+revoke execute on function public.push_config() from public, anon, authenticated;
+grant execute on function public.push_config() to service_role;
 
 revoke execute on function public.notifications_push() from public, anon, authenticated;
 revoke execute on function
