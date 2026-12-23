@@ -30,6 +30,8 @@ begin
 end $$;
 
 -- Сколько строк затронул запрос (для delete/update, которые RLS молча отфильтровывает).
+-- Прямой delete из storage.objects в настоящем Supabase запрещён триггером protect_delete,
+-- поэтому для файлов проверяем условие политики удаления.
 create function pg_temp.affected(statement text) returns integer
 language plpgsql as $$
 declare
@@ -130,7 +132,8 @@ select pg_temp.fails($q$insert into public.photos (id, report_id, question_id, s
     (select t1 from t)::text || '/30000000-0000-0000-0000-000000000002/x.jpg'
   on conflict (id) do nothing$q$, '42501');
 select pg_temp.ok(pg_temp.affected('delete from public.photos') = 0, 'другой агент не удалил строку');
-select pg_temp.ok(pg_temp.affected($q$delete from storage.objects where bucket_id = 'reports'$q$) = 0,
+select pg_temp.ok(not exists (select 1 from storage.objects where bucket_id = 'reports'
+    and public.agent_can_edit(public.storage_assignment(name)) and public.own_report_file(name)),
   'другой агент не удалил файл');
 
 -- ─── Кураторы, пока отчёт в работе ───────────────────────────────────────────
@@ -171,7 +174,8 @@ select pg_temp.fails($q$insert into public.photos (report_id, question_id, stora
 select pg_temp.fails($q$insert into storage.objects (bucket_id, name)
   select 'reports', (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/late.jpg'$q$, '42501');
 select pg_temp.ok(pg_temp.affected('delete from public.photos') = 0, 'после сдачи агент не удаляет фото');
-select pg_temp.ok(pg_temp.affected($q$delete from storage.objects where bucket_id = 'reports'$q$) = 0,
+select pg_temp.ok(not exists (select 1 from storage.objects where bucket_id = 'reports'
+    and public.agent_can_edit(public.storage_assignment(name)) and public.own_report_file(name)),
   'после сдачи агент не удаляет файл');
 select pg_temp.ok(pg_temp.affected($q$update storage.objects set updated_at = now() where bucket_id = 'reports'$q$) = 0,
   'после сдачи агент не перезаписывает файл');
@@ -182,7 +186,8 @@ select pg_temp.ok(pg_temp.visible('select count(*)::int from public.photos') = 1
 select pg_temp.ok(pg_temp.visible($q$select count(*)::int from storage.objects where bucket_id = 'reports'$q$) = 2,
   'куратор задания видит все файлы отчёта');
 select pg_temp.ok(pg_temp.affected('delete from public.photos') = 0, 'куратор не удаляет фото');
-select pg_temp.ok(pg_temp.affected($q$delete from storage.objects where bucket_id = 'reports'$q$) = 0,
+select pg_temp.ok(not exists (select 1 from storage.objects where bucket_id = 'reports'
+    and public.agent_can_edit(public.storage_assignment(name)) and public.own_report_file(name)),
   'куратор не удаляет файл');
 select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
   select (select id from r), (select id from q),
