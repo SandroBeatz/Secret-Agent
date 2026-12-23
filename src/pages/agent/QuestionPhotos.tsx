@@ -252,3 +252,40 @@ function PhotoDialog({
     </Dialog>
   )
 }
+
+/** Фото отчёта только для просмотра: экран проверки куратора (#24). */
+export function ReportPhotos({ photos, label }: { photos: PhotoRef[]; label: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState<Shown | null>(null)
+  const strip = useRef<HTMLUListElement>(null)
+  const shown: Shown[] = photos.map((p) => ({ id: p.id, local: null, uploaded: p }))
+  if (shown.length === 0) return null
+  return (
+    <>
+      <ul ref={strip} className="photo-strip" aria-label={label}>
+        {shown.map((photo, index) => (
+          <li key={photo.id}>
+            <PhotoThumb
+              photo={photo}
+              id={photo.id}
+              label={t('photos.open', { number: index + 1 })}
+              onOpen={() => setOpen(photo)}
+            />
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <PhotoDialog
+          photo={open}
+          onClose={() => {
+            const id = open.id
+            setOpen(null)
+            requestAnimationFrame(() =>
+              strip.current?.querySelector<HTMLElement>(`[data-photo="${id}"]`)?.focus(),
+            )
+          }}
+        />
+      )}
+    </>
+  )
+}

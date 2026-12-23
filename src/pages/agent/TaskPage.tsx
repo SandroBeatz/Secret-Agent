@@ -216,7 +216,9 @@ export function TaskPage() {
               {t(
                 task.status === 'accepted'
                   ? 'agentTasks.detail.startVisit'
-                  : 'agentTasks.detail.continueVisit',
+                  : task.status === 'returned'
+                    ? 'returned.fix'
+                    : 'agentTasks.detail.continueVisit',
               )}
             </ButtonLink>
           )}

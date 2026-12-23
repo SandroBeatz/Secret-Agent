@@ -55,6 +55,14 @@ export interface Visit {
   photos?: PhotoRef[]
   /** Требования к визиту (#23). В старом кеше поля нет. */
   requirements?: Requirement[]
+  /** Последний возврат на доработку (#24): что отметил куратор. */
+  returned?: VisitReturn | null
+}
+
+export interface VisitReturn {
+  comment: string
+  question_ids: string[]
+  created_at: string
 }
 
 export type VisitError = 'not_found' | 'forbidden' | 'network' | 'server' | AssignmentError
@@ -101,8 +109,9 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
   if (requirements.error) return { data: null, error: visitError(requirements.error) }
   let answers: AnswerMap = {}
   let photos: PhotoRef[] = []
+  let returned: VisitReturn | null = null
   if (report.data) {
-    const [rows, files] = await Promise.all([
+    const [rows, files, back] = await Promise.all([
       db
         .from('answers')
         .select('question_id, option_id, not_applicable, note')
@@ -112,9 +121,17 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
         .select('id, question_id, storage_path')
         .eq('report_id', report.data.id)
         .order('created_at'),
+      db
+        .from('report_returns')
+        .select('comment, question_ids, created_at')
+        .eq('report_id', report.data.id)
+        .order('created_at', { ascending: false })
+        .limit(1),
     ])
     if (rows.error) return { data: null, error: visitError(rows.error) }
     if (files.error) return { data: null, error: visitError(files.error) }
+    if (back.error) return { data: null, error: visitError(back.error) }
+    returned = back.data?.[0] ?? null
     photos = files.data ?? []
     answers = Object.fromEntries(
       (rows.data ?? []).map((r) => [
@@ -132,6 +149,7 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
       answers,
       photos,
       requirements: requirements.data ?? [],
+      returned,
     },
     error: null,
   }

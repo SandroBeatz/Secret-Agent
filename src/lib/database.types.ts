@@ -872,6 +872,51 @@ export type Database = {
           },
         ]
       }
+      report_returns: {
+        Row: {
+          answers: Json
+          comment: string
+          created_at: string
+          id: string
+          photo_ids: string[]
+          question_ids: string[]
+          report_id: string
+          request_id: string | null
+          returned_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          answers?: Json
+          comment: string
+          created_at?: string
+          id?: string
+          photo_ids?: string[]
+          question_ids?: string[]
+          report_id: string
+          request_id?: string | null
+          returned_by?: string | null
+        }
+        Update: {
+          answers?: Json
+          comment?: string
+          created_at?: string
+          id?: string
+          photo_ids?: string[]
+          question_ids?: string[]
+          report_id?: string
+          request_id?: string | null
+          returned_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "report_returns_report_id_fkey"
+            columns: ["report_id"]
+            isOneToOne: false
+            referencedRelation: "reports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reports: {
         Row: {
           assignment_id: string
@@ -1010,7 +1055,43 @@ export type Database = {
       can_see_assignment: { Args: { assignment: string }; Returns: boolean }
       can_see_location: { Args: { location: string }; Returns: boolean }
       can_see_profile: { Args: { profile: string }; Returns: boolean }
+      assignment_history: {
+        Args: { task: string }
+        Returns: {
+          actor_name: string | null
+          comment: string | null
+          created_at: string
+          from_value: string | null
+          to_value: string | null
+        }[]
+      }
       can_see_report: { Args: { assignment: string }; Returns: boolean }
+      return_report: {
+        Args: { assignment: string; comment: string; questions?: string[]; request?: string }
+        Returns: Database["public"]["Enums"]["assignment_status"]
+      }
+      review_queue: {
+        Args: { task?: string }
+        Returns: {
+          address: string
+          agent_name: string | null
+          brand_name: string
+          check_limit: number
+          city_name: string
+          curator_name: string | null
+          id: string
+          period_ends_on: string
+          period_starts_on: string
+          receipt_amount: number | null
+          return_comment: string | null
+          returns: number
+          score_max: number | null
+          score_points: number | null
+          status: Database["public"]["Enums"]["assignment_status"]
+          submitted_at: string | null
+          updated_at: string
+        }[]
+      }
       change_assignment: {
         Args: {
           action: string

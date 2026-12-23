@@ -291,6 +291,10 @@ export async function fakeSupabase(page: Page) {
     files: string[]
     requirements: Row[]
     submits: Record<string, unknown>[]
+    /** Возвраты на доработку (#24). */
+    returns: Row[]
+    /** Задания агента: тест может поменять статус. */
+    tasks: Row[]
   } = {
     reports: [
       {
@@ -318,6 +322,8 @@ export async function fakeSupabase(page: Page) {
       { id: 'q-r2', assignment_id: 'g1', text: 'Оплатить картой', position: 2, is_done: false },
     ],
     submits: [],
+    returns: [],
+    tasks: agentTasks,
   }
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
@@ -597,6 +603,15 @@ export async function fakeSupabase(page: Page) {
       visits.answers.push(body)
       return route.fulfill({ status: 201 })
     }
+    // Возврат на доработку (#24): последний по отчёту.
+    if (url.pathname === '/rest/v1/report_returns') {
+      const report = url.searchParams.get('report_id')?.replace('eq.', '')
+      return json(
+        route,
+        200,
+        visits.returns.filter((r) => r.report_id === report),
+      )
+    }
     // Требования к визиту (#23): агент отмечает выполнение.
     if (url.pathname === '/rest/v1/assignment_requirements') {
       const assignment = url.searchParams.get('assignment_id')?.replace('eq.', '')
@@ -704,6 +719,10 @@ const stores = new WeakMap<
     files: string[]
     requirements: Row[]
     submits: Record<string, unknown>[]
+    /** Возвраты на доработку (#24). */
+    returns: Row[]
+    /** Задания агента: тест может поменять статус. */
+    tasks: Row[]
   }
 >()
 

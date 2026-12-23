@@ -1,3 +1,5 @@
+import { ReviewPage } from '../pages/curator/ReviewPage'
+import { ReviewQueuePage } from '../pages/curator/ReviewQueuePage'
 import type { ReactElement } from 'react'
 import type { RouteObject } from 'react-router'
 import { ErrorPage } from '../pages/ErrorPage'
@@ -34,7 +36,7 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     questionnaires: <QuestionnairesPage />,
     plan: <PlanPage />,
   },
-  curator: { '': <BoardPage />, agents: <AgentsPage /> },
+  curator: { '': <BoardPage />, agents: <AgentsPage />, review: <ReviewQueuePage /> },
   agent: { '': <TasksPage /> },
 }
 
@@ -44,6 +46,7 @@ const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
     { path: 'questionnaires/:id', element: <QuestionnairePage /> },
     { path: 'questionnaires/:id/edit', element: <BuilderPage /> },
   ],
+  curator: [{ path: 'review/:id', element: <ReviewPage /> }],
   agent: [
     { path: 'tasks/:id', element: <TaskPage /> },
     { path: 'tasks/:id/visit', element: <VisitStartPage /> },
