@@ -157,3 +157,116 @@ describe('прочее', () => {
     expect(boardError({ code: 'XX000' })).toBe('server')
   })
 })
+
+// ─── Дополнительно (tester, #18): граничные статусы, поиск агентов, сроки ─────
+
+describe('действия по каждому статусу', () => {
+  // Ожидания — из решений #69 и правил change_assignment: сданное не отменить и не
+  // переназначить, требования — пока агент не взялся (в плане или назначено).
+  const all: AssignmentStatus[] = [
+    'planned',
+    'assigned',
+    'accepted',
+    'declined',
+    'in_progress',
+    'returned',
+    'curator_review',
+    'admin_review',
+    'approved',
+    'overdue',
+    'cancelled',
+  ]
+  const allowed = {
+    assign: ['planned', 'assigned', 'accepted', 'declined', 'overdue'],
+    unassign: ['assigned', 'accepted', 'declined'],
+    reopen: ['overdue'],
+    cancel: ['planned', 'assigned', 'accepted', 'in_progress', 'declined', 'overdue'],
+    requirements: ['planned', 'assigned'],
+  }
+
+  it.each(all)('%s', (status) => {
+    const can = actionsOf(task({ status }))
+    for (const [action, from] of Object.entries(allowed))
+      expect([action, can[action as keyof typeof can]]).toEqual([action, from.includes(status)])
+  })
+})
+
+describe('выбор агента: края', () => {
+  const agents = [
+    agent({ id: 'a', full_name: 'Айбек', phone: '+996 (700) 12-34-56', active_tasks: 1 }),
+    agent({ id: 'b', full_name: 'Бакыт', phone: null }),
+    agent({
+      id: 'c',
+      full_name: 'Чолпон',
+      phone: '+996700000000',
+      last_visit_at: '2026-11-03T06:00:00Z',
+    }),
+  ]
+
+  it('телефон ищется по цифрам независимо от записи', () => {
+    expect(pickAgents(agents, '700 1234', 'all').map((a) => a.id)).toEqual(['a'])
+    expect(pickAgents(agents, '+996', 'all').map((a) => a.id)).toEqual(['a', 'c'])
+  })
+
+  it('запрос без цифр не совпадает со всеми телефонами', () => {
+    expect(pickAgents(agents, '+', 'all')).toEqual([])
+    expect(pickAgents(agents, '(', 'all')).toEqual([])
+  })
+
+  it('пустой и пробельный запрос — все агенты', () => {
+    expect(pickAgents(agents, '   ', 'all')).toHaveLength(3)
+  })
+
+  it('фильтр и поиск вместе', () => {
+    expect(pickAgents(agents, '996', 'free').map((a) => a.id)).toEqual(['c'])
+    expect(pickAgents(agents, '996', 'new').map((a) => a.id)).toEqual(['a'])
+  })
+
+  it('бывший здесь — в конце, даже если свободен', () => {
+    expect(pickAgents(agents, '', 'all').map((a) => a.id)).toEqual(['b', 'a', 'c'])
+  })
+
+  it('не меняет исходный список', () => {
+    const before = agents.map((a) => a.id)
+    pickAgents(agents, '', 'all')
+    expect(agents.map((a) => a.id)).toEqual(before)
+  })
+})
+
+describe('дни до дедлайна: границы', () => {
+  // Дедлайн — полночь по Бишкеку (UTC+6) после последнего дня периода.
+  const deadline = '2026-12-31T18:00:00Z' // 1 января 00:00 по Бишкеку
+
+  it('за миллисекунду до дедлайна — ещё день, в момент дедлайна — ноль', () => {
+    const at = new Date(deadline).getTime()
+    expect(daysLeft(deadline, at - 1)).toBe(1)
+    expect(daysLeft(deadline, at) === 0).toBe(true)
+    expect(daysLeft(deadline, at + 1) <= 0).toBe(true)
+    expect(daysLeft(deadline, at + 86_400_000 + 1)).toBe(-1)
+  })
+
+  it('полночь по Бишкеку при другом поясе устройства', () => {
+    // 31 декабря 00:00 по Бишкеку = 30 декабря 18:00 UTC: ровно сутки до дедлайна.
+    expect(daysLeft(deadline, Date.parse('2026-12-30T18:00:00Z'))).toBe(1)
+    expect(daysLeft(deadline, Date.parse('2026-12-30T17:59:59Z'))).toBe(2)
+  })
+
+  it('февраль: период 16–28 и високосный 16–29', () => {
+    // Начало периода, 16 февраля 00:00 по Бишкеку.
+    expect(daysLeft('2027-02-28T18:00:00Z', Date.parse('2027-02-15T18:00:00Z'))).toBe(13)
+    expect(daysLeft('2028-02-29T18:00:00Z', Date.parse('2028-02-15T18:00:00Z'))).toBe(14)
+  })
+
+  it('15-е и 16-е: дедлайн первой половины — 16-е 00:00', () => {
+    const first = '2026-12-15T18:00:00Z'
+    expect(daysLeft(first, Date.parse('2026-12-15T06:00:00Z'))).toBe(1)
+    expect(daysLeft(first, Date.parse('2026-12-15T18:00:00Z')) === 0).toBe(true)
+  })
+})
+
+describe('балл в процентах: края', () => {
+  it('округление и ноль', () => {
+    expect(scorePercent(task({ score_points: 2, score_max: 3 }))).toBe(67)
+    expect(scorePercent(task({ score_points: 0, score_max: 10 }))).toBe(0)
+  })
+})

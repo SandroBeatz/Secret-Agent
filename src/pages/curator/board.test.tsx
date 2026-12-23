@@ -161,7 +161,7 @@ describe('доска периода', () => {
       'assign',
       expect.objectContaining({ agent: 'a1' }),
     )
-    expect(await screen.findByText('Назначено: Алина С.')).toBeInTheDocument()
+    expect(await screen.findByText('Назначено: Алина С. — Капито, Фрунзе, 112')).toBeInTheDocument()
     expect(api.loadBoard).toHaveBeenCalledTimes(2)
   })
 
@@ -179,6 +179,44 @@ describe('доска периода', () => {
     )
   })
 
+  it('выбранный агент, скрытый поиском, не назначается вслепую; новый агент — новый id запроса', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(await screen.findByRole('button', { name: 'Назначить: Капито, Фрунзе, 112' }))
+    const dialog = await screen.findByRole('dialog', { name: b.assignDialog.title })
+    await user.click(await within(dialog).findByRole('radio', { name: /Бекзат Т\./ }))
+    await user.type(within(dialog).getByLabelText(b.assignDialog.search), 'zzz')
+    expect(within(dialog).getByRole('button', { name: b.assignDialog.submitEmpty })).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText(b.assignDialog.search))
+    lifecycle.changeAssignment.mockResolvedValueOnce({ status: null, error: 'network' })
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Бекзат Т.' }))
+    await within(dialog).findByRole('alert')
+    await user.click(within(dialog).getByRole('radio', { name: /Алина С\./ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Алина С.' }))
+    const [first, second] = lifecycle.changeAssignment.mock.calls.map((c) => c[2].request)
+    expect(first).not.toBe(second)
+  })
+
+  it('просроченное — плашкой сверху, прежнего агента среди кандидатов нет', async () => {
+    api.loadBoard.mockResolvedValue({
+      data: [task({ id: 't9', status: 'overdue', agent_id: 'a1', agent_name: 'Алина С.' })],
+      error: null,
+    })
+    const user = userEvent.setup()
+    open()
+    expect(
+      await screen.findByText('Не сдано вовремя: Капито, Фрунзе, 112 (Алина С.)'),
+    ).toBeInTheDocument()
+    // Кнопка есть и в плашке, и на карточке.
+    await user.click(
+      screen.getAllByRole('button', { name: 'Переназначить: Капито, Фрунзе, 112' })[0]!,
+    )
+    const dialog = await screen.findByRole('dialog', { name: b.assignDialog.title })
+    expect(await within(dialog).findByRole('radio', { name: /Бекзат Т\./ })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('radio', { name: /Алина С\./ })).not.toBeInTheDocument()
+    expect(within(dialog).getByText(b.assignDialog.overdueHint)).toBeInTheDocument()
+  })
+
   it('отмена требует причину', async () => {
     lifecycle.changeAssignment.mockResolvedValue({ status: 'cancelled', error: null })
     const user = userEvent.setup()
@@ -188,9 +226,10 @@ describe('доска периода', () => {
     )
     const dialog = await screen.findByRole('dialog', { name: b.cancelDialog.title })
     await user.click(within(dialog).getByRole('button', { name: b.cancelDialog.confirm }))
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      ru.assignment.errors.comment_required,
-    )
+    const reason = within(dialog).getByLabelText(b.cancelDialog.reason)
+    expect(reason).toHaveAttribute('aria-invalid', 'true')
+    expect(reason).toHaveFocus()
+    expect(within(dialog).getByText(ru.assignment.errors.comment_required)).toBeInTheDocument()
     expect(lifecycle.changeAssignment).not.toHaveBeenCalled()
     await user.type(within(dialog).getByLabelText(b.cancelDialog.reason), ' Ремонт ')
     await user.click(within(dialog).getByRole('button', { name: b.cancelDialog.confirm }))
@@ -229,5 +268,146 @@ describe('доска периода', () => {
     expect(screen.queryByRole('tab', { name: /Просрочено/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'На проверке · 1' }))
     expect(screen.getByText('Чуй, 155')).toBeInTheDocument()
+  })
+})
+
+// ─── Дополнительно (tester, #18): переназначение просрочки, требования, повтор ─
+
+describe('назначение: края', () => {
+  const overdue = task({
+    id: 't5',
+    status: 'overdue',
+    brand_name: 'Супара',
+    address: 'Логвиненко, 2',
+    agent_id: 'a1',
+    agent_name: 'Алина С.',
+    requirements: ['Оплата картой'],
+  })
+  const accepted = task({
+    id: 't6',
+    status: 'accepted',
+    brand_name: 'Супара',
+    address: 'Токтогула, 9',
+    agent_id: 'a2',
+    agent_name: 'Бекзат Т.',
+    requirements: ['Прийти вдвоём'],
+  })
+  const assigned = task({
+    id: 't7',
+    status: 'assigned',
+    brand_name: 'Супара',
+    address: 'Киевская, 77',
+    agent_id: 'a1',
+    agent_name: 'Алина С.',
+    requirements: ['Оплата картой'],
+  })
+
+  async function openAssign(name: string) {
+    const user = userEvent.setup()
+    open()
+    const buttons = await screen.findAllByRole('button', { name })
+    await user.click(buttons.at(-1)!)
+    const dialog = await screen.findByRole('dialog', { name: b.assignDialog.title })
+    return { user, dialog }
+  }
+
+  it('просроченное: прежнего агента в списке нет, требования не правятся, 48 часов', async () => {
+    api.loadBoard.mockResolvedValue({ data: [overdue], error: null })
+    const { user, dialog } = await openAssign('Переназначить: Супара, Логвиненко, 2')
+    expect(within(dialog).getByText(b.assignDialog.overdueHint)).toBeInTheDocument()
+    await within(dialog).findByRole('radio', { name: /Бекзат Т\./ })
+    expect(within(dialog).queryByRole('radio', { name: /Алина С\./ })).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(b.assignDialog.requirements)).not.toBeInTheDocument()
+    expect(within(dialog).getByText(b.assignDialog.requirementsLocked)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('radio', { name: /Бекзат Т\./ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Бекзат Т.' }))
+    expect(api.saveRequirements).not.toHaveBeenCalled()
+    expect(lifecycle.changeAssignment).toHaveBeenCalledWith(
+      't5',
+      'assign',
+      expect.objectContaining({ agent: 'a2' }),
+    )
+  })
+
+  it('принятое: можно сменить агента, но требования заблокированы', async () => {
+    api.loadBoard.mockResolvedValue({ data: [accepted], error: null })
+    const { user, dialog } = await openAssign('Переназначить: Супара, Токтогула, 9')
+    expect(within(dialog).queryByLabelText(b.assignDialog.requirements)).not.toBeInTheDocument()
+    expect(within(dialog).getByText('Прийти вдвоём')).toBeInTheDocument()
+    await user.click(await within(dialog).findByRole('radio', { name: /Алина С\./ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Алина С.' }))
+    expect(api.saveRequirements).not.toHaveBeenCalled()
+    expect(lifecycle.changeAssignment).toHaveBeenCalledWith(
+      't6',
+      'assign',
+      expect.objectContaining({ agent: 'a1' }),
+    )
+  })
+
+  it('требования: пробелы обрезаются, пустые строки пропадают', async () => {
+    const { user, dialog } = await openAssign('Назначить: Капито, Фрунзе, 112')
+    await user.click(await within(dialog).findByRole('radio', { name: /Алина С\./ }))
+    const field = within(dialog).getByLabelText(b.assignDialog.requirements)
+    await user.clear(field)
+    await user.type(field, '  Первое  \n\n   \nВторое ')
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Алина С.' }))
+    expect(api.saveRequirements).toHaveBeenCalledWith('t1', ['Первое', 'Второе'])
+  })
+
+  it('требования не сохранились — агента не назначаем', async () => {
+    api.saveRequirements.mockResolvedValue('invalid')
+    const { user, dialog } = await openAssign('Назначить: Капито, Фрунзе, 112')
+    await user.click(await within(dialog).findByRole('radio', { name: /Алина С\./ }))
+    await user.type(within(dialog).getByLabelText(b.assignDialog.requirements), '\nЕщё')
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Алина С.' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(b.errors.requirements)
+    expect(lifecycle.changeAssignment).not.toHaveBeenCalled()
+  })
+
+  it('после сбоя сети: повтор с тем же агентом — тот же запрос, с другим — новый', async () => {
+    lifecycle.changeAssignment
+      .mockResolvedValueOnce({ status: null, error: 'network' })
+      .mockResolvedValueOnce({ status: null, error: 'network' })
+    const { user, dialog } = await openAssign('Назначить: Капито, Фрунзе, 112')
+    await user.click(await within(dialog).findByRole('radio', { name: /Алина С\./ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Алина С.' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(ru.assignment.errors.network)
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Алина С.' }))
+    await user.click(within(dialog).getByRole('radio', { name: /Бекзат Т\./ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Назначить Бекзат Т.' }))
+    const calls = lifecycle.changeAssignment.mock.calls as [
+      string,
+      string,
+      { agent: string; request: string },
+    ][]
+    const [first, retry, other] = calls.map((c) => c[2])
+    expect([first?.agent, retry?.agent, other?.agent]).toEqual(['a1', 'a1', 'a2'])
+    expect(retry?.request).toBe(first?.request)
+    expect(other?.request).not.toBe(first?.request)
+  })
+
+  it('окно требований у назначенного: всё стёрто — требований нет', async () => {
+    api.loadBoard.mockResolvedValue({ data: [assigned], error: null })
+    const user = userEvent.setup()
+    open()
+    await user.click(
+      await screen.findByRole('button', { name: 'Требования: Супара, Киевская, 77' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: b.requirementsDialog.title })
+    const field = within(dialog).getByLabelText(b.requirementsDialog.label)
+    await user.clear(field)
+    await user.type(field, '   \n ')
+    await user.click(within(dialog).getByRole('button', { name: b.requirementsDialog.save }))
+    expect(api.saveRequirements).toHaveBeenCalledWith('t7', [])
+  })
+
+  it('у принятого и в работе нет кнопки требований', async () => {
+    api.loadBoard.mockResolvedValue({ data: [accepted, TASKS[2]], error: null })
+    open()
+    await screen.findByText('Токтогула, 9')
+    expect(screen.queryByRole('button', { name: /^Требования:/ })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Переназначить: Капито, Ахунбаева, 129' }),
+    ).not.toBeInTheDocument()
   })
 })

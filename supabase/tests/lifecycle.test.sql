@@ -458,11 +458,16 @@ set local role authenticated;
 select pg_temp.ok(public.change_assignment((select t5 from t), 'decline', 'Не успел') = 'declined',
   'отказаться после дедлайна можно');
 
--- Просрочка → reopen → переназначение: новый агент не получает чужое разрешение на опоздание.
+-- Переназначение после дедлайна (#18): новый агент получает свои 48 часов, а не чужое
+-- разрешение и не уже прошедший дедлайн, иначе не сможет принять задание.
 select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
 select pg_temp.ok(public.change_assignment((select t5 from t), 'assign', null,
   '30000000-0000-0000-0000-000000000001') = 'assigned', 'назначили снова');
 reset role;
+select pg_temp.ok((select late_until between now() + interval '47 hours' and now() + interval '49 hours'
+  from public.assignments where id = (select t5 from t)), 'новый агент после дедлайна получил 48 часов');
+-- Эти 48 часов прошли.
+update public.assignments set late_until = now() - interval '1 minute' where id = (select t5 from t);
 -- Задача по расписанию идёт без пользователя.
 select set_config('request.jwt.claim.sub', '', true);
 set local role service_role;
@@ -513,13 +518,24 @@ reset role;
 select pg_temp.ok((select comment from public.audit_log where entity_id = (select t5 from t)
   and from_value = 'overdue' order by id limit 1) = 'Разрешаю до пятницы', 'разрешение на опоздание в журнале с комментарием');
 
--- Разрешение на опоздание не переходит к новому агенту.
+-- Разрешение на опоздание не переходит к новому агенту: тот получает свои 48 часов (#18).
 update public.assignments set status = 'accepted', late_until = now() + interval '1 day' where id = (select t5 from t);
 set local role authenticated;
 select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
 select public.change_assignment((select t5 from t), 'assign', null, '30000000-0000-0000-0000-000000000002');
+reset role;
+select pg_temp.ok((select late_until > now() + interval '47 hours' from public.assignments
+  where id = (select t5 from t)), 'новый агент — свой срок 48 часов, не прежний');
+set local role authenticated;
 select pg_temp.as_user('30000000-0000-0000-0000-000000000002');
-select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'accept')$q$, '23514', 'deadline_passed');
+select pg_temp.ok(public.change_assignment((select t5 from t), 'accept') = 'accepted', 'новый агент принял');
+-- Отказался — следующий агент тоже может принять (раньше получал прошедший дедлайн).
+select public.change_assignment((select t5 from t), 'decline', 'Не могу');
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select public.change_assignment((select t5 from t), 'assign', null, '30000000-0000-0000-0000-000000000001');
+select pg_temp.as_user('30000000-0000-0000-0000-000000000001');
+select pg_temp.ok(public.change_assignment((select t5 from t), 'accept') = 'accepted',
+  'после отказа следующий агент принимает после дедлайна');
 reset role;
 
 -- ─── Журнал выплат ────────────────────────────────────────────────────────────

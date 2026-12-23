@@ -1334,8 +1334,11 @@ button.text-link {
 /* ─── Доска периода (#18) ────────────────────────────────────────────────── */
 
 .board {
+  /* Скрытый текст внутри колонок не должен растягивать страницу вбок. */
+  position: relative;
   display: grid;
-  grid-auto-columns: minmax(250px, 1fr);
+  /* Шесть колонок по 196 px помещаются в 1440 без прокрутки. */
+  grid-auto-columns: minmax(196px, 1fr);
   grid-auto-flow: column;
   gap: 16px;
   align-items: start;
@@ -1407,6 +1410,10 @@ button.text-link {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+}
+
+.board-agent svg {
+  flex-shrink: 0;
 }
 
 .board-agent {
@@ -1508,5 +1515,12 @@ button.text-link {
 
   .board-alert .btn {
     width: 100%;
+  }
+
+  /* На телефоне нажимают пальцем: не меньше 44 px. */
+  .board-card .btn,
+  .board-alert .btn,
+  .board-link {
+    min-height: 44px;
   }
 }

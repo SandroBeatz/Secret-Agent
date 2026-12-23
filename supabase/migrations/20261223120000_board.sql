@@ -138,7 +138,11 @@ begin
     overdue_from = case when action in ('reopen', 'assign') then null else overdue_from end,
     late_until = case
       when action = 'reopen' then now() + interval '48 hours'
-      when action = 'assign' and task.status = 'overdue' then now() + interval '48 hours'
+      -- Новый агент после дедлайна периода (просрочка, отказ после переназначения,
+      -- смена агента после «Разрешить сдать») получает свои 48 часов, иначе не сможет принять.
+      when action = 'assign' and (task.status = 'overdue'
+        or (select p.deadline from public.periods p where p.id = task.period_id) < now())
+        then now() + interval '48 hours'
       when action in ('assign', 'unassign') then null
       else late_until end
   where id = task.id;
@@ -153,8 +157,8 @@ begin
 end $$;
 
 
--- Периоды для доски: текущий (создаётся, если нет) и те, где у куратора есть задания,
--- начиная с прошлого месяца. Новые сверху.
+-- Периоды для доски: текущий (создаётся, если нет; идёт первым) и те, где у куратора есть
+-- задания: с прошлого месяца или с просрочкой. Дальше — новые сверху.
 create function public.board_periods() returns setof public.periods
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -167,11 +171,14 @@ begin
   return query
   select p.* from public.periods p
   where p.id = current_period.id
-     or (p.starts_on >= current_period.starts_on - 31 and exists (
+     or exists (
        select 1 from public.assignments a
        where a.period_id = p.id and a.status <> 'cancelled'
-         and (a.curator_id = auth.uid() or public.has_permission('plan.manage'))))
-  order by p.starts_on desc;
+         and (a.curator_id = auth.uid() or public.has_permission('plan.manage'))
+         -- Старые периоды — только пока в них есть просроченное: его ещё можно переназначить.
+         and (p.starts_on >= current_period.starts_on - 31 or a.status = 'overdue'))
+  -- Текущий период первым: его доска открывается по умолчанию.
+  order by p.id = current_period.id desc, p.starts_on desc;
 end $$;
 
 revoke execute on function public.board_periods() from public, anon;
@@ -268,7 +275,9 @@ begin
      from public.assignments x
      left join public.reports r on r.assignment_id = x.id
      where x.agent_id = p.id and x.location_id = task.location_id and x.id <> task.id
-       and x.status in ('curator_review', 'admin_review', 'approved', 'returned', 'in_progress'))
+       -- Начатый визит считается, даже если задание потом просрочили или отменили.
+       and (x.status in ('curator_review', 'admin_review', 'approved', 'returned', 'in_progress')
+            or r.visit_started_at is not null))
   from public.profiles p
   where p.role = 'agent' and p.status = 'active' and p.curator_id = task.curator_id
   order by p.full_name;
@@ -287,9 +296,9 @@ begin
   end if;
   delete from public.assignment_requirements where assignment_id = assignment;
   insert into public.assignment_requirements (assignment_id, text, position)
-  select assignment, btrim(r.text), r.n - 1
+  select assignment, btrim(r.text, E' \t\n\r\u00a0'), r.n - 1
   from unnest(requirements) with ordinality as r (text, n)
-  where btrim(r.text) <> '';
+  where btrim(r.text, E' \t\n\r\u00a0') <> '';
 end $$;
 
 revoke execute on function public.set_requirements(uuid, text[]) from public, anon;

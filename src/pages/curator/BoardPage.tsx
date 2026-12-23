@@ -67,12 +67,17 @@ export function BoardPage() {
   const [column, setColumn] = useState<BoardColumn>('planned')
   const opener = useRef<HTMLElement | null>(null)
 
+  // Ответ на устаревший запрос (период уже сменили) не должен перезаписать доску.
+  const latest = useRef(0)
   const reload = useCallback(async (wanted: string | null) => {
+    const call = ++latest.current
     const periods = await loadBoardPeriods()
+    if (call !== latest.current) return
     if (periods.error) return setLoad({ state: 'error', error: periods.error })
     const period = periods.data.find((p) => p.id === wanted) ?? periods.data[0]
     if (!period) return setLoad({ state: 'ready', periods: [], tasks: [] })
     const tasks = await loadBoard(period.id)
+    if (call !== latest.current) return
     if (tasks.error) return setLoad({ state: 'error', error: tasks.error })
     setPeriodId(period.id)
     setLoad({ state: 'ready', periods: periods.data, tasks: tasks.data })
@@ -87,10 +92,15 @@ export function BoardPage() {
   const ready = load.state === 'ready' ? load : null
   const period = ready?.periods.find((p) => p.id === periodId) ?? null
   const columns = useMemo(() => byColumn(ready?.tasks ?? []), [ready])
-  const alerts = (ready?.tasks ?? []).filter((task) => task.status === 'declined')
+  // Что требует действия куратора, — плашкой сверху: отказ и просрочка (колонка просрочки
+  // на узком экране уходит за правый край доски).
+  const alerts = (ready?.tasks ?? []).filter(
+    (task) => task.status === 'declined' || task.status === 'overdue',
+  )
 
   function open(next: Open, from?: HTMLElement | null) {
     opener.current = from ?? (document.activeElement as HTMLElement | null)
+    setNotice(null)
     setDialog(next)
   }
 
@@ -190,11 +200,16 @@ export function BoardPage() {
           {alerts.map((task) => (
             <div key={task.id} className="auth-notice auth-notice-warn board-alert">
               <span>
-                {t('board.declinedAlert', {
-                  agent: task.agent_name ?? t('board.agent'),
-                  place: place(task),
-                  reason: task.reason ?? '',
-                })}
+                {task.status === 'overdue'
+                  ? t('board.overdueAlert', {
+                      agent: task.agent_name ?? t('board.agent'),
+                      place: place(task),
+                    })
+                  : t('board.declinedAlert', {
+                      agent: task.agent_name ?? t('board.agent'),
+                      place: place(task),
+                      reason: task.reason ?? '',
+                    })}
               </span>
               <Button
                 size="sm"
@@ -242,7 +257,9 @@ export function BoardPage() {
         <AssignDialog
           task={dialog.task}
           onClose={close}
-          onDone={(name) => void finish(t('board.done.assign', { name }))}
+          onDone={(name) =>
+            void finish(t('board.done.assign', { name, place: place(dialog.task) }))
+          }
         />
       )}
       {dialog?.kind === 'requirements' && (
@@ -572,8 +589,12 @@ function AssignDialog({
     void fetchAgents()
   }, [fetchAgents])
 
-  const list = agents ? pickAgents(agents, query, filter) : []
-  const picked = agents?.find((a) => a.id === chosen) ?? null
+  // Просроченное прежнему агенту не переназначают: для него есть «Разрешить сдать».
+  const candidates =
+    agents && task.status === 'overdue' ? agents.filter((a) => a.id !== task.agent_id) : agents
+  const list = candidates ? pickAgents(candidates, query, filter) : []
+  // Выбранный, но скрытый поиском или фильтром агент не назначается вслепую.
+  const picked = list.find((a) => a.id === chosen) ?? null
 
   async function submit() {
     if (!picked) return
@@ -631,7 +652,10 @@ function AssignDialog({
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'all', label: t('board.assignDialog.all', { count: agents?.length ?? 0 }) },
+            {
+              value: 'all',
+              label: t('board.assignDialog.all', { count: candidates?.length ?? 0 }),
+            },
             { value: 'free', label: t('board.assignDialog.free') },
             { value: 'new', label: t('board.assignDialog.new') },
           ]}
@@ -646,10 +670,10 @@ function AssignDialog({
           />
         )}
         {!agents && !loadError && <LoadingState />}
-        {agents && agents.length === 0 && (
+        {candidates && candidates.length === 0 && (
           <p className="muted">{t('board.assignDialog.noAgents')}</p>
         )}
-        {agents && agents.length > 0 && (
+        {candidates && candidates.length > 0 && (
           <fieldset className="board-agents">
             <legend className="visually-hidden">{t('board.agent')}</legend>
             {list.length === 0 && <p className="muted">{t('board.assignDialog.none')}</p>}
@@ -659,7 +683,11 @@ function AssignDialog({
                 radio
                 name="board-agent"
                 checked={chosen === agent.id}
-                onChange={() => setChosen(agent.id)}
+                onChange={() => {
+                  // Другой агент — другое действие: новый id, иначе база сочтёт его повтором.
+                  request.current = crypto.randomUUID()
+                  setChosen(agent.id)
+                }}
                 label={agent.full_name}
                 hint={agentLine(plain(t), agent, task)}
                 className={agent.last_visit_at ? 'board-agent-repeat' : undefined}
@@ -667,7 +695,7 @@ function AssignDialog({
             ))}
             {list.length > 0 && (
               <p className="field-hint">
-                {t('board.assignDialog.shown', { shown: list.length, total: agents.length })}
+                {t('board.assignDialog.shown', { shown: list.length, total: candidates.length })}
               </p>
             )}
           </fieldset>
@@ -804,14 +832,19 @@ function ActionDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const request = useRef(crypto.randomUUID())
+  const [reasonError, setReasonError] = useState(false)
+  const reasonField = useRef<HTMLTextAreaElement>(null)
   const vars = {
     place: `${task.brand_name}, ${task.address}`,
     agent: task.agent_name ?? t('board.agent'),
   }
 
   async function confirm() {
-    if (kind === 'cancel' && !reason.trim())
-      return setError(t('assignment.errors.comment_required'))
+    if (kind === 'cancel' && !reason.trim()) {
+      setReasonError(true)
+      reasonField.current?.focus()
+      return
+    }
     setBusy(true)
     setError(null)
     const action: AssignmentAction = kind
@@ -850,8 +883,13 @@ function ActionDialog({
         <TextAreaField
           label={t('board.cancelDialog.reason')}
           hint={t('board.cancelDialog.reasonHint')}
+          error={reasonError ? t('assignment.errors.comment_required') : undefined}
+          ref={reasonField}
           value={reason}
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => {
+            setReason(event.target.value)
+            setReasonError(false)
+          }}
           required
         />
       )}
