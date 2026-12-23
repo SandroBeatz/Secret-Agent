@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import { Link, type LinkProps } from 'react-router'
 import { Spinner } from './Spinner'
 
@@ -22,6 +22,8 @@ interface ButtonProps extends Look, ButtonHTMLAttributes<HTMLButtonElement> {
   /** Идёт действие: кнопка неактивна и показывает индикатор. */
   loading?: boolean
   children: ReactNode
+  /** Чтобы вернуть фокус на кнопку после окна. */
+  ref?: Ref<HTMLButtonElement>
 }
 
 export function Button({

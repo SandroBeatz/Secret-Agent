@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useParams } from 'react-router'
+import { Badge } from '../../components/Badge'
+import { Button } from '../../components/Button'
+import { Icon } from '../../components/Icon'
+import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { lastDay, loadAgentTask, type AgentTask, type AgentTasksError } from '../../lib/agentTasks'
+import { changeAssignment } from '../../lib/assignments'
+import { formatMoney } from '../../lib/format'
+import { loadVersionContent, type FullSection } from '../../lib/questionnaires'
+import { DeclineDialog } from './DeclineDialog'
+
+type Load =
+  | { state: 'loading' }
+  | { state: 'error'; error: AgentTasksError }
+  | { state: 'ready'; task: AgentTask | null }
+
+type Content =
+  | { state: 'closed' }
+  | { state: 'loading' }
+  | { state: 'error' }
+  | { state: 'ready'; sections: FullSection[] }
+
+/** Карточка задания (#19): что и где проверить, требования, опросник до визита, принять или отказаться. */
+export function TaskPage() {
+  const { t } = useTranslation()
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const [content, setContent] = useState<Content>({ state: 'closed' })
+  const [declining, setDeclining] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const request = useRef(crypto.randomUUID())
+  const declineButton = useRef<HTMLButtonElement>(null)
+
+  const reload = useCallback(async () => {
+    const result = await loadAgentTask(id)
+    setLoad(
+      result.error
+        ? { state: 'error', error: result.error }
+        : { state: 'ready', task: result.data },
+    )
+  }, [id])
+
+  useEffect(() => {
+    // Загрузка при открытии экрана: состояние меняется после ответа базы.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload()
+  }, [reload])
+
+  const task = load.state === 'ready' ? load.task : null
+
+  async function toggleQuestionnaire() {
+    if (!task) return
+    if (content.state === 'ready' || content.state === 'loading')
+      return setContent({ state: 'closed' })
+    setContent({ state: 'loading' })
+    const result = await loadVersionContent(task.questionnaire_version_id)
+    setContent(result.error ? { state: 'error' } : { state: 'ready', sections: result.data })
+  }
+
+  async function accept() {
+    if (!task) return
+    setBusy(true)
+    setError(null)
+    const result = await changeAssignment(task.id, 'accept', { request: request.current })
+    setBusy(false)
+    if (result.error) return setError(t(`assignment.errors.${result.error}`))
+    setNotice(t('agentTasks.detail.accepted'))
+    await reload()
+    requestAnimationFrame(() => document.getElementById('task-title')?.focus())
+  }
+
+  return (
+    <>
+      <title>{`${task ? task.brand_name : t('nav.tasks')} · ${t('app.name')}`}</title>
+      <header className="page-header">
+        <Link className="round-link" to="/agent" aria-label={t('agentTasks.detail.back')}>
+          <Icon name="back" />
+        </Link>
+        <div className="page-title">
+          {task && (
+            <p className="muted">
+              {task.status === 'assigned'
+                ? t('agentTasks.detail.newUntil', { date: lastDay(task.deadline) })
+                : t('agentTasks.detail.taskUntil', {
+                    status: t(`agentTasks.status.${task.status as 'accepted'}`),
+                    date: lastDay(task.deadline),
+                  })}
+            </p>
+          )}
+          <h1 id="task-title" tabIndex={-1}>
+            {task
+              ? t('agentTasks.detail.place', { brand: task.brand_name, address: task.address })
+              : t('agentTasks.title')}
+          </h1>
+        </div>
+      </header>
+
+      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'error' && (
+        <section className="card">
+          <ErrorState
+            text={t(`agentTasks.errors.${load.error === 'network' ? 'network' : 'load'}`)}
+            onRetry={() => {
+              setLoad({ state: 'loading' })
+              void reload()
+            }}
+          />
+        </section>
+      )}
+      {load.state === 'ready' && !task && (
+        <section className="card">
+          <EmptyState
+            icon="pin"
+            title={t('agentTasks.detail.notFound')}
+            text={t('agentTasks.detail.notFoundText')}
+          />
+        </section>
+      )}
+
+      {task && (
+        <div className="stack-section agent-detail">
+          {notice && (
+            <p className="auth-notice auth-notice-info" role="status">
+              {notice}
+            </p>
+          )}
+
+          <section className="card stack-tight">
+            <dl className="agent-facts">
+              <div>
+                <dt>{t('agentTasks.checkLimit')}</dt>
+                <dd>{formatMoney(task.check_limit)}</dd>
+              </div>
+              <div>
+                <dt>{t('agentTasks.questions')}</dt>
+                <dd>{task.questions}</dd>
+              </div>
+            </dl>
+            <p className="agent-address">
+              <Icon name="pin" size={16} />
+              <span>
+                {t('agentTasks.detail.city', { city: task.city_name, address: task.address })}
+              </span>
+            </p>
+          </section>
+
+          {task.requirements.length > 0 && (
+            <section className="card stack-tight" aria-labelledby="task-requirements">
+              <h2 id="task-requirements" className="agent-label">
+                {t('agentTasks.requirements')}
+              </h2>
+              <ul className="agent-requirements">
+                {task.requirements.map((text, index) => (
+                  <li key={index}>{text}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {task.status === 'returned' && task.return_comment && (
+            <p className="auth-notice auth-notice-warn">
+              {t('agentTasks.returned', { comment: task.return_comment })}
+            </p>
+          )}
+          {task.status === 'overdue' && (
+            <p className="auth-notice auth-notice-warn">{t('agentTasks.overdueText')}</p>
+          )}
+
+          <section className="card stack-tight" aria-labelledby="task-check">
+            <h2 id="task-check" className="agent-label">
+              {t('agentTasks.detail.check')}
+            </h2>
+            <p>{t('agentTasks.detail.checkText')}</p>
+            <Button
+              variant="secondary"
+              aria-expanded={content.state !== 'closed'}
+              aria-controls="task-questionnaire"
+              onClick={() => void toggleQuestionnaire()}
+            >
+              {t(
+                content.state === 'closed' || content.state === 'error'
+                  ? 'agentTasks.detail.readQuestionnaire'
+                  : 'agentTasks.detail.hideQuestionnaire',
+              )}
+            </Button>
+            <div id="task-questionnaire">
+              {content.state === 'loading' && <LoadingState />}
+              {content.state === 'error' && (
+                <p className="auth-notice auth-notice-error" role="alert">
+                  {t('agentTasks.detail.questionnaireError')}
+                </p>
+              )}
+              {content.state === 'ready' && <Questionnaire sections={content.sections} />}
+            </div>
+          </section>
+
+          {(task.status === 'accepted' ||
+            task.status === 'in_progress' ||
+            task.status === 'returned') && (
+            <p className="muted">{t('agentTasks.detail.fillSoon')}</p>
+          )}
+
+          {error && (
+            <p className="auth-notice auth-notice-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          {task.status === 'assigned' && (
+            <div className="agent-detail-actions">
+              <Button
+                ref={declineButton}
+                variant="light"
+                disabled={busy}
+                onClick={() => setDeclining(true)}
+              >
+                {t('agentTasks.decline')}
+              </Button>
+              <Button loading={busy} disabled={busy} onClick={() => void accept()}>
+                {t('agentTasks.accept')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {declining && task && (
+        <DeclineDialog
+          task={task}
+          onClose={() => {
+            setDeclining(false)
+            requestAnimationFrame(() => declineButton.current?.focus())
+          }}
+          onDone={() =>
+            navigate('/agent', { state: { notice: t('agentTasks.declineDialog.done') } })
+          }
+        />
+      )}
+    </>
+  )
+}
+
+/** Опросник для чтения до визита: разделы, вопросы, варианты, стандарты. Без баллов. */
+function Questionnaire({ sections }: { sections: FullSection[] }) {
+  const { t } = useTranslation()
+  return (
+    <div className="stack agent-questionnaire">
+      {sections.map((section, index) => (
+        <section key={section.id} className="stack-tight" aria-labelledby={`aq-${section.id}`}>
+          <h3 id={`aq-${section.id}`}>
+            {index + 1}. {section.title}
+          </h3>
+          <ol className="agent-questions">
+            {section.questions.map((question) => (
+              <li key={question.id} className="stack-tight">
+                <span>{question.text}</span>
+                {question.question_options.some((o) => o.label) && (
+                  <span className="field-hint">
+                    {question.question_options
+                      .map((o) => o.label)
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
+                {question.hints.length > 0 && (
+                  <span className="field-hint">
+                    {t('agentTasks.detail.hints')}: {question.hints.join(' · ')}
+                  </span>
+                )}
+                {question.photo !== 'none' && (
+                  <span>
+                    <Badge tone="sand">
+                      {t(
+                        question.photo === 'required'
+                          ? 'agentTasks.detail.photoRequired'
+                          : 'agentTasks.detail.photoOptional',
+                      )}
+                    </Badge>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </div>
+  )
+}

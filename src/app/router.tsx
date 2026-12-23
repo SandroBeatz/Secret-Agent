@@ -13,6 +13,8 @@ import { QuestionnairesPage } from '../pages/admin/QuestionnairesPage'
 import { TeamPage } from '../pages/admin/TeamPage'
 import { AgentsPage } from '../pages/curator/AgentsPage'
 import { BoardPage } from '../pages/curator/BoardPage'
+import { TaskPage } from '../pages/agent/TaskPage'
+import { TasksPage } from '../pages/agent/TasksPage'
 import { AgentInvitePage } from '../pages/auth/AgentInvitePage'
 import { AgentLoginPage } from '../pages/auth/AgentLoginPage'
 import { LoginPage } from '../pages/auth/LoginPage'
@@ -31,6 +33,7 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     plan: <PlanPage />,
   },
   curator: { '': <BoardPage />, agents: <AgentsPage /> },
+  agent: { '': <TasksPage /> },
 }
 
 /** Вложенные экраны раздела: карточка опросника и т. п. */
@@ -39,6 +42,7 @@ const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
     { path: 'questionnaires/:id', element: <QuestionnairePage /> },
     { path: 'questionnaires/:id/edit', element: <BuilderPage /> },
   ],
+  agent: [{ path: 'tasks/:id', element: <TaskPage /> }],
 }
 
 function roleRoutes(role: Role): RouteObject {

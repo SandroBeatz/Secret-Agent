@@ -1120,6 +1120,27 @@ export type Database = {
           updated_at: string
         }[]
       }
+      agent_tasks: {
+        Args: { task?: string }
+        Returns: {
+          id: string
+          status: Database['public']['Enums']['assignment_status']
+          period_starts_on: string
+          period_ends_on: string
+          deadline: string
+          brand_name: string
+          address: string
+          city_name: string
+          check_limit: number
+          questionnaire_version_id: string
+          questions: number
+          answered: number
+          requirements: string[]
+          curator_name: string | null
+          return_comment: string | null
+          updated_at: string
+        }[]
+      }
       board_agents: {
         Args: { assignment: string }
         Returns: {
