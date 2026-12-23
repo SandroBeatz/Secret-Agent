@@ -282,6 +282,7 @@ export async function fakeSupabase(page: Page) {
   }
   const plan = planTables()
   const board = boardTables()
+  const agentTasks = agentTaskTables()
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
     [...Object.values(USERS), DEACTIVATED].map((u) => [u.email, u.password]),
@@ -471,6 +472,10 @@ export async function fakeSupabase(page: Page) {
       target.deadline = `${day}T18:00:00Z`
       return json(route, 200, target)
     }
+    if (url.pathname === '/rest/v1/rpc/agent_tasks') {
+      const { task } = request.postDataJSON() as { task?: string }
+      return json(route, 200, task ? agentTasks.filter((x) => x.id === task) : agentTasks)
+    }
     if (url.pathname === '/rest/v1/rpc/board_periods')
       return json(route, 200, [{ ...plan.periods[0], overdue: 0 }])
     if (url.pathname === '/rest/v1/rpc/board_tasks') return json(route, 200, board.tasks)
@@ -484,6 +489,13 @@ export async function fakeSupabase(page: Page) {
     if (url.pathname === '/rest/v1/rpc/change_assignment') {
       const body = request.postDataJSON() as { assignment: string; action: string; agent?: string }
       calls.board.push(body)
+      const mine = agentTasks.find((x) => x.id === body.assignment)
+      if (mine) {
+        const done: Record<string, string> = { accept: 'accepted', decline: 'declined' }
+        mine.status = done[body.action] ?? mine.status
+        if (mine.status === 'declined') agentTasks.splice(agentTasks.indexOf(mine), 1)
+        return json(route, 200, done[body.action])
+      }
       const task = board.tasks.find((x) => x.id === body.assignment)!
       const agent = board.agents.find((a) => a.id === body.agent)
       const next: Record<string, string> = {
@@ -892,4 +904,43 @@ function boardTables() {
       },
     ],
   }
+}
+
+/** Задания агента: одно в работе, два новых. */
+function agentTaskTables() {
+  const task = (patch: Row) =>
+    ({
+      status: 'assigned',
+      period_starts_on: '2026-12-16',
+      period_ends_on: '2026-12-31',
+      deadline: '2026-12-31T18:00:00Z',
+      brand_name: 'Нават',
+      city_name: 'Бишкек',
+      check_limit: 2000,
+      questionnaire_version_id: 'v1',
+      questions: 56,
+      answered: 0,
+      requirements: [],
+      curator_name: 'Айгерим',
+      return_comment: null,
+      updated_at: '2026-12-20T08:00:00Z',
+      ...patch,
+    }) as Row & { id: string; status: string }
+  return [
+    task({
+      id: 'g1',
+      status: 'in_progress',
+      address: 'Ахунбаева, 129',
+      answered: 34,
+      requirements: ['Горячее + десерт + напиток', 'Оплатить картой'],
+    }),
+    task({
+      id: 'g2',
+      brand_name: 'Скайберри',
+      address: 'Исанова, 2',
+      questions: 52,
+      requirements: ['Пицца или паста + напиток'],
+    }),
+    task({ id: 'g3', brand_name: 'Капито', address: 'Карпинка, 31' }),
+  ]
 }

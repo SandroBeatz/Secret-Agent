@@ -1524,3 +1524,159 @@ button.text-link {
     min-height: 44px;
   }
 }
+
+/* ─── Задания агента (#19) ───────────────────────────────────────────────── */
+
+.agent-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 0;
+  color: var(--faint);
+  font-size: 15px;
+}
+
+.agent-group {
+  margin: 0;
+  font-size: 18px;
+}
+
+.agent-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-task.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.agent-task p,
+.agent-detail p {
+  margin: 0;
+}
+
+.agent-task-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.agent-task-brand {
+  margin: 0;
+  font-size: 20px;
+}
+
+/* Длинное название без пробелов переносится, а не растягивает страницу вбок. */
+.agent-task-head > div {
+  min-width: 0;
+}
+
+.agent-task-head .badge {
+  flex-shrink: 0;
+}
+
+.agent-task,
+.agent-detail,
+.page-title h1 {
+  overflow-wrap: anywhere;
+}
+
+.agent-requirements {
+  list-style: disc;
+}
+
+.agent-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.agent-facts div {
+  padding: 12px 14px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-soft);
+}
+
+.agent-facts dt {
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.agent-facts dd {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.agent-label {
+  margin: 0;
+  color: var(--faint);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.agent-requirements {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.agent-warn {
+  color: var(--sand-ink);
+}
+
+.agent-task-actions,
+.agent-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.agent-task-actions .btn,
+.agent-detail-actions .btn {
+  flex: 1 1 140px;
+}
+
+.agent-address {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.agent-address svg {
+  flex-shrink: 0;
+}
+
+.agent-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+.agent-questionnaire h3 {
+  margin: 8px 0 0;
+  font-size: 16px;
+}
+
+.agent-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}

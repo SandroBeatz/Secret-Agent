@@ -1,0 +1,256 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { Badge } from '../../components/Badge'
+import { Button, ButtonLink } from '../../components/Button'
+import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import {
+  daysLeft,
+  groupTasks,
+  nearestDeadline,
+  lastDay,
+  loadAgentTasks,
+  type AgentTask,
+  type AgentTaskGroup,
+  type AgentTasksError,
+} from '../../lib/agentTasks'
+import { useAuth } from '../../lib/auth'
+import { formatMoney, formatPeriod } from '../../lib/format'
+import { DeclineDialog } from './DeclineDialog'
+
+type Load =
+  | { state: 'loading' }
+  | { state: 'error'; error: AgentTasksError }
+  | { state: 'ready'; tasks: AgentTask[] }
+
+const ORDER: readonly AgentTaskGroup[] = ['current', 'new', 'overdue', 'review']
+
+/** Мои задания (#19): текущее с прогрессом, новые, на проверке, просроченные. */
+export function TasksPage() {
+  const { t } = useTranslation()
+  const auth = useAuth()
+  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const [declining, setDeclining] = useState<AgentTask | null>(null)
+  // Сообщение с карточки задания (например, после отказа).
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [notice, setNotice] = useState<string | null>(
+    (location.state as { notice?: string } | null)?.notice ?? null,
+  )
+  // Сообщение показано: убираем его из истории, иначе оно вернётся после обновления страницы.
+  useEffect(() => {
+    if ((location.state as { notice?: string } | null)?.notice)
+      void navigate('.', { replace: true, state: null })
+  }, [location.state, navigate])
+  const opener = useRef<HTMLElement | null>(null)
+
+  const reload = useCallback(async () => {
+    const result = await loadAgentTasks()
+    setLoad(
+      result.error
+        ? { state: 'error', error: result.error }
+        : { state: 'ready', tasks: result.data },
+    )
+  }, [])
+
+  useEffect(() => {
+    // Загрузка при открытии экрана: состояние меняется после ответа базы.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload()
+  }, [reload])
+
+  const name = auth.status === 'signedIn' ? auth.account.fullName.split(' ')[0] : ''
+  const tasks = load.state === 'ready' ? load.tasks : []
+  const groups = groupTasks(tasks)
+  // Период и дни до срока — по ближайшему заданию, которое ещё надо сдать.
+  const next = nearestDeadline(tasks)
+
+  return (
+    <>
+      <title>{`${t('nav.tasks')} · ${t('app.name')}`}</title>
+      <header className="page-header">
+        <div className="page-title">
+          {name && <p className="muted">{t('agentTasks.hello', { name })}</p>}
+          <h1 id="tasks-title" tabIndex={-1}>
+            {t('agentTasks.title')}
+          </h1>
+        </div>
+      </header>
+
+      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'error' && (
+        <section className="card">
+          <ErrorState
+            text={t(`agentTasks.errors.${load.error === 'network' ? 'network' : 'load'}`)}
+            onRetry={() => {
+              setLoad({ state: 'loading' })
+              void reload()
+            }}
+          />
+        </section>
+      )}
+
+      {load.state === 'ready' && (
+        <div className="stack-section">
+          {notice && (
+            <p className="auth-notice auth-notice-info" role="status">
+              {notice}
+            </p>
+          )}
+          {next && (
+            <p className="agent-period">
+              <span>
+                {t('agentTasks.period', {
+                  period: formatPeriod(next.period_starts_on, next.period_ends_on),
+                })}
+              </span>
+              <Badge tone="sand">
+                <DaysLeft deadline={next.deadline!} />
+              </Badge>
+            </p>
+          )}
+
+          {tasks.length === 0 && (
+            <section className="card">
+              <EmptyState
+                icon="pin"
+                title={t('agentTasks.empty')}
+                text={t('agentTasks.emptyText')}
+              />
+            </section>
+          )}
+
+          {ORDER.filter((g) => groups[g].length > 0).map((group) => (
+            <section key={group} className="stack-tight" aria-labelledby={`tasks-${group}`}>
+              <h2 id={`tasks-${group}`} className="agent-group">
+                {t(`agentTasks.groups.${group}`)}
+              </h2>
+              <ul className="agent-tasks">
+                {groups[group].map((task) => (
+                  <li key={task.id}>
+                    <TaskCard
+                      task={task}
+                      big={group === 'current'}
+                      onDecline={(from) => {
+                        opener.current = from
+                        setNotice(null)
+                        setDeclining(task)
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {declining && (
+        <DeclineDialog
+          task={declining}
+          onStale={() => void reload()}
+          onClose={() => {
+            setDeclining(null)
+            requestAnimationFrame(() => opener.current?.focus())
+          }}
+          onDone={() => {
+            setDeclining(null)
+            setNotice(t('agentTasks.declineDialog.done'))
+            void reload().then(() =>
+              requestAnimationFrame(() => document.getElementById('tasks-title')?.focus()),
+            )
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+export function DaysLeft({ deadline }: { deadline: string }) {
+  const { t } = useTranslation()
+  // Время берём один раз при показе: на экране не нужен тикающий счётчик.
+  const [now] = useState(() => Date.now())
+  const days = daysLeft(deadline, now)
+  if (days <= 0) return <>{t('agentTasks.status.overdue')}</>
+  if (days === 1) return <>{t('agentTasks.today')}</>
+  return <>{t('agentTasks.daysLeft', { count: days - 1 })}</>
+}
+
+function TaskCard({
+  task,
+  big,
+  onDecline,
+}: {
+  task: AgentTask
+  big: boolean
+  onDecline: (from: HTMLElement) => void
+}) {
+  const { t } = useTranslation()
+  const place = t('agentTasks.detail.place', { brand: task.brand_name, address: task.address })
+  return (
+    <article className={big ? 'card agent-task agent-task-current' : 'card agent-task'}>
+      <div className="agent-task-head">
+        <div>
+          <h3 className="agent-task-brand">{task.brand_name}</h3>
+          <p className="muted">{task.address}</p>
+        </div>
+        <Badge
+          tone={task.status === 'assigned' ? 'new' : task.status === 'overdue' ? 'danger' : 'soft'}
+        >
+          {task.status === 'assigned' && task.deadline
+            ? t('agentTasks.until', { date: lastDay(task.deadline) })
+            : t(`agentTasks.status.${task.status as 'accepted'}`)}
+        </Badge>
+      </div>
+
+      {big && (
+        <dl className="agent-facts">
+          <div>
+            <dt>{t('agentTasks.checkLimit')}</dt>
+            <dd>{formatMoney(task.check_limit)}</dd>
+          </div>
+          <div>
+            <dt>{t('agentTasks.questionnaire')}</dt>
+            <dd>{t('agentTasks.progress', { answered: task.answered, total: task.questions })}</dd>
+          </div>
+        </dl>
+      )}
+      {big && task.requirements.length > 0 && (
+        <div className="stack-tight">
+          <h4 className="agent-label">{t('agentTasks.requirements')}</h4>
+          <ul className="agent-requirements">
+            {task.requirements.map((text, index) => (
+              <li key={index}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {task.status === 'returned' && task.return_comment && (
+        <p className="agent-warn">{t('agentTasks.returned', { comment: task.return_comment })}</p>
+      )}
+      {task.status === 'overdue' && <p className="agent-warn">{t('agentTasks.overdueText')}</p>}
+      {(task.status === 'curator_review' || task.status === 'admin_review') && (
+        <p className="muted">{t('agentTasks.reviewText')}</p>
+      )}
+
+      <div className="agent-task-actions">
+        {task.status === 'assigned' && (
+          <Button
+            variant="light"
+            aria-label={t('agentTasks.declineLabel', { place })}
+            onClick={(event) => onDecline(event.currentTarget)}
+          >
+            {t('agentTasks.decline')}
+          </Button>
+        )}
+        <ButtonLink
+          to={`/agent/tasks/${task.id}`}
+          variant={big || task.status === 'assigned' ? 'primary' : 'secondary'}
+          aria-label={t('agentTasks.openLabel', { place })}
+        >
+          {t('agentTasks.open')}
+        </ButtonLink>
+      </div>
+    </article>
+  )
+}
