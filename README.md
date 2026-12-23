@@ -43,6 +43,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/admin_review.test.sql` | Проверка админом: принятие с выплатой, возврат куратору, права |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/payouts.test.sql` | Выплаты: реестр, отметки «Отправлено» и «Получил», история агента, права |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/notifications.test.sql` | Уведомления: кто что получает, напоминания без повторов; профиль, пароль, настройки пушей |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/push.test.sql` | Подписки на пуши: сохранение, переход к новому владельцу устройства, удаление |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/questionnaires.test.sql` | Проверки опросников: копия, черновик новой версии, бренды, версии заданий |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/builder.test.sql` | Проверки конструктора: сохранение черновика, условия, проверки перед публикацией |
 | `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/lifecycle_race.test.sql` | Гонки двух одновременных смен статуса (нужен dblink и суперпользователь, в CI не запускается) |
@@ -62,7 +63,9 @@ npm run dev
 
 - `submit-report` — отправка отчёта агентом: заново проверяет полноту (`src/lib/reportCheck.ts`), считает балл (`src/lib/scoring.ts`) и через `submit_report` в одной транзакции переводит задание к куратору и записывает балл. Эти два модуля импортирует и браузер, поэтому экран и сервер считают одинаково.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite` и `submit-report`. Функции сами проверяют, кто их вызывает.
+- `send-push` — пуши (#28): база вызывает её на каждое новое уведомление, если у получателя есть подписки. Функция проверяет секрет вызова и настройки пушей, отправляет Web Push и удаляет недействительные подписки. Ключи лежат в Supabase Vault: `push_hook_url` (адрес функции), `push_hook_secret`, `vapid_public_key`, `vapid_private_key`. Открытый VAPID-ключ публичный и записан также в `src/lib/push.ts`.
+
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report` и `send-push`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 

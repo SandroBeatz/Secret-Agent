@@ -5,10 +5,13 @@ import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { routes } from './app/router'
 import './i18n'
+import { listenInstall } from './lib/push'
 import { initTheme } from './lib/theme'
 import './styles/global.css'
 
 initTheme()
+// Кнопка «Установить» на Android (#28): событие приходит один раз, поэтому слушаем сразу.
+listenInstall()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('В index.html нет элемента #root')

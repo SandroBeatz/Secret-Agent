@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import type { Role } from '../app/nav'
 import { assignmentError } from './assignments'
+export { notificationHref } from './pushRules'
 import { bishkekDay } from './format'
 import { getSupabase } from './supabase'
 
@@ -101,33 +101,6 @@ export async function markRead(ids?: string[]): Promise<NotificationsError | nul
   if (error) return notificationsError(error)
   void refreshUnread()
   return null
-}
-
-/** Куда ведёт нажатие: отчёт, задание, выплата или раздел. */
-export function notificationHref(role: Role, n: AppNotification): string {
-  const task = n.payload.assignmentId
-  switch (n.type) {
-    case 'admin_decision':
-      // Принятый отчёт куратору в очереди проверки уже не виден: ведём на доску.
-      if (n.payload.decision === 'approved') return `/${role}`
-      return task ? `/${role}/review/${task}` : `/${role}/review`
-    case 'report_submitted':
-    case 'curator_approved':
-      return task ? `/${role}/review/${task}` : `/${role}/review`
-    case 'task_assigned':
-    case 'deadline_soon':
-    case 'report_returned':
-      return task ? `/agent/tasks/${task}` : '/agent'
-    case 'report_approved':
-    case 'payout_sent':
-      return '/agent/history'
-    case 'payout_received':
-      return '/admin/payouts?status=received'
-    case 'invite_expired':
-      return '/curator/agents'
-    default:
-      return `/${role}`
-  }
 }
 
 /** «Нават, Ахунбаева 129». */

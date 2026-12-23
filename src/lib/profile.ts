@@ -1,15 +1,10 @@
 import type { Role } from '../app/nav'
 import { assignmentError } from './assignments'
-import type { NotificationKind } from './notifications'
+import type { NotifyPrefs, PushEvent } from './pushRules'
+export { PUSH_EVENTS, eventOn, pushOn, type NotifyPrefs } from './pushRules'
 import { getSupabase } from './supabase'
 
 // Настройки и профиль (#29): имя, телефон, пароль, пуши по событиям своей роли.
-
-export interface NotifyPrefs {
-  /** Главный переключатель пушей. Нет ключа — включено. */
-  push?: boolean
-  events?: Partial<Record<NotificationKind, boolean>>
-}
 
 export interface MyProfile {
   full_name: string
@@ -21,22 +16,7 @@ export interface MyProfile {
   notify_prefs: NotifyPrefs
 }
 
-/** События, на которые можно отключить пуш. Отказ и просрочка агента — один переключатель. */
-export const PUSH_EVENTS: Record<Role, readonly NotificationKind[]> = {
-  admin: ['curator_approved', 'payout_received'],
-  curator: ['report_submitted', 'agent_declined', 'plan_sent', 'admin_decision'],
-  agent: ['task_assigned', 'deadline_soon', 'report_returned', 'payout_sent'],
-}
-
-export function pushOn(prefs: NotifyPrefs): boolean {
-  return prefs.push !== false
-}
-
-export function eventOn(prefs: NotifyPrefs, kind: NotificationKind): boolean {
-  return prefs.events?.[kind] !== false
-}
-
-export function withEvent(prefs: NotifyPrefs, kind: NotificationKind, on: boolean): NotifyPrefs {
+export function withEvent(prefs: NotifyPrefs, kind: PushEvent, on: boolean): NotifyPrefs {
   return { ...prefs, events: { ...prefs.events, [kind]: on } }
 }
 

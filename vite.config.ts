@@ -18,10 +18,16 @@ export default defineConfig({
         display: 'standalone',
         background_color: '#EFEDE8',
         theme_color: '#EFEDE8',
-        icons: [{ src: '/navat-mark.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+        icons: [
+          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/navat-mark.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,woff2,png}'],
+        // Пуши (#28): приём и нажатие — в public/push-sw.js.
+        importScripts: ['/push-sw.js'],
         navigateFallback: '/index.html',
         // Запросы к Supabase не кешируем: данные для офлайна хранит само приложение.
         navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//, /^\/functions\//],

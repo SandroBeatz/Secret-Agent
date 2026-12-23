@@ -1091,6 +1091,11 @@ export type Database = {
         }[]
       }
       can_see_report: { Args: { assignment: string }; Returns: boolean }
+      delete_push_subscription: { Args: { endpoint: string }; Returns: undefined }
+      save_push_subscription: {
+        Args: { auth_key: string; endpoint: string; p256dh: string }
+        Returns: undefined
+      }
       change_my_password: {
         Args: { current_password: string; new_password: string }
         Returns: undefined

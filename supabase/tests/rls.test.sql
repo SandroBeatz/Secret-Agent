@@ -209,10 +209,11 @@ select pg_temp.ok(pg_temp.rows($q$update profiles set full_name = 'Агент О
   where id = '30000000-0000-0000-0000-000000000001'$q$) = 1, 'агент меняет своё имя');
 select pg_temp.ok(pg_temp.rows($q$update profiles set full_name = 'x'
   where id = '20000000-0000-0000-0000-000000000001'$q$) = 0, 'агент не правит куратора');
-select pg_temp.ok(pg_temp.rows($q$insert into push_subscriptions (user_id, endpoint, p256dh, auth)
-  select ag1, 'https://push.example.test/1', 'k', 'a' from ids$q$) = 1, 'агент подписывается на пуши');
+-- Подписка пишется только через save_push_subscription (#28): напрямую нельзя ни себе, ни другому.
 select pg_temp.throws($q$insert into push_subscriptions (user_id, endpoint, p256dh, auth)
-  select ag3, 'https://push.example.test/2', 'k', 'a' from ids$q$, 'row-level security');
+  select ag1, 'https://push.example.test/1', 'k', 'a' from ids$q$, 'permission denied');
+select pg_temp.throws($q$insert into push_subscriptions (user_id, endpoint, p256dh, auth)
+  select ag3, 'https://push.example.test/2', 'k', 'a' from ids$q$, 'permission denied');
 reset role;
 
 -- ─── Агент заполняет отчёт ───────────────────────────────────────────────────
@@ -476,12 +477,10 @@ select pg_temp.ok(pg_temp.rows($q$insert into photos (report_id, storage_path)
 select pg_temp.ok(pg_temp.rows($q$insert into storage.objects (bucket_id, name)
   select 'reports', task1 || '/' || current_setting('request.jwt.claim.sub') || '/q1.jpg' from ids returning id, name$q$) = 1,
   'агент загружает файл и сразу читает его');
-select pg_temp.ok(pg_temp.rows($q$insert into push_subscriptions (user_id, endpoint, p256dh, auth)
-  select ag1, 'https://push.example.test/r', 'k', 'a' from ids returning id$q$) = 1,
-  'агент подписывается на пуши и сразу читает подписку');
-select pg_temp.ok(pg_temp.rows($q$insert into push_subscriptions (user_id, endpoint, p256dh, auth)
-  select ag1, 'https://push.example.test/r', 'k', 'a' from ids on conflict (endpoint) do nothing$q$) = 0,
-  'повторная подписка с тем же адресом не падает');
+select public.save_push_subscription('https://push.example.test/r', 'k', 'a');
+select public.save_push_subscription('https://push.example.test/r', 'k', 'a');
+select pg_temp.ok((select count(*) from push_subscriptions where endpoint = 'https://push.example.test/r') = 1,
+  'агент подписывается на пуши, читает подписку, повтор не дублирует');
 -- Колонки сервера через insert тоже не пишутся.
 select pg_temp.throws($q$insert into reports (assignment_id, submitted_at)
   select task2, now() from ids$q$, 'permission denied');

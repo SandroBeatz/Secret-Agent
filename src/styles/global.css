@@ -2839,3 +2839,52 @@ button.text-link {
     scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom));
   }
 }
+
+/* ─── Пуши и установка (#28) ─────────────────────────────────────────────── */
+
+.install-steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install-steps li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.install-steps li > span:last-child {
+  display: grid;
+}
+
+.install-step-n {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.device-push p {
+  margin: 0;
+}
+
+.install-details summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--teal-ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.install-details[open] summary {
+  margin-bottom: 8px;
+}

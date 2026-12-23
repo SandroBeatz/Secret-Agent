@@ -20,6 +20,7 @@ import {
   type ProfileError,
 } from '../../lib/profile'
 import { PushPrefs } from './PushPrefs'
+import { DevicePush } from './PushPrompt'
 import { usePushPrefs } from './usePushPrefs'
 
 type Load =
@@ -280,6 +281,7 @@ function NotifyCard({ role, profile }: { role: Role; profile: MyProfile }) {
   return (
     <section className="card stack-tight">
       <h2>{t('settings.notifications')}</h2>
+      <DevicePush />
       <PushPrefs role={role} prefs={prefs} onChange={(next) => void change(next)} />
       {error && (
         <p className="auth-notice auth-notice-error" role="alert">
