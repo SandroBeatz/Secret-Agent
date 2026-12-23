@@ -37,3 +37,38 @@ export function formatPoints(points: number): string {
 export function formatMoney(som: number): string {
   return `${number.format(som)}\u00a0сом`
 }
+
+const isoDay = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE })
+const dayMonth = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  day: 'numeric',
+  month: 'long',
+})
+const dayShort = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  day: 'numeric',
+  month: 'short',
+})
+
+/** День по календарю Бишкека: «2026-12-16». */
+export function bishkekDay(value: Date | string): string {
+  return isoDay.format(new Date(value))
+}
+
+/** Дата без года из «2026-12-16»: «16 декабря». */
+export function formatDay(day: string): string {
+  return dayMonth.format(new Date(`${day}T12:00:00+06:00`))
+}
+
+/** Коротко: «16 дек.». */
+export function formatDayShort(day: string): string {
+  return dayShort.format(new Date(`${day}T12:00:00+06:00`)).replace(/\.$/, '')
+}
+
+/** Период из дат «2026-12-16» и «2026-12-31»: «16–31 декабря»; через месяц — «16 декабря – 15 января». */
+export function formatPeriod(startsOn: string, endsOn: string): string {
+  if (startsOn.slice(0, 7) === endsOn.slice(0, 7)) {
+    return `${Number(startsOn.slice(8))}\u2013${formatDay(endsOn)}`
+  }
+  return `${formatDay(startsOn)} \u2013 ${formatDay(endsOn)}`
+}

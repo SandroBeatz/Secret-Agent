@@ -1221,3 +1221,97 @@ a {
   background: var(--sand-tint);
   color: var(--sand-ink);
 }
+
+/* ─── План периода (#17) ─────────────────────────────────────────────────── */
+
+.plan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.plan-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.plan-stat-label {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.plan-stat-action {
+  align-self: flex-start;
+}
+
+.metric-sub {
+  color: var(--faint);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.plan-curators {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.plan-table {
+  min-width: 900px;
+}
+
+.plan-table th[scope='row'] {
+  display: table-cell;
+}
+
+.plan-address {
+  display: block;
+}
+
+.plan-problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.plan-off .plan-address,
+.plan-off td {
+  color: var(--muted);
+}
+
+.plan-check {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--teal-ink);
+}
+
+.plan-select {
+  min-width: 180px;
+  height: 40px;
+}
+
+.plan-requirements {
+  text-align: left;
+}
+
+.plan-problems {
+  margin: 0;
+  padding-left: 20px;
+}
+
+@media (max-width: 767px) {
+  .plan-bar .segmented {
+    width: 100%;
+  }
+}

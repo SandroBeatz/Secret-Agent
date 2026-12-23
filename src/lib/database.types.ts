@@ -498,6 +498,7 @@ export type Database = {
           deadline: string
           ends_on: string
           id: string
+          plan_sent_at: string | null
           starts_on: string
         }
         ComputedFields: never
@@ -506,6 +507,7 @@ export type Database = {
           deadline: string
           ends_on: string
           id?: string
+          plan_sent_at?: string | null
           starts_on: string
         }
         Update: {
@@ -513,7 +515,39 @@ export type Database = {
           deadline?: string
           ends_on?: string
           id?: string
+          plan_sent_at?: string | null
           starts_on?: string
+        }
+        Relationships: []
+      }
+      plan_items: {
+        Row: {
+          changed: boolean
+          curator_id: string | null
+          included: boolean
+          location_id: string
+          period_id: string
+          requirements: string[] | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          changed?: boolean
+          curator_id?: string | null
+          included: boolean
+          location_id: string
+          period_id: string
+          requirements?: string[] | null
+          updated_at?: string
+        }
+        Update: {
+          changed?: boolean
+          curator_id?: string | null
+          included?: boolean
+          location_id?: string
+          period_id?: string
+          requirements?: string[] | null
+          updated_at?: string
         }
         Relationships: []
       }
@@ -1027,6 +1061,55 @@ export type Database = {
       report_assignment: { Args: { report: string }; Returns: string }
       storage_assignment: { Args: { name: string }; Returns: string }
       version_is_readable: { Args: { version: string }; Returns: boolean }
+      plan_periods: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+            created_at: string
+            deadline: string
+            ends_on: string
+            id: string
+            plan_sent_at: string | null
+            starts_on: string
+          }[]
+      }
+      set_period_deadline: {
+        Args: { day: string; period: string }
+        Returns: {
+            created_at: string
+            deadline: string
+            ends_on: string
+            id: string
+            plan_sent_at: string | null
+            starts_on: string
+          }
+      }
+      send_plan: { Args: { period: string }; Returns: number }
+      plan_rows: {
+        Args: { period: string }
+        Returns: {
+          address: string
+          assignment_curator_id: string | null
+          assignment_id: string | null
+          assignment_requirements: string[] | null
+          assignment_status: Database['public']['Enums']['assignment_status'] | null
+          brand_name: string
+          check_limit: number
+          city_id: string
+          city_name: string
+          has_questionnaire: boolean
+          item_changed: boolean | null
+          item_curator_id: string | null
+          item_included: boolean | null
+          item_requirements: string[] | null
+          last_score_max: number | null
+          last_score_points: number | null
+          last_visit_at: string | null
+          location_active: boolean
+          location_curator_id: string | null
+          location_id: string
+          template: string[]
+        }[]
+      }
       save_version_content: {
         Args: { content: Json; version: string }
         Returns: undefined

@@ -273,7 +273,13 @@ async function restTable(route: Route, tables: Record<string, Row[]>, table: str
 export const INVITE_CODE = 'ABCD-EFGH-JKMN-PQRS'
 
 export async function fakeSupabase(page: Page) {
-  const calls = { recover: [] as string[], logout: 0, invite: [] as Record<string, unknown>[] }
+  const calls = {
+    recover: [] as string[],
+    logout: 0,
+    invite: [] as Record<string, unknown>[],
+    plan: { saved: [] as Row[], sent: 0 },
+  }
+  const plan = planTables()
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
     [...Object.values(USERS), DEACTIVATED].map((u) => [u.email, u.password]),
@@ -430,9 +436,42 @@ export async function fakeSupabase(page: Page) {
       url.pathname,
     )?.[1]
     if (table) return restTable(route, tables, table)
-    // Список людей для справочников: запрос без id.
+    // План периода (#17).
+    if (url.pathname === '/rest/v1/rpc/plan_periods') return json(route, 200, plan.periods)
+    if (url.pathname === '/rest/v1/rpc/plan_rows') {
+      const { period } = request.postDataJSON() as { period: string }
+      return json(route, 200, period === plan.periods[0]!.id ? plan.rows : plan.rows.map(fresh))
+    }
+    if (url.pathname === '/rest/v1/plan_items') {
+      const items = request.postDataJSON() as Row[]
+      calls.plan.saved.push(...items)
+      for (const item of items) {
+        const row = plan.rows.find((r) => r.location_id === item.location_id)!
+        Object.assign(row, {
+          item_included: item.included,
+          item_curator_id: item.curator_id,
+          item_requirements: item.requirements,
+          item_changed: true,
+        })
+      }
+      return route.fulfill({ status: 201 })
+    }
+    if (url.pathname === '/rest/v1/rpc/send_plan') {
+      calls.plan.sent += 1
+      plan.periods[0]!.plan_sent_at = '2026-12-16T04:00:00Z'
+      const changed = plan.rows.filter((r) => r.item_changed).length
+      for (const r of plan.rows) r.item_changed = r.item_included === null ? null : false
+      return json(route, 200, changed)
+    }
+    if (url.pathname === '/rest/v1/rpc/set_period_deadline') {
+      const { period, day } = request.postDataJSON() as { period: string; day: string }
+      const target = plan.periods.find((p) => p.id === period)!
+      target.deadline = `${day}T18:00:00Z`
+      return json(route, 200, target)
+    }
+    // Список людей для справочников и плана: запрос без id.
     if (url.pathname === '/rest/v1/profiles' && !url.searchParams.has('id')) {
-      return json(route, 200, tables.people)
+      return json(route, 200, filtered(url, tables.people!))
     }
     if (url.pathname === '/rest/v1/profiles') {
       const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? ''
@@ -650,3 +689,85 @@ function versionWrite(route: Route, tables: Record<string, Row[]>) {
   }
   return route.fulfill({ status: 204 })
 }
+
+/** План периода (#17): два периода, Бишкек и Ош. Ленина, 33 — без куратора. */
+function planTables() {
+  const row = (patch: Row): Row => ({
+    city_id: 'c1',
+    city_name: 'Бишкек',
+    brand_name: 'Нават',
+    location_active: true,
+    location_curator_id: USERS.curator.id,
+    has_questionnaire: true,
+    check_limit: 2000,
+    template: ['Заказать горячее, десерт и напиток'],
+    item_included: null,
+    item_curator_id: null,
+    item_requirements: null,
+    item_changed: null,
+    assignment_id: null,
+    assignment_status: null,
+    assignment_curator_id: null,
+    assignment_requirements: null,
+    last_visit_at: '2026-12-07T08:00:00Z',
+    last_score_points: 91,
+    last_score_max: 100,
+    ...patch,
+  })
+  return {
+    periods: [
+      {
+        id: 'per-1',
+        starts_on: '2026-12-16',
+        ends_on: '2026-12-31',
+        deadline: '2026-12-31T18:00:00Z',
+        plan_sent_at: null as string | null,
+      },
+      {
+        id: 'per-2',
+        starts_on: '2027-01-01',
+        ends_on: '2027-01-15',
+        deadline: '2027-01-15T18:00:00Z',
+        plan_sent_at: null as string | null,
+      },
+    ],
+    rows: [
+      row({ id: 'l1', location_id: 'l1', address: 'Ахунбаева, 129' }),
+      row({
+        id: 'l2',
+        location_id: 'l2',
+        brand_name: 'Капито',
+        address: 'Фрунзе, 112',
+        check_limit: 2500,
+        template: [],
+        last_visit_at: null,
+        last_score_points: null,
+        last_score_max: null,
+      }),
+      row({
+        id: 'l3',
+        location_id: 'l3',
+        brand_name: 'Скайберри',
+        address: 'Токтогула, 98',
+        location_active: false,
+      }),
+      row({
+        id: 'l4',
+        location_id: 'l4',
+        city_id: 'c2',
+        city_name: 'Ош',
+        address: 'Ленина, 33',
+        location_curator_id: null,
+      }),
+    ],
+  }
+}
+
+/** Строка плана другого периода: без правок и отправленных заданий. */
+const fresh = (r: Row): Row => ({
+  ...r,
+  item_included: null,
+  item_curator_id: null,
+  item_requirements: null,
+  item_changed: null,
+})
