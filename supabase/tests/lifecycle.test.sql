@@ -384,7 +384,12 @@ set local role authenticated;
 select pg_temp.as_user('30000000-0000-0000-0000-000000000001');
 select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'accept')$q$, '42501');
 reset role;
+-- Отключение агента вернуло его назначенное задание в план (#11).
+select pg_temp.ok((select status = 'planned' and agent_id is null from public.assignments
+  where id = (select t5 from t)), 'отключение агента вернуло задание в план');
 update public.profiles set status = 'active' where id = '30000000-0000-0000-0000-000000000001';
+update public.assignments set status = 'assigned', agent_id = '30000000-0000-0000-0000-000000000001'
+where id = (select t5 from t);
 
 -- ─── Просрочка по статусам и граница дедлайна ────────────────────────────────
 -- Задание 5 ставится в статус, дедлайн периода сдвигается, запускается задача
