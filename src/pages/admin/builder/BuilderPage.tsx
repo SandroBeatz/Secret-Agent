@@ -252,7 +252,11 @@ function Builder({
           <SaveState
             status={autosave.status}
             failed={autosave.error !== null}
-            onRetry={() => void autosave.flush()}
+            onRetry={() =>
+              void autosave.flush().then((error) => {
+                if (!error) document.getElementById('builder-save-state')?.focus()
+              })
+            }
           />
           <Button variant="light" onClick={() => setDialog('discard')}>
             {t(`${b}.discard`)}
@@ -484,7 +488,7 @@ function SaveState({
   if (failed) {
     const saving = status === 'saving'
     return (
-      <span className="save-state save-state-error" role="alert">
+      <span className={`save-state ${saving ? 'muted' : 'save-state-error'}`} role="alert">
         {saving ? t(`${b}.saving`) : t(`${b}.saveFailed`)}{' '}
         <button
           type="button"
@@ -497,8 +501,9 @@ function SaveState({
       </span>
     )
   }
+  // tabIndex -1: после удачного повтора фокус переходит сюда, а не теряется.
   return (
-    <span className="save-state muted" role="status">
+    <span id="builder-save-state" className="save-state muted" role="status" tabIndex={-1}>
       {t(`${b}.${status === 'saving' ? 'saving' : status === 'pending' ? 'unsaved' : 'saved'}`)}
     </span>
   )

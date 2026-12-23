@@ -41,7 +41,7 @@ export function Totals({
         <strong>{total}</strong>
       </div>
       {penaltyOnly.map((id) => (
-        <p key={id} className="auth-notice auth-notice-info" role="status">
+        <p key={id} className="auth-notice auth-notice-warn" role="status">
           {t(`${b}.penaltyOnly`, { code: categories.find((c) => c.id === id)?.code ?? '' })}
         </p>
       ))}

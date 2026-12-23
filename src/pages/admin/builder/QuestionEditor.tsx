@@ -345,9 +345,10 @@ function NoteBelowInput({
       inputMode="numeric"
       value={text}
       onChange={(e) => {
-        const next = e.target.value.replace('−', '-')
+        const next = e.target.value.replace('−', '-').trim()
+        if (!/^-?\d{0,4}$/.test(next)) return
         setText(next)
-        if (next.trim() === '') onChange(null)
+        if (next === '') onChange(null)
         else if (/^-?\d{1,4}$/.test(next.trim())) onChange(Number(next.trim()))
       }}
     />

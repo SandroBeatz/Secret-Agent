@@ -1215,3 +1215,9 @@ a {
   cursor: default;
   opacity: 0.6;
 }
+
+/* Предупреждение (не ошибка): песочная плашка. */
+.auth-notice-warn {
+  background: var(--sand-tint);
+  color: var(--sand-ink);
+}
