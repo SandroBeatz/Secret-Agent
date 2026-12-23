@@ -9,7 +9,7 @@ create table public.report_returns (
   id uuid primary key default gen_random_uuid(),
   report_id uuid not null references public.reports (id) on delete cascade,
   -- Запрос куратора: повтор после обрыва не создаёт второй возврат.
-  request_id uuid unique,
+  request_id uuid,
   comment text not null check (btrim(comment) <> ''),
   question_ids uuid[] not null default '{}',
   -- Ответы на момент возврата: { "<вопрос>": { option_id, not_applicable, note } }.
@@ -21,6 +21,8 @@ create table public.report_returns (
 );
 
 create index report_returns_report_idx on public.report_returns (report_id, created_at);
+-- Повтор ищется по отчёту и запросу, как в change_assignment — по заданию и запросу.
+create unique index report_returns_request_idx on public.report_returns (report_id, request_id);
 
 alter table public.report_returns enable row level security;
 revoke all on public.report_returns from anon, authenticated;
@@ -43,11 +45,12 @@ begin
   result := public.change_assignment(assignment, 'curator_return', comment, null, request);
   -- Повтор запроса: возврат уже записан. Статус не «на доработке» — этот номер запроса уже
   -- ушёл на другое действие (например, одобрение), и снимок писать нельзя.
+  select * into report from public.reports where assignment_id = assignment;
   if result <> 'returned'
-     or (request is not null and exists (select 1 from public.report_returns where request_id = request)) then
+     or (request is not null and exists (select 1 from public.report_returns r
+                                         where r.report_id = report.id and r.request_id = request)) then
     return result;
   end if;
-  select * into report from public.reports where assignment_id = assignment;
   insert into public.report_returns (report_id, request_id, comment, question_ids, answers, photo_ids, returned_by)
   values (
     report.id,

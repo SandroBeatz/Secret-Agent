@@ -114,3 +114,114 @@ describe('что изменилось после возврата', () => {
     expect([...changedSince(back(), noted, [])]).toEqual(['q1'])
   })
 })
+
+describe('tester: края очереди и баллов', () => {
+  it('лимит чека: 1 999, 2 000, 2 001, 0 и другой лимит локации', () => {
+    expect(overLimit({ receipt_amount: 1999, check_limit: 2000 })).toBe(false)
+    expect(overLimit({ receipt_amount: 0, check_limit: 2000 })).toBe(false)
+    expect(overLimit({ receipt_amount: 2001, check_limit: 2500 })).toBe(false)
+    expect(overLimit({ receipt_amount: 2501, check_limit: 2500 })).toBe(true)
+  })
+
+  it('процент округляется по-обычному', () => {
+    expect(percentOf({ score_points: 1, score_max: 3 })).toBe(33)
+    expect(percentOf({ score_points: 2, score_max: 3 })).toBe(67)
+    expect(percentOf({ score_points: 0, score_max: 10 })).toBe(0)
+    expect(percentOf({ score_points: 10, score_max: null })).toBeNull()
+  })
+
+  it('штрафы увели сумму ниже нуля — процент 0, не отрицательный (раздел 4)', () => {
+    expect(percentOf({ score_points: -2, score_max: 20 })).toBe(0)
+  })
+
+  it('принятые и прочие статусы — не на вкладке «Возвращены» и не «у админа»', () => {
+    expect(queueGroup('curator_review')).toBe('waiting')
+    expect(resubmitted({ status: 'admin_review', returns: 2 })).toBe(false)
+    expect(resubmitted({ status: 'curator_review', returns: 2 })).toBe(true)
+  })
+})
+
+describe('tester: низкие ответы на разных шкалах (решение #82, п. 1)', () => {
+  const scale = (...points: number[]): FullQuestion => ({
+    ...question,
+    question_options: points.map((p, i) => ({
+      id: `o${p}`,
+      points: p,
+      label: String(p),
+      position: i,
+    })),
+  })
+  const pick = (points: number) => ({ option_id: `o${points}`, not_applicable: false, note: null })
+
+  it.each([
+    ['0–3', [0, 1, 2, 3], 2, true],
+    ['0–3', [0, 1, 2, 3], 3, false],
+    ['0/3', [0, 3], 0, true],
+    ['0/5', [0, 5], 5, false],
+    ['0/1/3/5', [0, 1, 3, 5], 3, true],
+    ['без нуля 1–3', [1, 2, 3], 1, true],
+    ['без нуля 1–3', [1, 2, 3], 3, false],
+    ['только штраф', [0, -5], 0, false],
+    ['только штраф', [0, -5], -5, true],
+  ] as const)('шкала %s, ответ %#', (_, points, chosen, low) => {
+    expect(isLow(scale(...points), pick(chosen))).toBe(low)
+  })
+
+  it('максимум штрафного вопроса — 0, не отрицательный (раздел 4)', () => {
+    expect(answerPoints(scale(0, -5), pick(-5))).toMatchObject({ points: -5, max: 0 })
+    expect(answerPoints(scale(-5, -2), pick(-2))).toMatchObject({ points: -2, max: 0 })
+    expect(isLow(scale(-5, -2), pick(-2))).toBe(true)
+  })
+
+  it('вариант не из этого вопроса (другая версия) — балла нет, не низкий', () => {
+    const foreign = { option_id: 'other-version', not_applicable: false, note: null }
+    expect(answerPoints(question, foreign)).toBeNull()
+    expect(isLow(question, foreign)).toBe(false)
+  })
+})
+
+describe('tester: что изменилось — края', () => {
+  const a = (option_id: string | null, note: string | null = null, not_applicable = false) => ({
+    option_id,
+    not_applicable,
+    note,
+  })
+
+  it('ответ стёрт после возврата — изменён', () => {
+    expect([...changedSince(back(), {}, [])]).toEqual(['q1'])
+  })
+
+  it('возврат до первого ответа: каждый новый ответ — изменён', () => {
+    expect(
+      [...changedSince(back({ answers: {} }), { q1: a('o1'), q2: a('o3') }, [])].sort(),
+    ).toEqual(['q1', 'q2'])
+  })
+
+  it('ответ сменили на «Неприменимо» — изменён', () => {
+    expect([...changedSince(back(), { q1: a(null, null, true) }, [])]).toEqual(['q1'])
+    // Только отметка «Неприменимо» без варианта: строка ответа была, вариант не выбран.
+    const blank = back({ answers: { q1: a(null, 'Зеркал нет') } })
+    expect([...changedSince(blank, { q1: a(null, 'Зеркал нет', true) }, [])]).toEqual(['q1'])
+  })
+
+  it('примечание: null, пустое и пробелы — одно и то же; пробелы вокруг текста не считаются', () => {
+    const before = back({ answers: { q1: a('o1', ' Уточнил ') } })
+    expect(changedSince(before, { q1: a('o1', 'Уточнил') }, []).size).toBe(0)
+    expect(changedSince(back(), { q1: a('o1', '') }, []).size).toBe(0)
+    expect([...changedSince(before, { q1: a('o1', 'Уточнил время') }, [])]).toEqual(['q1'])
+  })
+
+  it('удалённое фото не отмечается (решение #82, п. 2), фото без вопроса — тоже', () => {
+    const before = back({ photo_ids: ['p1', 'p2'] })
+    expect(changedSince(before, { q1: a('o1') }, []).size).toBe(0)
+    expect(
+      changedSince(before, { q1: a('o1') }, [{ id: 'p9', question_id: null, storage_path: 'x' }])
+        .size,
+    ).toBe(0)
+  })
+
+  it('снимок из базы: поле note отсутствует — как null', () => {
+    const before = back({ answers: { q1: { option_id: 'o1', not_applicable: false } as never } })
+    expect(changedSince(before, { q1: a('o1') }, []).size).toBe(0)
+  })
+})

@@ -53,7 +53,8 @@ export const overLimit = (item: Pick<QueueItem, 'receipt_amount' | 'check_limit'
 /** Балл в процентах, округлённый; null — балла нет. */
 export function percentOf(item: { score_points: number | null; score_max: number | null }) {
   if (item.score_points === null || !item.score_max) return null
-  return Math.round((item.score_points / item.score_max) * 100)
+  // Штрафы могут увести сумму ниже нуля: процент не меньше 0 и не больше 100 (раздел 4).
+  return Math.min(100, Math.max(0, Math.round((item.score_points / item.score_max) * 100)))
 }
 
 /** Сдан снова после возврата. */

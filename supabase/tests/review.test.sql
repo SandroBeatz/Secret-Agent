@@ -238,6 +238,42 @@ select pg_temp.ok((select count(*) = 0 from public.review_queue() where id = (se
   'несданное не в очереди');
 reset role;
 
+-- ─── Номер запроса, уже ушедший на другое действие ───────────────────────────
+-- Второе задание первого куратора (локация 2) сдано агентом 2.
+create temp table t2 on commit drop as
+select a.id as t2, gen_random_uuid() as ra from public.assignments a
+where a.location_id = '10c00000-0000-0000-0000-000000000002';
+grant select on t2 to authenticated;
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select public.change_assignment((select t2 from t2), 'assign', null, '30000000-0000-0000-0000-000000000002');
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000002';
+select public.change_assignment((select t2 from t2), 'accept');
+select public.change_assignment((select t2 from t2), 'start');
+insert into public.reports (assignment_id) values ((select t2 from t2));
+reset role;
+select public.submit_report((select t2 from t2), '30000000-0000-0000-0000-000000000002',
+  gen_random_uuid(), 1, 6, '{}');
+select set_config('request.jwt.claims', '', true);
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+-- Одобрение прошло, ответ потерялся; «Вернуть» с тем же номером не возвращает и не пишет снимок.
+select public.change_assignment((select t2 from t2), 'curator_approve', null, null, (select ra from t2));
+select pg_temp.ok(public.return_report((select t2 from t2), 'Вернуть', '{}', (select ra from t2)) = 'admin_review',
+  'тот же номер после одобрения: статус одобрения');
+select pg_temp.ok((select count(*) = 0 from public.report_returns rr join public.reports r on r.id = rr.report_id
+  where r.assignment_id = (select t2 from t2)), 'после одобрения снимок не записан');
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select public.change_assignment((select t2 from t2), 'admin_return', 'Пусть куратор посмотрит ещё раз');
+-- Номер запроса первого возврата (другое задание) пришёл снова: возврат этого задания
+-- всё равно должен записать свой снимок, иначе агент не увидит отмеченные вопросы.
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select pg_temp.ok(public.return_report((select t2 from t2), 'Нет фото чека', '{}', (select r1 from req)) = 'returned',
+  'второе задание возвращено');
+select pg_temp.ok((select count(*) = 1 from public.report_returns rr join public.reports r on r.id = rr.report_id
+  where r.assignment_id = (select t2 from t2)), 'возврат второго задания со своим снимком');
+reset role;
+
 rollback;
 
 \echo review tests: ok
