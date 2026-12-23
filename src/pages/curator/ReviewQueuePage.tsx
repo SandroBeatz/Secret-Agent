@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Badge, type BadgeTone } from '../../components/Badge'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
@@ -29,14 +29,19 @@ function statusOf(item: QueueItem): {
 } {
   if (item.status === 'admin_review') return { tone: 'soft', key: 'admin' }
   if (item.status === 'returned') return { tone: 'sand', key: 'returned' }
-  return resubmitted(item) ? { tone: 'teal', key: 'fixed' } : { tone: 'new', key: 'new' }
+  return resubmitted(item) ? { tone: 'sand', key: 'fixed' } : { tone: 'new', key: 'new' }
 }
 
 /** Очередь проверки куратора (#24): ждут проверки, переданы админу, возвращены. */
 export function ReviewQueuePage() {
   const { t } = useTranslation()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
-  const [group, setGroup] = useState<QueueGroup>('waiting')
+  // Вкладка в адресе: «назад» из отчёта и обновление страницы возвращают на неё.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = searchParams.get('tab')
+  const group: QueueGroup = GROUPS.includes(tab as QueueGroup) ? (tab as QueueGroup) : 'waiting'
+  const setGroup = (g: QueueGroup) =>
+    setSearchParams(g === 'waiting' ? {} : { tab: g }, { replace: true })
 
   const reload = useCallback(async () => {
     setLoad({ state: 'loading' })
@@ -105,7 +110,7 @@ export function ReviewQueuePage() {
                   text={t(`reviewQueue.empty.${group}Text`)}
                 />
               ) : (
-                <QueueTable items={shown} />
+                <QueueTable items={shown} group={group} />
               )}
             </Tabs>
             {shown.length > 0 && group === 'waiting' && (
@@ -118,7 +123,7 @@ export function ReviewQueuePage() {
   )
 }
 
-function QueueTable({ items }: { items: QueueItem[] }) {
+function QueueTable({ items, group }: { items: QueueItem[]; group: QueueGroup }) {
   const { t } = useTranslation()
   return (
     <div className="table-wrap" role="region" aria-label={t('reviewQueue.tabsLabel')} tabIndex={0}>
@@ -149,7 +154,10 @@ function QueueTable({ items }: { items: QueueItem[] }) {
             return (
               <tr key={item.id}>
                 <th scope="row">
-                  <Link className="review-link" to={`/curator/review/${item.id}`}>
+                  <Link
+                    className="review-link"
+                    to={`/curator/review/${item.id}${group === 'waiting' ? '' : `?tab=${group}`}`}
+                  >
                     {item.brand_name} · {item.address}
                   </Link>
                   <span className="muted review-row-sub">

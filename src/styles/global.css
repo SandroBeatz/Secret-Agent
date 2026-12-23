@@ -2302,6 +2302,41 @@ button.text-link {
   white-space: pre-wrap;
 }
 
+/* Вставленная ссылка или длинное слово не растягивают страницу вбок. */
+.review-text,
+.review-note,
+.review-question,
+.returned-comment,
+.review-table th {
+  overflow-wrap: anywhere;
+}
+
+.review-header .page-title {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.review-back {
+  flex-basis: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+/* Вся строка очереди открывает отчёт. */
+.review-table tbody tr {
+  position: relative;
+}
+
+.review-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .review-flags {
   display: flex;
   flex-wrap: wrap;
@@ -2352,16 +2387,32 @@ button.text-link {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .review-row-sub {
     display: block;
   }
 
+  /* Решение всегда под рукой: над нижней навигацией, как в макете MCurReview. */
   .review-actions {
-    width: 100%;
+    position: fixed;
+    right: 16px;
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    left: 16px;
+    z-index: 10;
+    max-width: 448px;
+    margin: 0 auto;
+    padding: 8px;
+    flex-wrap: nowrap;
+    border-radius: 32px;
+    background: var(--card);
+    box-shadow: var(--shadow-float);
   }
 
   .review-actions > * {
-    flex: 1 1 100%;
+    flex: 1 1 0;
+  }
+
+  .review-header ~ .review-end {
+    height: 72px;
   }
 }

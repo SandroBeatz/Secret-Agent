@@ -54,6 +54,7 @@ function fakeReview(page: Page) {
       },
     ] as Record<string, unknown>[],
     returned: null as null | Record<string, unknown>,
+    failReturn: false,
     approved: [] as string[],
   }
   const report = {
@@ -107,6 +108,10 @@ function fakeReview(page: Page) {
           },
         ])
       case 'rpc/return_report': {
+        if (state.failReturn) {
+          state.failReturn = false
+          return json(route, { message: 'unavailable' }, 503)
+        }
         const b = body()
         state.returned = b
         const task = state.queue.find((q) => q.id === b.assignment)!
@@ -244,7 +249,7 @@ test.describe('проверка отчёта куратором', () => {
     await page.goto('/curator/review/t1')
     await page.getByRole('button', { name: 'Одобрить и передать админу' }).click()
     await expect(page.getByText('Отчёт одобрен и передан админу.')).toBeVisible()
-    await expect(page.getByText('Отчёт одобрен и ждёт проверки админа.')).toBeVisible()
+    await expect(page.getByText('Отчёт одобрен и ждёт проверки админа.')).toBeHidden()
     expect(state.approved).toEqual(['t1'])
     await expect(page.getByText('Отправлено на проверку')).toBeVisible()
   })
@@ -280,5 +285,36 @@ test.describe('доработка агентом', () => {
     await card.getByRole('link', { name: 'Исправить и отправить' }).click()
     await expect(page).toHaveURL(/\/agent\/tasks\/g1\/form\/s1#q-x1$/)
     await expect(page.getByText('Куратор просит поправить')).toHaveCount(1)
+  })
+})
+
+test.describe('проверка: сбои и навигация', () => {
+  test('сбой при возврате не стирает комментарий', async ({ page }) => {
+    await signInAs(page, 'curator')
+    const state = fakeReview(page)
+    state.failReturn = true
+    await page.goto('/curator/review/t1')
+    await page.getByRole('button', { name: 'Вернуть агенту' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Вернуть на доработку' })
+    await dialog.getByLabel('Комментарий агенту').fill('Добавьте фото стола')
+    await dialog.getByRole('button', { name: 'Вернуть' }).click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(dialog.getByLabel('Комментарий агенту')).toHaveValue('Добавьте фото стола')
+    await dialog.getByRole('button', { name: 'Вернуть' }).click()
+    await expect(page.getByText('Отчёт возвращён агенту.')).toBeVisible()
+    expect(state.returned).toMatchObject({ comment: 'Добавьте фото стола' })
+  })
+
+  test('вкладка очереди сохраняется после открытия отчёта', async ({ page }) => {
+    await signInAs(page, 'curator')
+    fakeReview(page)
+    await page.goto('/curator/review')
+    await page.getByRole('tab', { name: 'Переданы админу · 1' }).click()
+    await page.getByRole('link', { name: /Скайберри/ }).click()
+    await page.getByRole('link', { name: 'К отчётам' }).first().click()
+    await expect(page.getByRole('tab', { name: 'Переданы админу · 1' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
   })
 })

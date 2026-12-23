@@ -1038,7 +1038,7 @@ export const ru = {
     },
   },
   reviewQueue: {
-    eyebrow: 'Проверка отчётов',
+    eyebrow: 'Отчёты агентов',
     waiting: 'Ждут вашей проверки',
     fixed_one: '{{count}} исправлен после возврата',
     fixed_few: '{{count}} исправлены после возврата',

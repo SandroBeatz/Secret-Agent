@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
+import { Icon } from '../../components/Icon'
 import { CheckField, TextAreaField } from '../../components/Field'
 import { Segmented } from '../../components/Segmented'
 import { ErrorState, LoadingState } from '../../components/States'
@@ -42,6 +43,12 @@ export function ReviewPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [marked, setMarked] = useState<Set<string>>(new Set())
   const [returning, setReturning] = useState(false)
+  // Черновик комментария живёт дольше окна: сбой сети или «Отмена» его не стирают.
+  const [draft, setDraft] = useState('')
+  const [dialogError, setDialogError] = useState<string | null>(null)
+  const returnButton = useRef<HTMLButtonElement>(null)
+  const [searchParams] = useSearchParams()
+  const back = `/curator/review${searchParams.get('tab') ? `?tab=${searchParams.get('tab')}` : ''}`
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
   const request = useRef(crypto.randomUUID())
@@ -100,13 +107,19 @@ export function ReviewPage() {
   async function sendReturn(comment: string, picked: string[]) {
     setBusy(true)
     setNotice(null)
+    setDialogError(null)
     const result = await returnReport(id, comment, picked, request.current)
     setBusy(false)
     if (result.error) {
-      setReturning(false)
-      return failure(result.error)
+      // Окно остаётся открытым с текстом: куратор повторит, не набирая заново.
+      if (result.error !== 'network') request.current = crypto.randomUUID()
+      const key: ActionError = (ACTION_ERRORS as readonly string[]).includes(result.error)
+        ? (result.error as ActionError)
+        : 'server'
+      return setDialogError(t(`reviewReport.errors.${key}`))
     }
     setReturning(false)
+    setDraft('')
     if (result.status !== 'returned') return stale()
     await finish(t('reviewReport.returned'))
   }
@@ -114,7 +127,8 @@ export function ReviewPage() {
   if (load.state === 'loading') return <LoadingState />
   if (load.state === 'error')
     return (
-      <section className="card">
+      <section className="card stack-tight">
+        <h1 className="visually-hidden">{t('nav.review')}</h1>
         <ErrorState
           text={t(
             load.error === 'network'
@@ -125,7 +139,7 @@ export function ReviewPage() {
           )}
           onRetry={() => void reload()}
         />
-        <ButtonLink variant="light" to="/curator/review">
+        <ButtonLink variant="light" to={back}>
           {t('reviewReport.back')}
         </ButtonLink>
       </section>
@@ -140,7 +154,11 @@ export function ReviewPage() {
   return (
     <>
       <title>{`${task.brand_name} · ${task.address} · ${t('app.name')}`}</title>
-      <header className="page-header">
+      <header className="page-header review-header">
+        <Link className="review-back" to={back}>
+          <Icon name="back" size={18} />
+          {t('reviewReport.back')}
+        </Link>
         <div className="page-title">
           <p className="muted">
             {report.submitted_at
@@ -153,7 +171,15 @@ export function ReviewPage() {
         </div>
         {canAct && (
           <div className="review-actions">
-            <Button variant="secondary" disabled={busy} onClick={() => setReturning(true)}>
+            <Button
+              ref={returnButton}
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setDialogError(null)
+                setReturning(true)
+              }}
+            >
               {t('reviewReport.return')}
             </Button>
             <Button disabled={busy} onClick={() => void approve()}>
@@ -165,13 +191,13 @@ export function ReviewPage() {
 
       {notice && (
         <p
-          className={`auth-notice ${notice.tone === 'error' ? 'auth-notice-error' : 'auth-notice-ok'}`}
+          className={`auth-notice ${notice.tone === 'error' ? 'auth-notice-error' : 'auth-notice-info'}`}
           role={notice.tone === 'error' ? 'alert' : 'status'}
         >
           {notice.text}
         </p>
       )}
-      <StatusNotice review={review} />
+      {notice?.tone !== 'info' && <StatusNotice review={review} />}
 
       <div className="review-layout">
         <div className="stack">
@@ -197,16 +223,24 @@ export function ReviewPage() {
         </div>
       </div>
 
-      <ButtonLink variant="light" to="/curator/review">
+      <ButtonLink variant="light" to={back}>
         {t('reviewReport.back')}
       </ButtonLink>
+      {/* Место под закреплённые кнопки решения на телефоне. */}
+      {canAct && <div className="review-end" aria-hidden="true" />}
 
       {returning && (
         <ReturnDialog
           questions={[...marked].map((qid) => questionById.get(qid)).filter((q) => !!q)}
           categories={review.categories}
           busy={busy}
-          onClose={() => setReturning(false)}
+          comment={draft}
+          onComment={setDraft}
+          error={dialogError}
+          onClose={() => {
+            setReturning(false)
+            requestAnimationFrame(() => returnButton.current?.focus())
+          }}
           onSend={(comment, picked) => void sendReturn(comment, picked)}
         />
       )}
@@ -459,7 +493,7 @@ function Answers({
                     {(changed.has(q.id) || flagged.has(q.id)) && (
                       <p className="review-flags">
                         {changed.has(q.id) && (
-                          <Badge tone="teal">{t('reviewReport.changed')}</Badge>
+                          <Badge tone="soft">{t('reviewReport.changed')}</Badge>
                         )}
                         {flagged.has(q.id) && (
                           <Badge tone="sand">{t('reviewReport.flagged')}</Badge>
@@ -515,17 +549,23 @@ function ReturnDialog({
   questions,
   categories,
   busy,
+  comment,
+  onComment,
+  error: sendError,
   onClose,
   onSend,
 }: {
   questions: FullQuestion[]
   categories: Review['categories']
   busy: boolean
+  comment: string
+  onComment: (value: string) => void
+  error: string | null
   onClose: () => void
   onSend: (comment: string, picked: string[]) => void
 }) {
   const { t } = useTranslation()
-  const [comment, setComment] = useState('')
+  const field = useRef<HTMLTextAreaElement>(null)
   const [picked, setPicked] = useState(() => new Set(questions.map((q) => q.id)))
   const [error, setError] = useState(false)
   const codes = new Map(categories.map((c) => [c.id, c.code]))
@@ -543,7 +583,10 @@ function ReturnDialog({
           <Button
             disabled={busy}
             onClick={() => {
-              if (!comment.trim()) return setError(true)
+              if (!comment.trim()) {
+                setError(true)
+                return field.current?.focus()
+              }
               onSend(
                 comment.trim(),
                 questions.filter((q) => picked.has(q.id)).map((q) => q.id),
@@ -579,12 +622,18 @@ function ReturnDialog({
           label={t('reviewReport.returnComment')}
           hint={t('reviewReport.returnCommentHint')}
           error={error ? t('reviewReport.returnCommentRequired') : undefined}
+          ref={field}
           value={comment}
           onChange={(event) => {
-            setComment(event.target.value)
+            onComment(event.target.value)
             if (event.target.value.trim()) setError(false)
           }}
         />
+        {sendError && (
+          <p className="auth-notice auth-notice-error" role="alert">
+            {sendError}
+          </p>
+        )}
       </div>
     </Dialog>
   )

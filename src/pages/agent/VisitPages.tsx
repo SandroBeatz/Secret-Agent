@@ -508,8 +508,12 @@ function SectionForm({
   const { hash } = useLocation()
   useEffect(() => {
     if (!hash) return
-    const target = document.getElementById(decodeURIComponent(hash.slice(1)))
-    target?.scrollIntoView({ block: 'start' })
+    const title = document.getElementById(decodeURIComponent(hash.slice(1)))
+    if (!title) return
+    // Вся карточка в начале экрана, с пометкой куратора; фокус — на вопрос.
+    ;(title.closest('section') ?? title).scrollIntoView({ block: 'start' })
+    title.setAttribute('tabindex', '-1')
+    title.focus({ preventScroll: true })
   }, [hash, sectionId])
   if (!report || !section) return null
 
