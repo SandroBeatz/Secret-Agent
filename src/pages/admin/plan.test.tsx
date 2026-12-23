@@ -284,6 +284,10 @@ describe('план периода', () => {
     await user.click(screen.getByRole('button', { name: /Отменить правку/ }))
     expect(screen.queryByText(p.problem.assignment_started)).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'В плане: Нават, Ахунбаева, 129' })).toBeChecked()
+    // Флажок заблокирован (агент назначен): фокус — на ячейку с адресом.
+    await waitFor(() =>
+      expect(screen.getByRole('rowheader', { name: /Ахунбаева, 129/ })).toHaveFocus(),
+    )
   })
 
   it('у отправленного задания «Вернуть шаблон бренда» записывает шаблон явно', async () => {

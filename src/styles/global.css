@@ -1306,7 +1306,9 @@ button.text-link {
 }
 
 .input.plan-select {
-  min-width: 200px;
+  /* Ширина задана жёстко: иначе на 1024 таблица сжимает поле и режет «(по умолчанию)». */
+  width: 240px;
+  min-width: 240px;
   height: 36px;
   min-height: 36px;
   padding-top: 0;

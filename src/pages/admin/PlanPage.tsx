@@ -370,9 +370,9 @@ export function PlanPage() {
                 onRevert={(row) => {
                   setNotice(null)
                   setChoices((prev) => new Map(prev).set(row.location_id, sentChoice(row)))
-                  // Кнопка исчезает: фокус — на флажок этой строки.
+                  // Кнопка исчезает, флажок заблокирован: фокус — на ячейку с адресом.
                   requestAnimationFrame(() =>
-                    document.getElementById(`plan-include-${row.location_id}`)?.focus(),
+                    document.getElementById(`plan-row-${row.location_id}`)?.focus(),
                   )
                 }}
               />
@@ -583,7 +583,7 @@ function CitySection({
                         onChange={(e) => onChoose(row, { included: e.target.checked })}
                       />
                     </td>
-                    <th scope="row">
+                    <th scope="row" id={`plan-row-${row.location_id}`} tabIndex={-1}>
                       <span className="plan-address">{row.address}</span>
                       {!row.location_active && (
                         <span className="field-hint">{t('plan.paused')}</span>
