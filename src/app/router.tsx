@@ -12,6 +12,7 @@ import { PlanPage } from '../pages/admin/PlanPage'
 import { QuestionnairesPage } from '../pages/admin/QuestionnairesPage'
 import { TeamPage } from '../pages/admin/TeamPage'
 import { AgentsPage } from '../pages/curator/AgentsPage'
+import { BoardPage } from '../pages/curator/BoardPage'
 import { AgentInvitePage } from '../pages/auth/AgentInvitePage'
 import { AgentLoginPage } from '../pages/auth/AgentLoginPage'
 import { LoginPage } from '../pages/auth/LoginPage'
@@ -29,7 +30,7 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     questionnaires: <QuestionnairesPage />,
     plan: <PlanPage />,
   },
-  curator: { agents: <AgentsPage /> },
+  curator: { '': <BoardPage />, agents: <AgentsPage /> },
 }
 
 /** Вложенные экраны раздела: карточка опросника и т. п. */

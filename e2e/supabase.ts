@@ -278,8 +278,10 @@ export async function fakeSupabase(page: Page) {
     logout: 0,
     invite: [] as Record<string, unknown>[],
     plan: { saved: [] as Row[], sent: 0 },
+    board: [] as Record<string, unknown>[],
   }
   const plan = planTables()
+  const board = boardTables()
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
     [...Object.values(USERS), DEACTIVATED].map((u) => [u.email, u.password]),
@@ -468,6 +470,34 @@ export async function fakeSupabase(page: Page) {
       const target = plan.periods.find((p) => p.id === period)!
       target.deadline = `${day}T18:00:00Z`
       return json(route, 200, target)
+    }
+    if (url.pathname === '/rest/v1/rpc/board_periods')
+      return json(route, 200, [{ ...plan.periods[0], overdue: 0 }])
+    if (url.pathname === '/rest/v1/rpc/board_tasks') return json(route, 200, board.tasks)
+    if (url.pathname === '/rest/v1/rpc/board_agents') return json(route, 200, board.agents)
+    if (url.pathname === '/rest/v1/rpc/set_requirements') {
+      const body = request.postDataJSON() as { assignment: string; requirements: string[] }
+      calls.board.push({ action: 'requirements', ...body })
+      board.tasks.find((x) => x.id === body.assignment)!.requirements = body.requirements
+      return route.fulfill({ status: 204 })
+    }
+    if (url.pathname === '/rest/v1/rpc/change_assignment') {
+      const body = request.postDataJSON() as { assignment: string; action: string; agent?: string }
+      calls.board.push(body)
+      const task = board.tasks.find((x) => x.id === body.assignment)!
+      const agent = board.agents.find((a) => a.id === body.agent)
+      const next: Record<string, string> = {
+        assign: 'assigned',
+        unassign: 'planned',
+        cancel: 'cancelled',
+        reopen: 'assigned',
+      }
+      task.status = next[body.action] ?? task.status
+      if (body.action === 'assign')
+        Object.assign(task, { agent_id: agent!.id, agent_name: agent!.full_name, reason: null })
+      if (body.action === 'unassign') Object.assign(task, { agent_id: null, agent_name: null })
+      if (task.status === 'cancelled') board.tasks.splice(board.tasks.indexOf(task), 1)
+      return json(route, 200, task.status)
     }
     // Список людей для справочников и плана: запрос без id.
     if (url.pathname === '/rest/v1/profiles' && !url.searchParams.has('id')) {
@@ -772,3 +802,94 @@ const fresh = (r: Row): Row => ({
   item_requirements: null,
   item_changed: null,
 })
+
+/** Доска куратора: по заданию в каждой колонке и отказ, который надо переназначить. */
+function boardTables() {
+  const task = (patch: Row) =>
+    ({
+      status: 'planned',
+      city_name: 'Бишкек',
+      brand_name: 'Нават',
+      curator_id: USERS.curator.id,
+      agent_id: null,
+      agent_name: null,
+      reason: null,
+      return_comment: null,
+      late_until: null,
+      check_limit: 2000,
+      requirements: [],
+      questions: 56,
+      answered: 0,
+      score_points: null,
+      score_max: null,
+      receipt_amount: null,
+      photos: null,
+      updated_at: '2026-12-20T08:00:00Z',
+      ...patch,
+    }) as Row & { id: string; status: string; requirements: string[] }
+  return {
+    tasks: [
+      task({
+        id: 'b1',
+        location_id: 'l2',
+        brand_name: 'Капито',
+        address: 'Фрунзе, 112',
+        requirements: ['Горячее + десерт', 'Оплата картой'],
+      }),
+      task({
+        id: 'b2',
+        location_id: 'l5',
+        brand_name: 'Капито',
+        address: 'Карпинка, 31',
+        status: 'declined',
+        agent_id: 'a2',
+        agent_name: 'Данияр К.',
+        reason: 'Заболел',
+      }),
+      task({
+        id: 'b3',
+        location_id: 'l1',
+        address: 'Ахунбаева, 129',
+        status: 'in_progress',
+        agent_id: 'a3',
+        agent_name: 'Арсен М.',
+        answered: 34,
+      }),
+      task({
+        id: 'b4',
+        location_id: 'l6',
+        address: 'Чуй, 155',
+        status: 'curator_review',
+        agent_id: 'a1',
+        agent_name: 'Алина С.',
+        score_points: 61,
+        score_max: 100,
+        receipt_amount: 2340,
+        photos: 14,
+      }),
+    ],
+    agents: [
+      {
+        id: 'a1',
+        full_name: 'Алина С.',
+        phone: '+996555000001',
+        active_tasks: 1,
+        last_visit_at: null,
+      },
+      {
+        id: 'a2',
+        full_name: 'Бекзат Т.',
+        phone: '+996555000002',
+        active_tasks: 0,
+        last_visit_at: '2026-12-02T08:00:00Z',
+      },
+      {
+        id: 'a3',
+        full_name: 'Арсен М.',
+        phone: '+996555000003',
+        active_tasks: 2,
+        last_visit_at: null,
+      },
+    ],
+  }
+}

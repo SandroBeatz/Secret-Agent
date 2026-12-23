@@ -2,6 +2,7 @@ import {
   useId,
   type InputHTMLAttributes,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
@@ -87,7 +88,11 @@ export function SelectField({
   )
 }
 
-type TextAreaProps = Described & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id'>
+type TextAreaProps = Described &
+  Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id'> & {
+    /** Чтобы поставить фокус в поле, например на ошибке. */
+    ref?: Ref<HTMLTextAreaElement>
+  }
 
 /** Многострочный текст: описание, список требований. */
 export function TextAreaField({

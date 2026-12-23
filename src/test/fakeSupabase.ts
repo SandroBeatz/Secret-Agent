@@ -133,9 +133,10 @@ export function fakeSupabase(options: Options = {}) {
         return { data: answer.body, error: null }
       },
     },
-    // Функции базы в этой подделке не описаны: экран, который их зовёт (план периода),
-    // показывает ошибку загрузки, а не падает.
+    // Функции базы в этой подделке не описаны: доска куратора получает пустой период
+    // (без сообщения об ошибке, которое мешало бы проверкам входа), остальные — ошибку.
     async rpc(name: string) {
+      if (name.startsWith('board_')) return { data: [], error: null }
       return {
         data: null,
         error: { code: 'PGRST202', message: `Функция ${name} в подделке не описана` },
