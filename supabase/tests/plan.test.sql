@@ -645,6 +645,18 @@ insert into public.plan_items (period_id, location_id, included) values
 select pg_temp.ok(public.send_plan((select id from b)) = 1, 'возвращённая локация уходит');
 select pg_temp.ok((select count(*) from public.assignments where period_id = (select id from b)
   and location_id = '10c00000-0000-0000-0000-000000000003' and status = 'planned') = 1, 'новое задание');
+-- Отменили снова; строка черновика уже «включена» с теми же значениями — повторная
+-- запись тех же значений всё равно возвращает локацию.
+reset role;
+update public.assignments set status = 'cancelled', reason = 'Снова ремонт'
+where period_id = (select id from b) and location_id = '10c00000-0000-0000-0000-000000000003'
+  and status = 'planned';
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.ok(public.send_plan((select id from b)) = 0, 'отмена держится');
+update public.plan_items set included = true
+where period_id = (select id from b) and location_id = '10c00000-0000-0000-0000-000000000003';
+select pg_temp.ok(public.send_plan((select id from b)) = 1, 'те же значения — локация вернулась');
 
 -- Убрали локацию — в журнале.
 update public.plan_items set included = false

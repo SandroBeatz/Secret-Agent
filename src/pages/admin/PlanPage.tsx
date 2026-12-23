@@ -272,13 +272,18 @@ export function PlanPage() {
               options={[
                 {
                   value: 'current',
-                  label: `${t('plan.current')} · ${formatPeriod(ready.periods[0]!.starts_on, ready.periods[0]!.ends_on)}`,
+                  // На телефоне — только даты: «текущий» и «следующий» уже в заголовке.
+                  label: phone
+                    ? formatPeriod(ready.periods[0]!.starts_on, ready.periods[0]!.ends_on)
+                    : `${t('plan.current')} · ${formatPeriod(ready.periods[0]!.starts_on, ready.periods[0]!.ends_on)}`,
                 },
                 ...(ready.periods[1]
                   ? [
                       {
                         value: 'next' as const,
-                        label: `${t('plan.next')} · ${formatPeriod(ready.periods[1].starts_on, ready.periods[1].ends_on)}`,
+                        label: phone
+                          ? formatPeriod(ready.periods[1].starts_on, ready.periods[1].ends_on)
+                          : `${t('plan.next')} · ${formatPeriod(ready.periods[1].starts_on, ready.periods[1].ends_on)}`,
                       },
                     ]
                   : []),
@@ -365,6 +370,10 @@ export function PlanPage() {
                 onRevert={(row) => {
                   setNotice(null)
                   setChoices((prev) => new Map(prev).set(row.location_id, sentChoice(row)))
+                  // Кнопка исчезает: фокус — на флажок этой строки.
+                  requestAnimationFrame(() =>
+                    document.getElementById(`plan-include-${row.location_id}`)?.focus(),
+                  )
                 }}
               />
             ))
@@ -564,6 +573,7 @@ function CitySection({
                   <tr key={row.location_id} className={value.included ? undefined : 'plan-off'}>
                     <td>
                       <input
+                        id={`plan-include-${row.location_id}`}
                         type="checkbox"
                         className="plan-check"
                         checked={choice.included}
@@ -696,8 +706,13 @@ function RequirementsDialog({
   const [text, setText] = useState(effective(row, choice).requirements.join('\n'))
   const apply = () => {
     const list = parseRequirements(text)
-    const same = list.length === row.template.length && list.every((x, i) => x === row.template[i])
-    onApply(same ? null : list)
+    const same = (a: string[], b: string[]) =>
+      a.length === b.length && a.every((x, i) => x === b[i])
+    // Не меняли — оставляем как было (у отправленного задания так сохраняются добавки
+    // куратора). Новая локация с шаблоном — «по умолчанию». Иначе — явный список: у
+    // отправленного задания и шаблон записывается явно, иначе он не дойдёт до куратора.
+    if (same(list, effective(row, choice).requirements)) return onApply(choice.requirements)
+    onApply(!row.assignment_id && same(list, row.template) ? null : list)
   }
   return (
     <Dialog

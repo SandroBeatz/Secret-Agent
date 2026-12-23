@@ -1305,9 +1305,13 @@ button.text-link {
   accent-color: var(--teal-ink);
 }
 
-.plan-select {
-  min-width: 170px;
+.input.plan-select {
+  min-width: 200px;
   height: 36px;
+  min-height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 14px;
 }
 
 .plan-requirements {
@@ -1322,9 +1326,5 @@ button.text-link {
 @media (max-width: 767px) {
   .plan-bar .segmented {
     width: 100%;
-  }
-
-  .plan-bar .segmented-option span {
-    white-space: nowrap;
   }
 }

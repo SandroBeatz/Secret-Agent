@@ -28,17 +28,17 @@ create table public.plan_items (
 
 create index plan_items_curator_idx on public.plan_items (curator_id);
 
--- Любая правка строки помечает её изменённой; снимает пометку только send_plan.
+-- Любая запись админа помечает строку изменённой: экран пишет только то, что админ
+-- поменял (в том числе вернул в план отменённое с прежними значениями). Снимает
+-- пометку только send_plan.
 create function public.plan_items_touch() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  if tg_op = 'INSERT' or (
+  if tg_op = 'INSERT' or current_user = 'authenticated' or (
     new.included, new.curator_id, new.requirements
   ) is distinct from (old.included, old.curator_id, old.requirements) then
     new.changed := true;
     new.updated_at := now();
-  elsif current_user = 'authenticated' then
-    new.changed := old.changed;
   end if;
   return new;
 end $$;

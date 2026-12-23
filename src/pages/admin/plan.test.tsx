@@ -286,6 +286,33 @@ describe('план периода', () => {
     expect(screen.getByRole('checkbox', { name: 'В плане: Нават, Ахунбаева, 129' })).toBeChecked()
   })
 
+  it('у отправленного задания «Вернуть шаблон бренда» записывает шаблон явно', async () => {
+    api.loadPlan.mockResolvedValue({
+      data: {
+        rows: [
+          row({
+            assignment_id: 'a1',
+            assignment_status: 'planned',
+            assignment_curator_id: 'k1',
+            assignment_requirements: ['Своё'],
+          }),
+        ],
+        curators: CURATORS,
+      },
+      error: null,
+    })
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /изменить требования/ }))
+    const dialog = await screen.findByRole('dialog', { name: p.requirementsTitle })
+    await user.click(within(dialog).getByRole('button', { name: p.useTemplate }))
+    await user.click(within(dialog).getByRole('button', { name: p.apply }))
+    await user.click(screen.getByRole('button', { name: p.save }))
+    await waitFor(() => expect(api.savePlan).toHaveBeenCalled())
+    const choices = api.savePlan.mock.calls[0]![2] as Map<string, { requirements: unknown }>
+    expect(choices.get('l1')?.requirements).toEqual(['Горячее + десерт'])
+  })
+
   it('на телефоне — только просмотр', async () => {
     phone.value = true
     open()
