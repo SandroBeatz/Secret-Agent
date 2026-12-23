@@ -311,7 +311,7 @@ export interface CategoryName {
 }
 
 export interface LocationCard {
-  /** null — у локации нет принятых отчётов за последние полгода. */
+  /** null — у локации нет принятых отчётов за 6 периодов до выбранного (около трёх месяцев). */
   details: LocationDetails | null
   /** Строка рейтинга сети за период: место, итог, категории. null — в периоде нет отчёта. */
   score: LocationScore | null
@@ -345,7 +345,8 @@ export async function loadLocationCard(
         waiters: d.waiters.map((w) => ({ ...w, percent: num(w.percent) })),
       },
       score: scores.data!.find((s) => s.location_id === location) ?? null,
-      ranked: scores.data!.length,
+      // Место есть только у локаций с баллом: отчёт с максимумом 0 места не даёт.
+      ranked: scores.data!.filter((s) => s.percent !== null).length,
       categories: categories.data!,
       questions: questions.data!,
       trend: trend.data!,

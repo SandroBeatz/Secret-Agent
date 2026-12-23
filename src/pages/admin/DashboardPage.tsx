@@ -51,8 +51,6 @@ interface Options {
   brands: FilterOption[]
 }
 
-/** Сколько худших вопросов показать в «Где проседает сеть». */
-
 /** Дашборд сети (#32): сводка периода, рейтинг локаций, системы, проблемные места, динамика. */
 export function DashboardPage() {
   const { t } = useTranslation()

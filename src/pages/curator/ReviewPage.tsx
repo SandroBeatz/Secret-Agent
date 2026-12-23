@@ -243,7 +243,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
       </div>
 
       <ButtonLink variant="light" to={back}>
-        {t('reviewReport.back')}
+        {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
       </ButtonLink>
       {/* Место под закреплённые кнопки решения на телефоне. */}
       {canAct && <div className="review-end" aria-hidden="true" />}

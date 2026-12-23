@@ -18,11 +18,15 @@ create function public.analytics_location(
   size integer default 6
 ) returns jsonb
 language sql stable security definer set search_path = '' as $$
-  with span as (
+  with recursive span as (
     -- Не дальше size половин месяца по датам, даже если промежуточных периодов нет.
     select p.id from public.periods p, public.periods cur
     where cur.id = period and p.starts_on <= cur.starts_on
-      and p.starts_on > cur.starts_on - greatest(1, least(size, 24)) * 16
+      -- Номер половины месяца: год × 24 + месяц × 2 + вторая половина.
+      and extract(year from p.starts_on) * 24 + extract(month from p.starts_on) * 2
+          + (extract(day from p.starts_on) > 15)::int
+        > extract(year from cur.starts_on) * 24 + extract(month from cur.starts_on) * 2
+          + (extract(day from cur.starts_on) > 15)::int - greatest(1, least(size, 24))
     order by p.starts_on desc
     limit greatest(1, least(size, 24))
   ),
@@ -43,6 +47,19 @@ language sql stable security definer set search_path = '' as $$
     where r.period_id = period and e.value ->> 'percent' is not null
     group by s.title
   ),
+  shown (report_id, question_id) as (
+    -- Только показанные вопросы, как в analytics_answers: у скрытого условием вопроса
+    -- может остаться примечание или фото, но в сданном отчёте его нет.
+    select r.report_id, q.id
+    from rep r join public.questions q on q.version_id = r.version_id
+    where q.show_if_option_ids is null
+    union
+    select s.report_id, c.id
+    from shown s
+    join public.questions c on c.show_if_question_id = s.question_id
+    join public.answers x on x.report_id = s.report_id and x.question_id = s.question_id
+    where x.option_id = any (c.show_if_option_ids)
+  ),
   note as (
     -- Примечание к вопросу и фото к нему — одна запись; фото без примечания — тоже.
     select r.assignment_id, r.visited_at, r.waiter_name, q.id as question_id, q.text as question,
@@ -53,7 +70,8 @@ language sql stable security definer set search_path = '' as $$
         as photos,
       sn.position as section_position, q.position as question_position
     from rep r
-    join public.questions q on q.version_id = r.version_id
+    join shown sh on sh.report_id = r.report_id
+    join public.questions q on q.id = sh.question_id
     join public.sections sn on sn.id = q.section_id
     left join public.answers x on x.report_id = r.report_id and x.question_id = q.id
     where nullif(btrim(x.note), '') is not null

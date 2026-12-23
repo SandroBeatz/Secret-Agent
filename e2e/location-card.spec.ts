@@ -232,5 +232,5 @@ test('карточка без принятых отчётов — пустое �
   await signInAs(page, 'admin')
   await fakeCard(page, null)
   await page.goto(`/admin/locations/${LOC}`)
-  await expect(page.getByText('Принятых отчётов пока нет')).toBeVisible()
+  await expect(page.getByText('За последние 6 периодов принятых отчётов нет')).toBeVisible()
 })
