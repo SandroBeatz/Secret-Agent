@@ -70,7 +70,9 @@ npm run dev
 
 - `send-push` — пуши (#28): база вызывает её на каждое новое уведомление, если у получателя есть подписки. Функция проверяет секрет вызова и настройки пушей, отправляет Web Push и удаляет недействительные подписки. Ключи лежат в Supabase Vault: `push_hook_url` (адрес функции), `push_hook_secret`, `vapid_public_key`, `vapid_private_key`. Открытый VAPID-ключ публичный и записан также в `src/lib/push.ts`.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report` и `send-push`. Функции сами проверяют, кто их вызывает.
+- `venue-summary` — черновик резюме и рекомендаций отчёта заведению от OpenAI (#39). Читает отчёт от имени пользователя (права проверяет база), учитывает генерацию в `ai_usage` (100 в сутки на сеть). Ключ: `supabase secrets set OPENAI_API_KEY=…`, модель по желанию: `OPENAI_MODEL=…`. Без ключа отвечает `not_configured`, и админ пишет текст вручную.
+
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report`, `send-push` и `venue-summary`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 

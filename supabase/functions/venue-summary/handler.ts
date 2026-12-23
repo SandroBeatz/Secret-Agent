@@ -85,7 +85,8 @@ export function createHandler(deps: Deps) {
         body: JSON.stringify({
           model: deps.model,
           store: false,
-          max_output_tokens: 1200,
+          // С запасом: у рассуждающих моделей сюда входят и рассуждения.
+          max_output_tokens: 4000,
           input: [
             { role: 'system', content: INSTRUCTIONS },
             { role: 'user', content: JSON.stringify(summaryInput(report)) },

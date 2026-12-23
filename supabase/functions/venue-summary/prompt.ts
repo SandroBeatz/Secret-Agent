@@ -48,6 +48,9 @@ export const SCHEMA = {
   additionalProperties: false,
 }
 
+/** Проценты — целые, как в предпросмотре и PDF: иначе модель напишет цифру, которой там нет. */
+const round = (value: number | null) => (value === null ? null : Math.round(value))
+
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
 /** Данные для модели: без скрытых примечаний, с ограничением объёма. */
@@ -60,16 +63,20 @@ export function summaryInput(report: SummaryReport) {
       city: report.location.city_name,
     },
     visits: report.reports,
-    percent: report.percent,
-    previousMonthPercent: report.previous,
-    brandAveragePercent: report.brand,
-    networkAveragePercent: report.network,
+    percent: round(report.percent),
+    previousMonthPercent: round(report.previous),
+    changeToPreviousMonth:
+      report.percent === null || report.previous === null
+        ? null
+        : round(report.percent)! - round(report.previous)!,
+    brandAveragePercent: round(report.brand),
+    networkAveragePercent: round(report.network),
     categories: report.categories.map((c) => ({
       name: `${c.code} · ${c.name}`,
-      percent: c.percent,
+      percent: round(c.percent),
     })),
-    strongQuestions: report.strengths,
-    weakQuestions: report.weaknesses,
+    strongQuestions: report.strengths.map((q) => ({ text: q.text, percent: round(q.percent) })),
+    weakQuestions: report.weaknesses.map((q) => ({ text: q.text, percent: round(q.percent) })),
     notes: report.notes
       .filter((n) => !n.hidden && n.note && n.note.trim() !== '')
       .slice(0, MAX_NOTES)

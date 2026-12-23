@@ -4,7 +4,7 @@
 create table public.ai_usage (
   id uuid primary key default gen_random_uuid(),
   report_id uuid not null references public.venue_reports (id) on delete cascade,
-  user_id uuid not null default auth.uid() references auth.users (id),
+  user_id uuid default auth.uid() references auth.users (id) on delete set null,
   created_at timestamptz not null default now()
 );
 

@@ -196,22 +196,35 @@ export function VenueReportPage() {
   /** Черновик от ИИ заменяет текст и снимает «Текст проверен»: его надо перечитать. */
   async function generate() {
     setAiConfirm(false)
-    if (busy || ai) return
+    if (busy) return
+    // Пока ИИ пишет, экран занят: иначе ответ затёр бы то, что админ ввёл за это время.
+    setBusy(true)
     setAi(true)
     setNotice(null)
     const r = await generateVenueSummary(id)
+    if (r.error) {
+      setAi(false)
+      setBusy(false)
+      return setNotice({ error: true, text: t(`venueReport.ai.errors.${r.error}`) })
+    }
+    const patch: VenuePatch = {
+      summary: r.summary,
+      recommendations: r.recommendations,
+      reviewed: false,
+      status: 'draft',
+    }
+    const error = await saveVenueReport(id, patch)
+    // Не сохранился — в поля не ставим: иначе непроверенный текст ушёл бы при отправке.
+    if (!error) {
+      setTexts((prev) => ({ ...prev, summary: r.summary, recommendations: r.recommendations }))
+      await reload(true)
+    }
     setAi(false)
-    if (r.error) return setNotice({ error: true, text: t(`venueReport.ai.errors.${r.error}`) })
-    setTexts({ ...texts, summary: r.summary, recommendations: r.recommendations })
-    await save(
-      {
-        summary: r.summary,
-        recommendations: r.recommendations,
-        manager_email: blank(texts.email),
-        reviewed: false,
-        status: 'draft',
-      },
-      t('venueReport.ai.done'),
+    setBusy(false)
+    setNotice(
+      error
+        ? { error: true, text: t('venueReport.ai.unsaved') }
+        : { error: false, text: t('venueReport.ai.done') },
     )
   }
   const hasText = texts.summary.trim() !== '' || texts.recommendations.trim() !== ''
@@ -326,9 +339,13 @@ export function VenueReportPage() {
                 <div className="venue-actions">
                   <Button
                     variant="secondary"
-                    aria-disabled={busy || ai || undefined}
+                    aria-disabled={busy || undefined}
                     aria-describedby="venue-ai-hint"
-                    onClick={() => (hasText ? setAiConfirm(true) : void generate())}
+                    onClick={() => {
+                      if (busy) return
+                      if (hasText) setAiConfirm(true)
+                      else void generate()
+                    }}
                   >
                     <Icon name="sparkle" />
                     {ai
