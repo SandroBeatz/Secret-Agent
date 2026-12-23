@@ -313,6 +313,7 @@ export async function fakeSupabase(page: Page) {
           status: 'active',
           joined: false,
           agents: 0,
+          open_tasks: 0,
         })
       }
       return json(route, 200, { link: 'https://auth.e2e.invalid/verify?token=e2e' })
@@ -433,6 +434,7 @@ function teamTables() {
         status: 'active',
         joined: true,
         agents: 2,
+        open_tasks: 0,
       },
       {
         id: 'p-osh',
@@ -442,6 +444,7 @@ function teamTables() {
         status: 'active',
         joined: true,
         agents: 1,
+        open_tasks: 0,
       },
     ] as (TeamRow & { email: string; agents: number })[],
   }

@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { shareLinks } from '../../lib/team'
 
 interface LinkCardProps {
-  /** Кому ссылка: «Ссылка для Тимура готова». */
+  /** Кому ссылка: «Ссылка готова: Тимур». */
   name: string
   url: string
   /** Текст сообщения перед ссылкой в мессенджере. */
@@ -17,6 +17,10 @@ export function LinkCard({ name, url, message, note }: LinkCardProps) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
   const share = shareLinks(url, message)
+  const title = useRef<HTMLParagraphElement>(null)
+
+  // Форма или кнопка, где был фокус, исчезла: ведём фокус сюда, диктор прочтёт «Ссылка готова».
+  useEffect(() => title.current?.focus(), [url])
 
   async function copy() {
     try {
@@ -29,7 +33,9 @@ export function LinkCard({ name, url, message, note }: LinkCardProps) {
 
   return (
     <section className="inset link-card stack-tight" aria-label={t('team.linkReady', { name })}>
-      <p className="strong">{t('team.linkReady', { name })}</p>
+      <p className="strong" ref={title} tabIndex={-1}>
+        {t('team.linkReady', { name })}
+      </p>
       <p className="link-url">{url}</p>
       <div className="row">
         <Button size="sm" onClick={() => void copy()}>

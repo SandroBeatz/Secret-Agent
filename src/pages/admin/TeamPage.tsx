@@ -173,7 +173,7 @@ export function TeamPage() {
               <EmptyState
                 icon="team"
                 title={t('team.emptyAgents')}
-                text={t('team.noResultsText')}
+                text={t(city ? 'team.noResultsText' : 'team.emptyTeamText')}
               />
             ) : phone ? (
               <ul className="catalog-cards" aria-label={t('nav.agents')}>
@@ -387,6 +387,8 @@ function CuratorDialog({
 }) {
   const { t } = useTranslation()
   const off = curator.status === 'deactivated'
+  // Есть что передавать — без преемника база откажет.
+  const busy = curator.agents > 0 || curator.open_tasks > 0
   const others = curators.filter(
     (c) => c.id !== curator.id && c.status === 'active' && c.city_id === curator.city_id,
   )
@@ -417,8 +419,11 @@ function CuratorDialog({
     }
     if (!confirm) return setConfirm(true)
     // Агенты есть, а передать некому или не выбрано — база всё равно откажет.
-    if (curator.agents > 0 && !successor) {
+    if (busy && !successor) {
       setSuccessorError(t('team.invalid.successor'))
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLSelectElement>('.dialog select[aria-invalid="true"]')?.focus(),
+      )
       return
     }
     setPending('status')
@@ -466,7 +471,7 @@ function CuratorDialog({
                 }}
                 error={successorError}
               >
-                <option value="">{t('team.successorNone')}</option>
+                <option value="">{busy ? t('team.choose') : t('team.successorNone')}</option>
                 {others.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.full_name}
@@ -474,7 +479,7 @@ function CuratorDialog({
                 ))}
               </SelectField>
             ) : (
-              curator.agents > 0 && <p className="field-hint">{t('team.successorEmpty')}</p>
+              busy && <p className="field-hint">{t('team.successorEmpty')}</p>
             )}
           </div>
         )}
@@ -487,7 +492,7 @@ function CuratorDialog({
           <Button
             variant={off ? 'secondary' : 'danger'}
             loading={pending === 'status'}
-            disabled={confirm && !off && curator.agents > 0 && others.length === 0}
+            disabled={confirm && !off && busy && others.length === 0}
             onClick={() => void toggle()}
           >
             {off ? t('team.activate') : confirm ? t('team.deactivateSure') : t('team.deactivate')}

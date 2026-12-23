@@ -1024,6 +1024,7 @@ export type Database = {
           full_name: string
           id: string
           joined: boolean
+          open_tasks: number
           status: Database['public']['Enums']['user_status']
         }[]
       }

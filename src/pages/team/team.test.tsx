@@ -88,6 +88,7 @@ const CURATORS: TeamCurator[] = [
     status: 'active',
     joined: true,
     agents: 4,
+    open_tasks: 0,
   },
   {
     id: 'k3',
@@ -97,6 +98,7 @@ const CURATORS: TeamCurator[] = [
     status: 'active',
     joined: false,
     agents: 0,
+    open_tasks: 0,
   },
   {
     id: 'k2',
@@ -106,6 +108,7 @@ const CURATORS: TeamCurator[] = [
     status: 'active',
     joined: true,
     agents: 1,
+    open_tasks: 0,
   },
 ]
 
@@ -176,7 +179,7 @@ describe('агенты куратора', () => {
     await user.type(within(dialog).getByLabelText(tm.phone), '0555 12 34 56')
     await user.click(within(dialog).getByRole('button', { name: tm.create }))
     expect(api.createAgent).toHaveBeenCalledWith({ full_name: 'Тимур', phone: '+996555123456' })
-    const card = await within(dialog).findByRole('region', { name: 'Ссылка для Тимур готова' })
+    const card = await within(dialog).findByRole('region', { name: 'Ссылка готова: Тимур' })
     const url = `${window.location.origin}/i/ABCD-EFGH-JKMN-PQRS`
     expect(within(card).getByText(url)).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: tm.copy }))
@@ -341,7 +344,7 @@ describe('команда у админа', () => {
       within(successor)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual([tm.successorNone, 'Бакыт Т.'])
+    ).toEqual([tm.choose, 'Бакыт Т.'])
     expect(successor).toHaveValue('k3')
     await user.click(within(dialog).getByRole('button', { name: tm.deactivateSure }))
     expect(api.deactivateCurator).toHaveBeenCalledWith('k1', 'k3')
@@ -354,13 +357,27 @@ describe('команда у админа', () => {
     await user.click(await screen.findByRole('button', { name: /^Айгерим К\./ }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: tm.deactivate }))
-    await user.selectOptions(within(dialog).getByLabelText(tm.successor), tm.successorNone)
+    await user.selectOptions(within(dialog).getByLabelText(tm.successor), tm.choose)
     await user.click(within(dialog).getByRole('button', { name: tm.deactivateSure }))
     expect(within(dialog).getByText(tm.invalid.successor)).toBeInTheDocument()
     expect(api.deactivateCurator).not.toHaveBeenCalled()
   })
 
   it('единственного куратора города с агентами отключить нельзя: некому передать', async () => {
+    open(<TeamPage />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^Нурлан С\./ }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: tm.deactivate }))
+    expect(within(dialog).getByText(tm.successorEmpty)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: tm.deactivateSure })).toBeDisabled()
+  })
+
+  it('агентов нет, но есть открытые задания и передать некому — отключить нельзя', async () => {
+    api.loadCurators.mockResolvedValue({
+      data: CURATORS.map((c) => (c.id === 'k2' ? { ...c, agents: 0, open_tasks: 2 } : c)),
+      error: null,
+    })
     open(<TeamPage />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /^Нурлан С\./ }))

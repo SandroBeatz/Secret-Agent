@@ -69,7 +69,192 @@ reset role;
 
 set local role anon;
 select pg_temp.fails($q$select * from public.team_agents()$q$, '42501');
+select pg_temp.fails($q$select * from public.team_curators()$q$, '42501');
 reset role;
+
+-- ─── Отключение агента: каждый статус задания ────────────────────────────────
+-- Каждый случай — в своей точке сохранения, данные seed не меняются.
+
+-- Назначено → в план.
+savepoint s;
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000001';
+reset role;
+select pg_temp.ok((select status = 'planned' and agent_id is null from public.assignments
+  where location_id = '10c00000-0000-0000-0000-000000000001'), 'назначенное задание отключённого агента в плане');
+select pg_temp.ok((select curator_id from public.assignments where location_id = '10c00000-0000-0000-0000-000000000001')
+  = '20000000-0000-0000-0000-000000000001', 'куратор задания не меняется');
+rollback to savepoint s;
+
+-- Отказ агента → в план, причина отказа стирается.
+savepoint s;
+update public.assignments set status = 'declined', reason = 'заболел'
+where location_id = '10c00000-0000-0000-0000-000000000003';
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000003';
+reset role;
+select pg_temp.ok((select status = 'planned' and agent_id is null and reason is null from public.assignments
+  where location_id = '10c00000-0000-0000-0000-000000000003'), 'отклонённое задание отключённого агента в плане');
+rollback to savepoint s;
+
+-- На доработке — не отключить, задание и агент остаются как были.
+savepoint s;
+update public.assignments set status = 'returned' where location_id = '10c00000-0000-0000-0000-000000000003';
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+select pg_temp.fails($q$update public.profiles set status = 'deactivated'
+  where id = '30000000-0000-0000-0000-000000000003'$q$, '23514', 'agent_busy');
+reset role;
+select pg_temp.ok((select status from public.profiles where id = '30000000-0000-0000-0000-000000000003') = 'active',
+  'агент на доработке остался активным');
+rollback to savepoint s;
+
+-- Отчёт сдан (на проверке) — агента отключить можно, сданное остаётся за ним.
+savepoint s;
+insert into public.reports (assignment_id, review)
+select id, 'сдан' from public.assignments where location_id = '10c00000-0000-0000-0000-000000000003';
+update public.assignments set status = 'curator_review' where location_id = '10c00000-0000-0000-0000-000000000003';
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000003';
+reset role;
+select pg_temp.ok((select status = 'curator_review' and agent_id = '30000000-0000-0000-0000-000000000003'
+  from public.assignments where location_id = '10c00000-0000-0000-0000-000000000003'),
+  'сданное задание остаётся у агента на проверке');
+select pg_temp.ok(exists (select 1 from public.reports r join public.assignments a on a.id = r.assignment_id
+  where a.location_id = '10c00000-0000-0000-0000-000000000003'), 'сданный отчёт не удалён');
+rollback to savepoint s;
+
+-- Повторное отключение и включение обратно.
+savepoint s;
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000003';
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000003';
+update public.profiles set status = 'active' where id = '30000000-0000-0000-0000-000000000003';
+select pg_temp.ok((select status from public.profiles where id = '30000000-0000-0000-0000-000000000003') = 'active',
+  'куратор включил своего агента обратно');
+select pg_temp.ok((select task_status is null from public.team_agents()
+  where id = '30000000-0000-0000-0000-000000000003'), 'после включения прежнего задания у агента нет');
+reset role;
+select pg_temp.ok((select status = 'planned' and agent_id is null from public.assignments
+  where location_id = '10c00000-0000-0000-0000-000000000003'), 'задание осталось в плане');
+rollback to savepoint s;
+
+-- ─── Права на отключение ─────────────────────────────────────────────────────
+
+savepoint s;
+set local role authenticated;
+-- Куратор не отключает другого куратора и себя.
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+update public.profiles set status = 'deactivated' where id = '20000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$update public.profiles set status = 'deactivated'
+  where id = '20000000-0000-0000-0000-000000000002'$q$, '42501');
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000002')$q$, '42501');
+-- Агент не отключает ни куратора, ни другого агента.
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002')$q$, '42501');
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000002';
+-- Куратор другого города не отключает агента Бишкека.
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000003';
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000001';
+reset role;
+select pg_temp.ok((select count(*) from public.profiles where status <> 'active') = 0,
+  'никто без права никого не отключил');
+set local role anon;
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002')$q$, '42501');
+reset role;
+-- Отключённый админ прав не имеет.
+update public.profiles set status = 'deactivated' where id = '10000000-0000-0000-0000-000000000001';
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002')$q$, '42501');
+select pg_temp.ok((select count(*) from public.team_agents()) = 0, 'отключённый админ не видит агентов');
+reset role;
+rollback to savepoint s;
+
+-- ─── Преемник и отключаемый: недопустимые значения ───────────────────────────
+
+savepoint s;
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+-- Агент и админ — не кураторы.
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000003')$q$, '23514', 'successor_invalid');
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001')$q$, '23514', 'successor_invalid');
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001',
+  '99999999-0000-0000-0000-000000000000')$q$, '23514', 'successor_invalid');
+select pg_temp.fails($q$select public.deactivate_curator(null)$q$, 'P0002');
+select pg_temp.fails($q$select public.deactivate_curator('10000000-0000-0000-0000-000000000001')$q$, 'P0002');
+reset role;
+-- Отключённый куратор того же города преемником быть не может.
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000003';
+update public.profiles set status = 'deactivated' where id = '20000000-0000-0000-0000-000000000002';
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002')$q$, '23514', 'successor_invalid');
+reset role;
+select pg_temp.ok((select status from public.profiles where id = '20000000-0000-0000-0000-000000000001') = 'active'
+  and (select count(*) from public.profiles where curator_id = '20000000-0000-0000-0000-000000000001') = 2,
+  'после отказа ничего не изменилось');
+rollback to savepoint s;
+
+-- ─── Передача дел: отключённые агенты и списки преемника ─────────────────────
+
+savepoint s;
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000002';
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select public.deactivate_curator('20000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002');
+select pg_temp.ok((select string_agg(full_name || ':' || agents, ', ' order by full_name collate "C")
+  from public.team_curators() where city_id = 'c0000000-0000-0000-0000-000000000001')
+  = 'Куратор Бишкек Второй:2, Куратор Бишкек Первый:0', 'у преемника два активных агента, у отключённого ноль');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+select pg_temp.ok((select array_agg(full_name order by full_name collate "C") from public.team_agents())
+  = array['Агент Второй', 'Агент Первый', 'Агент Третий'], 'преемник видит переданных агентов, и отключённого тоже');
+select pg_temp.ok((select count(*) from public.locations) = 3, 'преемник видит свои и переданные локации');
+-- Отключённого агента преемник может включить: он теперь его.
+update public.profiles set status = 'active' where id = '30000000-0000-0000-0000-000000000002';
+select pg_temp.ok((select status from public.profiles where id = '30000000-0000-0000-0000-000000000002') = 'active',
+  'преемник включил переданного агента');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select count(*) from public.team_agents()) = 0, 'отключённый куратор не видит агентов');
+reset role;
+rollback to savepoint s;
+
+-- Куратор без дел отключается без преемника; единственный оставшийся куратор
+-- города получает его локации (SPEC, раздел 2).
+savepoint s;
+update public.assignments set status = 'cancelled', reason = 'тест'
+where curator_id = '20000000-0000-0000-0000-000000000001';
+update public.profiles set status = 'deactivated' where curator_id = '20000000-0000-0000-0000-000000000001';
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select public.deactivate_curator('20000000-0000-0000-0000-000000000001');
+reset role;
+select pg_temp.ok((select count(*) from public.locations where city_id = 'c0000000-0000-0000-0000-000000000001'
+  and curator_id is distinct from '20000000-0000-0000-0000-000000000002') = 0,
+  'все локации Бишкека у единственного оставшегося куратора');
+rollback to savepoint s;
+
+-- Запланированное задание — тоже дело: без преемника не отключить.
+savepoint s;
+update public.assignments set status = 'cancelled', reason = 'тест'
+where location_id = '10c00000-0000-0000-0000-000000000001';
+update public.profiles set status = 'deactivated' where curator_id = '20000000-0000-0000-0000-000000000001';
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000001')$q$,
+  '23514', 'successor_required');
+reset role;
+rollback to savepoint s;
 
 -- ─── Отключение агента ───────────────────────────────────────────────────────
 
@@ -161,6 +346,97 @@ update public.assignments set agent_id = '30000000-0000-0000-0000-000000000002',
 where location_id = '10c00000-0000-0000-0000-000000000002';
 select pg_temp.fails($q$update public.profiles set curator_id = '20000000-0000-0000-0000-000000000001'
   where id = '30000000-0000-0000-0000-000000000002'$q$, '23514');
+
+-- Включение куратора обратно: единственный куратор города снова получает локации без ответственного.
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+update public.profiles set status = 'active' where id = '20000000-0000-0000-0000-000000000003';
+reset role;
+select pg_temp.ok((select curator_id from public.locations where id = '10c00000-0000-0000-0000-000000000004')
+  = '20000000-0000-0000-0000-000000000003', 'включённый куратор Оша снова отвечает за локацию');
+
+-- ─── Целостность команды после отключений ────────────────────────────────────
+-- Два правила (SPEC, раздел 2: агент закреплён за куратором, куратор видит своих агентов;
+-- миграция team: агента посреди визита не отключить):
+--   1) у активного агента активный куратор;
+--   2) у отключённого агента нет заданий «в работе» и «на доработке».
+-- Каждый сценарий проверяется отдельно, нарушения собираются и выводятся вместе.
+
+create temp table broken (label text);
+create function pg_temp.try(statement text) returns void
+language plpgsql as $$
+begin
+  execute statement;
+exception when others then
+  null;
+end $$;
+grant execute on function pg_temp.try(text) to authenticated;
+
+-- Возвращает нарушения текстом (пусто — всё в порядке). Сценарий откатывается к точке
+-- сохранения, поэтому результат забирается в переменную psql до отката.
+create function pg_temp.check_team(label text) returns text
+language plpgsql as $$
+declare
+  found text[] := '{}';
+begin
+  if exists (select 1 from public.profiles a join public.profiles c on c.id = a.curator_id
+             where a.role = 'agent' and a.status = 'active' and c.status <> 'active') then
+    found := found || (label || ': активный агент у отключённого куратора');
+  end if;
+  if exists (select 1 from public.assignments t join public.profiles a on a.id = t.agent_id
+             where a.status <> 'active' and t.status in ('in_progress', 'returned')) then
+    found := found || (label || ': отключённый агент с заданием в работе');
+  end if;
+  return array_to_string(found, '; ');
+end $$;
+
+-- А. Админ отключает куратора обычным обновлением профиля, минуя deactivate_curator
+-- (так делает setActive). Ожидание: отказ или передача дел, но не брошенные агенты.
+savepoint s;
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.try($q$update public.profiles set status = 'deactivated'
+  where id = '20000000-0000-0000-0000-000000000002'$q$);
+reset role;
+select pg_temp.check_team('А. куратор отключён обновлением профиля') as found \gset
+rollback to savepoint s;
+insert into broken select :'found' where :'found' <> '';
+
+-- Б. Агент остался у куратора, отключённого без преемника (отключённых агентов
+-- deactivate_curator без преемника не передаёт), и админ включает агента обратно.
+savepoint s;
+update public.assignments set status = 'cancelled', reason = 'тест'
+where curator_id = '20000000-0000-0000-0000-000000000003' and status <> 'cancelled';
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.try($q$select public.deactivate_curator('20000000-0000-0000-0000-000000000003')$q$);
+select pg_temp.try($q$update public.profiles set status = 'active'
+  where id = '30000000-0000-0000-0000-000000000004'$q$);
+reset role;
+select pg_temp.check_team('Б. агент включён у отключённого куратора') as found \gset
+rollback to savepoint s;
+insert into broken select :'found' where :'found' <> '';
+
+-- В. Визит просрочен из «в работе», агента отключают, куратор разрешает сдать с опозданием.
+savepoint s;
+update public.assignments set status = 'overdue', overdue_from = 'in_progress',
+  agent_id = '30000000-0000-0000-0000-000000000002'
+where location_id = '10c00000-0000-0000-0000-000000000002';
+insert into public.reports (assignment_id, review)
+select id, 'начат' from public.assignments where location_id = '10c00000-0000-0000-0000-000000000002';
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+select pg_temp.try($q$update public.profiles set status = 'deactivated'
+  where id = '30000000-0000-0000-0000-000000000002'$q$);
+select pg_temp.try(format($q$select public.change_assignment(%L, 'reopen')$q$,
+  (select id from public.assignments where location_id = '10c00000-0000-0000-0000-000000000002')));
+reset role;
+select pg_temp.check_team('В. просроченный визит отключённого агента возвращён в работу') as found \gset
+rollback to savepoint s;
+insert into broken select :'found' where :'found' <> '';
+
+select pg_temp.ok(not exists (select 1 from broken),
+  'целостность команды: ' || coalesce((select string_agg(label, '; ') from broken), ''));
 
 rollback;
 

@@ -73,7 +73,8 @@ export function AgentsPage() {
   ) as Record<Filter, number>
   const needle = search.trim().toLowerCase()
   // «0555 12…» и «+996 555…» ищут одинаково: в базе номер хранится как +996555….
-  const digits = needle.replace(/\D/g, '').replace(/^(996|0)/, '')
+  const typed = needle.replace(/\D/g, '')
+  const digits = typed.replace(/^(996|0)/, '') || typed
   // Последнего отключённого включили — вкладка «Отключены» пропала, возвращаемся ко всем.
   const tab: Filter = filter === 'off' && counts.off === 0 ? 'all' : filter
   const shown = agents
@@ -170,7 +171,9 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
           <thead>
             <tr>
               <th scope="col">{t('team.col.agent')}</th>
-              <th scope="col">{t('team.col.phone')}</th>
+              <th scope="col" className="wide-only">
+                {t('team.col.phone')}
+              </th>
               <th scope="col">{t('team.col.now')}</th>
               <th scope="col" className="num">
                 {t('team.col.visits')}
@@ -185,7 +188,7 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
             {agents.map((a) => (
               <tr key={a.id}>
                 <th scope="row">{a.full_name}</th>
-                <td className="nowrap muted">{formatPhone(a.phone)}</td>
+                <td className="nowrap muted wide-only">{formatPhone(a.phone)}</td>
                 <td>{agentNow(a, t)}</td>
                 <td className="num">{a.joined ? a.visits : '—'}</td>
                 <td>
@@ -360,6 +363,7 @@ function AgentDialog({
     setConfirm(false)
     if (error) return setProblem(t(`team.errors.${error}`))
     onChanged()
+    onClose()
   }
 
   return (

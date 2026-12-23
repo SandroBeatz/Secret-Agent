@@ -28,6 +28,8 @@ export interface TeamCurator {
   status: 'active' | 'deactivated'
   joined: boolean
   agents: number
+  /** Открытые задания куратора: с ними, как и с агентами, нужен преемник. */
+  open_tasks: number
 }
 
 export interface City {
@@ -49,6 +51,8 @@ export type TeamError =
   | 'city_required'
   | 'curator_deactivated'
   | 'link_failed'
+  | 'curator_inactive'
+  | 'use_deactivate_curator'
   | 'network'
   | 'server'
 
@@ -60,6 +64,8 @@ interface DbError {
 
 const HINTS: TeamError[] = [
   'agent_busy',
+  'curator_inactive',
+  'use_deactivate_curator',
   'successor_required',
   'successor_invalid',
   'already_deactivated',

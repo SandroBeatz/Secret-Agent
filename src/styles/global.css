@@ -638,3 +638,26 @@ a {
 .section-filter {
   min-width: 200px;
 }
+
+/* Планшет: телефон агента виден в окне «Управлять», а таблица с кнопкой помещается без прокрутки. */
+@media (max-width: 1100px) {
+  .wide-only {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Кнопки ссылки нажимают на бегу: на телефоне не меньше 44 px. */
+  .inset .btn-sm {
+    min-height: 44px;
+  }
+}
+
+.link-card .strong:focus {
+  outline: none;
+}
+
+.link-card .strong:focus-visible {
+  outline: 2px solid var(--teal-ink);
+  outline-offset: 2px;
+}
