@@ -173,7 +173,7 @@ function catalogTables(): Record<string, Row[]> {
         text: 'Меню подали позже 10 минут',
         hints: [],
         not_applicable: 'forbidden',
-        photo: 'none',
+        photo: 'optional',
         note_required_below: null,
         show_if_question_id: null,
         show_if_option_ids: null,
@@ -284,7 +284,12 @@ export async function fakeSupabase(page: Page) {
   const board = boardTables()
   const agentTasks = agentTaskTables()
   // У задания в работе (g1) визит начат, на первый вопрос есть ответ.
-  const visits: { reports: Row[]; answers: Record<string, unknown>[] } = {
+  const visits: {
+    reports: Row[]
+    answers: Record<string, unknown>[]
+    photos: Record<string, unknown>[]
+    files: string[]
+  } = {
     reports: [
       {
         id: 'r-g1',
@@ -298,6 +303,8 @@ export async function fakeSupabase(page: Page) {
     answers: [
       { report_id: 'r-g1', question_id: 'x1', option_id: 'o2', not_applicable: false, note: null },
     ],
+    photos: [],
+    files: [],
   }
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
@@ -514,6 +521,40 @@ export async function fakeSupabase(page: Page) {
       if (!row) visits.reports.push(saved)
       return json(route, 201, { id: saved.id })
     }
+    // Фото (#22): строки и файлы в хранилище.
+    if (url.pathname === '/rest/v1/photos') {
+      const report = url.searchParams.get('report_id')?.replace('eq.', '')
+      const id = url.searchParams.get('id')?.replace('eq.', '')
+      if (request.method() === 'GET')
+        return json(
+          route,
+          200,
+          visits.photos.filter((x) => x.report_id === report),
+        )
+      if (request.method() === 'DELETE') {
+        visits.photos = visits.photos.filter((x) => x.id !== id)
+        return route.fulfill({ status: 204 })
+      }
+      const body = request.postDataJSON() as Record<string, unknown>
+      if (!visits.photos.some((x) => x.id === body.id)) visits.photos.push(body)
+      return route.fulfill({ status: 201 })
+    }
+    if (url.pathname.startsWith('/storage/v1/object/sign/reports/')) {
+      return json(route, 200, { signedURL: '/object/public-e2e/photo.png' })
+    }
+    if (url.pathname.startsWith('/storage/v1/object/public-e2e/')) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL })
+    }
+    if (url.pathname.startsWith('/storage/v1/object/reports')) {
+      const path = decodeURIComponent(url.pathname.replace('/storage/v1/object/reports/', ''))
+      if (request.method() === 'DELETE') {
+        const { prefixes } = request.postDataJSON() as { prefixes: string[] }
+        visits.files = visits.files.filter((f) => !prefixes.includes(f))
+        return json(route, 200, [])
+      }
+      if (!visits.files.includes(path)) visits.files.push(path)
+      return json(route, 200, { Key: `reports/${path}`, Id: path })
+    }
     if (url.pathname === '/rest/v1/answers') {
       const report = url.searchParams.get('report_id')?.replace('eq.', '')
       const question = url.searchParams.get('question_id')?.replace('eq.', '')
@@ -598,7 +639,21 @@ export async function fakeSupabase(page: Page) {
 
 /** Открывает приложение уже вошедшим в роль: сессия лежит там, где её хранит supabase-js. */
 const offline = new WeakSet<Page>()
-const stores = new WeakMap<Page, { reports: Row[]; answers: Record<string, unknown>[] }>()
+const stores = new WeakMap<
+  Page,
+  {
+    reports: Row[]
+    answers: Record<string, unknown>[]
+    photos: Record<string, unknown>[]
+    files: string[]
+  }
+>()
+
+/** Картинка 1×1 для просмотра фото. */
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+)
 
 /** Включить или выключить сеть: браузер офлайн, а запросы к подделке Supabase обрываются. */
 export async function setNetwork(page: Page, online: boolean) {

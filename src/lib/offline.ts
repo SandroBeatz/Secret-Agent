@@ -2,6 +2,17 @@ import { useSyncExternalStore } from 'react'
 import type { AgentTask } from './agentTasks'
 import { changeAssignment } from './assignments'
 import { getSupabase } from './supabase'
+import {
+  allLocalPhotos,
+  clearLocalPhotos,
+  compressPhoto,
+  deleteLocalPhoto,
+  photoPath,
+  putLocalPhoto,
+  type LocalPhoto,
+  type PhotoProblem,
+  type PhotoRef,
+} from './photos'
 import { type Answer, type AnswerMap, type Visit, type VisitError, type VisitReport } from './visit'
 
 // Работа агента без интернета (#21).
@@ -27,6 +38,8 @@ export interface Draft {
   visit?: { row: VisitRow; start: boolean; request: string; at: number }
   /** Ответы по вопросам, которые ещё не на сервере. */
   answers: Record<string, { answer: Answer; at: number }>
+  /** Фото, уже загруженные на сервер, которые агент удалил (#22). */
+  deletedPhotos?: PhotoRef[]
   /** Сервер отказал (задание сдано, отменено, нет прав): сами больше не повторяем. */
   rejected?: VisitError
 }
@@ -40,8 +53,126 @@ let user: string | null = null
 
 /** Чьи данные читать и писать. Ставит вход: у каждого агента свой черновик. */
 export function setOfflineUser(id: string | null) {
+  const changed = user !== id
   user = id
+  if (changed) {
+    local.clear()
+    if (id) void loadLocal()
+  }
   notify()
+}
+
+// ─── Фото на телефоне (#22) ───────────────────────────────────────────────────
+
+/** Фото, ещё не ушедшие на сервер, по заданиям. Сами файлы — в IndexedDB. */
+const local = new Map<string, LocalPhoto[]>()
+/** Сколько фото задания отправлено в текущей отправке и сколько всего. */
+const uploads = new Map<string, { done: number; total: number }>()
+
+/** Стирание фото после выхода: новый вход ждёт его, иначе стёртое вернулось бы в очередь. */
+let clearing: Promise<unknown> = Promise.resolve()
+
+async function loadLocal() {
+  const owner = user
+  if (!owner) return
+  await clearing
+  if (user !== owner) return
+  const list = await allLocalPhotos(owner).catch(() => [] as LocalPhoto[])
+  if (user !== owner) return
+  local.clear()
+  for (const photo of list) {
+    if (!local.has(photo.taskId)) local.set(photo.taskId, [])
+    local.get(photo.taskId)!.push(photo)
+  }
+  for (const photos of local.values()) photos.sort((a, b) => a.createdAt - b.createdAt)
+  notify()
+  // Фото с прошлого запуска ждут сети: пробуем отправить.
+  if (local.size > 0) void syncAll()
+}
+
+/** Фото задания на телефоне, ещё не отправленные. */
+export function localPhotosOf(taskId: string): LocalPhoto[] {
+  return local.get(taskId) ?? []
+}
+
+/** Фото задания на сервере, какими их знает телефон, без удалённых агентом. */
+export function currentPhotos(taskId: string, fallback: PhotoRef[] = []): PhotoRef[] {
+  const deleted = new Set(draftOf(taskId).deletedPhotos?.map((p) => p.id))
+  const local = new Set(localPhotosOf(taskId).map((p) => p.id))
+  return uniquePhotos(cachedVisit(taskId)?.photos ?? fallback).filter(
+    (p) => !deleted.has(p.id) && !local.has(p.id),
+  )
+}
+
+/** Вопросы, к которым приложено хотя бы одно фото: на сервере или на телефоне. */
+export function photoQuestions(visit: Visit): Set<string> {
+  const result = new Set<string>()
+  for (const photo of visit.photos ?? []) if (photo.question_id) result.add(photo.question_id)
+  for (const photo of localPhotosOf(visit.task.id)) result.add(photo.questionId)
+  return result
+}
+
+/** Прогресс загрузки фото задания: «отправлено 3 из 15». */
+export function uploadProgress(taskId: string) {
+  return uploads.get(taskId) ?? null
+}
+
+/** Снять или выбрать фото к вопросу: сжать, положить на телефон, отправить, когда получится. */
+export async function queuePhoto(
+  taskId: string,
+  questionId: string,
+  file: Blob,
+): Promise<PhotoProblem | null> {
+  if (!user) return 'storage'
+  let blob: Blob
+  try {
+    blob = await compressPhoto(file)
+  } catch {
+    return 'format'
+  }
+  const photo: LocalPhoto = {
+    id: crypto.randomUUID(),
+    user,
+    taskId,
+    questionId,
+    blob,
+    createdAt: stamp(),
+  }
+  try {
+    await putLocalPhoto(photo)
+  } catch {
+    return 'storage'
+  }
+  local.set(taskId, [...localPhotosOf(taskId), photo])
+  notify()
+  void sync(taskId)
+  return null
+}
+
+/** Удалить фото: ещё не отправленное — с телефона, отправленное — с сервера при связи. */
+export async function removePhoto(taskId: string, photoId: string) {
+  const pending = localPhotosOf(taskId).find((p) => p.id === photoId)
+  if (pending) {
+    await deleteLocalPhoto(photoId).catch(() => undefined)
+    local.set(
+      taskId,
+      localPhotosOf(taskId).filter((p) => p.id !== photoId),
+    )
+    notify()
+    return
+  }
+  const visit = cachedVisit(taskId)
+  const uploaded = visit?.photos?.find((p) => p.id === photoId)
+  if (!uploaded) return
+  const draft = draftOf(taskId)
+  draft.deletedPhotos = [...(draft.deletedPhotos ?? []), uploaded]
+  delete draft.rejected
+  saveDraft(taskId, draft)
+  void sync(taskId)
+}
+
+function photoCount(taskId: string, draft: Draft) {
+  return localPhotosOf(taskId).length + (draft.deletedPhotos?.length ?? 0)
 }
 
 function key(...parts: string[]) {
@@ -105,7 +236,11 @@ export function draftOf(taskId: string): Draft {
 }
 
 function saveDraft(taskId: string, draft: Draft) {
-  const empty = !draft.visit && Object.keys(draft.answers).length === 0
+  const empty =
+    !draft.visit &&
+    Object.keys(draft.answers).length === 0 &&
+    !draft.deletedPhotos?.length &&
+    !draft.rejected
   write(key('draft', taskId), empty ? null : draft)
   notify()
 }
@@ -117,6 +252,7 @@ export function pendingTasks(): string[] {
   const result = new Set<string>()
   for (const name of storedNames())
     if (name.startsWith(prefix)) result.add(name.slice(prefix.length))
+  for (const [taskId, photos] of local) if (photos.length > 0) result.add(taskId)
   return [...result]
 }
 
@@ -138,7 +274,7 @@ export function pendingCount(): number {
   return pendingTasks().reduce((sum, id) => {
     const draft = draftOf(id)
     if (draft.rejected) return sum
-    return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0)
+    return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0) + photoCount(id, draft)
   }, 0)
 }
 
@@ -151,7 +287,7 @@ export function rejectedTasks(): string[] {
 export function unsentCount(): number {
   return pendingTasks().reduce((sum, id) => {
     const draft = draftOf(id)
-    return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0)
+    return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0) + photoCount(id, draft)
   }, 0)
 }
 
@@ -168,6 +304,8 @@ export function clearOffline() {
       // Хранилище закрыто.
     }
   }
+  clearing = clearLocalPhotos(user).catch(() => undefined)
+  local.clear()
   notify()
 }
 
@@ -184,7 +322,9 @@ export function withDraft(visit: Visit): Visit {
     if (draft.visit.start && task.status === 'accepted')
       task = { ...task, status: 'in_progress' as const }
   }
-  return { ...visit, task, report, answers }
+  const deleted = new Set(draft.deletedPhotos?.map((p) => p.id))
+  const photos = (visit.photos ?? []).filter((p) => !deleted.has(p.id))
+  return { ...visit, task, report, answers, photos }
 }
 
 /** Задания с учётом неотправленного: начатый без сети визит уже «в работе». */
@@ -267,7 +407,11 @@ export function sync(taskId: string): Promise<void> {
 
 async function send(taskId: string) {
   let draft = draftOf(taskId)
-  if (draft.rejected || (!draft.visit && Object.keys(draft.answers).length === 0)) return
+  if (
+    draft.rejected ||
+    (!draft.visit && Object.keys(draft.answers).length === 0 && photoCount(taskId, draft) === 0)
+  )
+    return
   if (typeof navigator !== 'undefined' && !navigator.onLine) return
   const db = getSupabase()
   let reportId = cachedVisit(taskId)?.report?.id || null
@@ -318,7 +462,92 @@ async function send(taskId: string) {
     }
     saveDraft(taskId, draft)
   }
+
+  const photosDone = await sendPhotos(taskId, reportId)
+  if (!photosDone) return
   saved.add(taskId)
+}
+
+/** Удалённые фото — с сервера, новые — на сервер. false — отправка прервана. */
+async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
+  const draft = draftOf(taskId)
+  if (!draft.deletedPhotos?.length && localPhotosOf(taskId).length === 0) return true
+  const db = getSupabase()
+  const bucket = db.storage.from('reports')
+
+  for (const photo of draftOf(taskId).deletedPhotos ?? []) {
+    const removed = await db.from('photos').delete().eq('id', photo.id)
+    if (removed.error) return (failed(taskId, removed.error), false)
+    const file = await bucket.remove([photo.storage_path])
+    if (file.error && !storageFinal(file.error)) return false
+    const draft = draftOf(taskId)
+    draft.deletedPhotos = draft.deletedPhotos?.filter((p) => p.id !== photo.id)
+    saveDraft(taskId, draft)
+    forgetPhoto(taskId, photo.id)
+  }
+
+  const queue = [...localPhotosOf(taskId)]
+  if (queue.length === 0) return true
+  const progress = { done: 0, total: queue.length }
+  uploads.set(taskId, progress)
+  notify()
+  try {
+    for (const photo of queue) {
+      // Фото могли удалить, пока шла отправка предыдущих.
+      if (!localPhotosOf(taskId).some((p) => p.id === photo.id)) continue
+      const path = photoPath(taskId, photo.user, photo.id)
+      const file = await bucket.upload(path, photo.blob, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      })
+      if (file.error) {
+        const reason = storageFinal(file.error)
+        if (reason) reject(taskId, reason)
+        return false
+      }
+      // Повтор после обрыва: строка уже есть — не дублируем.
+      const row = {
+        id: photo.id,
+        report_id: reportId,
+        question_id: photo.questionId,
+        storage_path: path,
+      }
+      const saved = await db
+        .from('photos')
+        .upsert(row, { onConflict: 'id', ignoreDuplicates: true })
+      if (saved.error) return (failed(taskId, saved.error), false)
+      const ref = { id: photo.id, question_id: photo.questionId, storage_path: path }
+      progress.done += 1
+      if (!localPhotosOf(taskId).some((p) => p.id === photo.id)) {
+        // Агент удалил фото, пока оно загружалось: теперь удаляем и с сервера.
+        const draft = draftOf(taskId)
+        draft.deletedPhotos = [...(draft.deletedPhotos ?? []), ref]
+        saveDraft(taskId, draft)
+        continue
+      }
+      await deleteLocalPhoto(photo.id).catch(() => undefined)
+      local.set(
+        taskId,
+        localPhotosOf(taskId).filter((p) => p.id !== photo.id),
+      )
+      rememberPhoto(taskId, ref)
+      notify()
+    }
+    if (draftOf(taskId).deletedPhotos?.length) return await sendPhotos(taskId, reportId)
+    return true
+  } finally {
+    uploads.delete(taskId)
+    notify()
+  }
+}
+
+/** Отказ хранилища, который повтор не исправит: нет прав, файл не того типа или размера. */
+function storageFinal(error: { statusCode?: string | number; status?: number }): VisitError | null {
+  const status = Number(error.statusCode ?? error.status ?? 0)
+  // 401 — истёк вход: повторим после обновления токена.
+  if (status === 403) return 'forbidden'
+  if (status === 400 || status === 413 || status === 415) return 'server'
+  return null
 }
 
 /** Ошибка запроса: окончательный отказ запоминаем, остальное повторим. */
@@ -404,6 +633,19 @@ export function freshVisit(visit: Visit, mark: number): Visit {
         : visit.task
     result = { ...result, task, report: started.report }
   }
+  if (result.photos?.some((p) => removedPhotos.has(p.id)))
+    result = { ...result, photos: result.photos.filter((p) => !removedPhotos.has(p.id)) }
+  const photos = (sentPhotos.get(visit.task.id) ?? []).filter((e) => e.tick > mark)
+  if (photos.length > 0) {
+    const known = new Set((result.photos ?? []).map((p) => p.id))
+    result = {
+      ...result,
+      photos: [
+        ...(result.photos ?? []),
+        ...photos.map((e) => e.photo).filter((p) => !known.has(p.id)),
+      ],
+    }
+  }
   if (!recent) return result
   const answers = { ...result.answers }
   for (const [id, entry] of recent) if (entry.tick > mark) answers[id] = entry.answer
@@ -411,6 +653,35 @@ export function freshVisit(visit: Visit, mark: number): Visit {
 }
 
 const sentReports = new Map<string, { report: VisitReport; tick: number }>()
+
+const sentPhotos = new Map<string, { photo: PhotoRef; tick: number }[]>()
+
+/** Фото, удалённые с сервера в этой вкладке: id не повторяются, ответ сервера, прочитанный
+ * до удаления, их не вернёт. */
+const removedPhotos = new Set<string>()
+
+function rememberPhoto(taskId: string, photo: PhotoRef) {
+  tick += 1
+  sentPhotos.set(taskId, [...(sentPhotos.get(taskId) ?? []), { photo, tick }])
+  const visit = cachedVisit(taskId)
+  if (visit) cacheVisit({ ...visit, photos: uniquePhotos([...(visit.photos ?? []), photo]) })
+}
+
+/** Фото без повторов по id. */
+export function uniquePhotos(photos: PhotoRef[]): PhotoRef[] {
+  const seen = new Set<string>()
+  return photos.filter((p) => !seen.has(p.id) && !!seen.add(p.id))
+}
+
+function forgetPhoto(taskId: string, photoId: string) {
+  removedPhotos.add(photoId)
+  sentPhotos.set(
+    taskId,
+    (sentPhotos.get(taskId) ?? []).filter((entry) => entry.photo.id !== photoId),
+  )
+  const visit = cachedVisit(taskId)
+  if (visit) cacheVisit({ ...visit, photos: (visit.photos ?? []).filter((p) => p.id !== photoId) })
+}
 
 function rememberAnswer(taskId: string, questionId: string, answer: Answer) {
   tick += 1
@@ -476,7 +747,8 @@ function subscribe(listener: () => void) {
 export function syncState(taskId: string): SyncState {
   const draft = draftOf(taskId)
   if (draft.rejected) return 'rejected'
-  const pending = !!draft.visit || Object.keys(draft.answers).length > 0
+  const pending =
+    !!draft.visit || Object.keys(draft.answers).length > 0 || photoCount(taskId, draft) > 0
   if (running.has(taskId) && pending && navigator.onLine) return 'sending'
   if (pending) return 'local'
   return saved.has(taskId) ? 'saved' : 'idle'
@@ -512,6 +784,10 @@ export function resetOfflineForTests() {
   saved.clear()
   sent.clear()
   sentReports.clear()
+  sentPhotos.clear()
+  removedPhotos.clear()
+  local.clear()
+  uploads.clear()
   memory.clear()
   user = null
   listeners.clear()
