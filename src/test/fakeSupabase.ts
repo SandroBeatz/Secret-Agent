@@ -133,6 +133,14 @@ export function fakeSupabase(options: Options = {}) {
         return { data: answer.body, error: null }
       },
     },
+    // Функции базы в этой подделке не описаны: экран, который их зовёт (план периода),
+    // показывает ошибку загрузки, а не падает.
+    async rpc(name: string) {
+      return {
+        data: null,
+        error: { code: 'PGRST202', message: `Функция ${name} в подделке не описана` },
+      }
+    },
     from(table: string) {
       if (table !== 'profiles') throw new Error(`Таблица ${table} в подделке не описана`)
       let id = ''
