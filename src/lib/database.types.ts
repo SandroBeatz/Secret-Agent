@@ -1065,7 +1065,55 @@ export type Database = {
           to_value: string | null
         }[]
       }
+      agent_history: {
+        Args: never
+        Returns: {
+          address: string
+          brand_name: string
+          check_limit: number
+          id: string
+          payout_amount: number | null
+          payout_id: string | null
+          payout_status: Database["public"]["Enums"]["payout_status"] | null
+          period_ends_on: string
+          period_starts_on: string
+          receipt_amount: number | null
+          received_at: string | null
+          score_max: number | null
+          score_points: number | null
+          sent_at: string | null
+          status: Database["public"]["Enums"]["assignment_status"]
+          submitted_at: string | null
+        }[]
+      }
       can_see_report: { Args: { assignment: string }; Returns: boolean }
+      mark_payouts: {
+        Args: { action: string; payouts: string[] }
+        Returns: number
+      }
+      payout_periods: {
+        Args: never
+        Returns: { ends_on: string; id: string; pending: number; starts_on: string }[]
+      }
+      payouts_register: {
+        Args: { period: string }
+        Returns: {
+          address: string
+          agent_id: string
+          agent_name: string | null
+          amount: number
+          assignment_id: string
+          brand_name: string
+          check_limit: number
+          city_name: string
+          id: string
+          receipt_amount: number | null
+          received_at: string | null
+          sent_at: string | null
+          status: Database["public"]["Enums"]["payout_status"]
+          visit_at: string | null
+        }[]
+      }
       return_report: {
         Args: { assignment: string; comment: string; questions?: string[]; request?: string }
         Returns: Database["public"]["Enums"]["assignment_status"]
