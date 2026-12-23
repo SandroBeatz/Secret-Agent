@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { TextAreaField, TextField } from '../../components/Field'
@@ -30,6 +30,7 @@ import {
 } from '../../lib/offline'
 import type { PhotoRef } from '../../lib/photos'
 import { QuestionPhotos } from './QuestionPhotos'
+import { ReturnedCard } from './ReturnedCard'
 import { EDITABLE, useVisit } from './useVisit'
 
 // Заполнение опросника агентом (#20): начало визита, разделы с прогрессом, вопросы раздела.
@@ -355,11 +356,7 @@ function Sections({ visit }: { visit: Visit }) {
         </div>
       </section>
 
-      {visit.task.status === 'returned' && visit.task.return_comment && (
-        <p className="auth-notice auth-notice-warn">
-          {t('agentTasks.returned', { comment: visit.task.return_comment })}
-        </p>
-      )}
+      <ReturnedCard visit={visit} />
 
       <ol className="visit-section-list">
         {visit.sections.map((section, index) => {
@@ -502,6 +499,22 @@ function SectionForm({
   const offset = visit.sections.slice(0, index).reduce((sum, s) => sum + s.questions.length, 0)
   const score = result.bySection[sectionId] ?? { points: 0, max: 0 }
   const base = `/agent/tasks/${visit.task.id}`
+  const flagged = new Set(
+    visit.task.status === 'returned' && visit.returned?.comment === visit.task.return_comment
+      ? visit.returned.question_ids
+      : [],
+  )
+  // Переход из списка отмеченных куратором вопросов: сразу к нужному вопросу.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (!hash) return
+    const title = document.getElementById(decodeURIComponent(hash.slice(1)))
+    if (!title) return
+    // Вся карточка в начале экрана, с пометкой куратора; фокус — на вопрос.
+    ;(title.closest('section') ?? title).scrollIntoView({ block: 'start' })
+    title.setAttribute('tabindex', '-1')
+    title.focus({ preventScroll: true })
+  }, [hash, sectionId])
   if (!report || !section) return null
 
   return (
@@ -518,6 +531,7 @@ function SectionForm({
             onNoteSave={(answer) => persist(question.id, answer)}
             taskId={visit.task.id}
             photos={visit.photos ?? []}
+            flagged={flagged.has(question.id)}
           />
         ),
       )}
@@ -546,9 +560,12 @@ function QuestionCard({
   onNoteSave,
   taskId,
   photos,
+  flagged,
 }: {
   taskId: string
   photos: PhotoRef[]
+  /** Куратор отметил вопрос при возврате (#24). */
+  flagged?: boolean
   question: FullQuestion
   number: number
   code: string
@@ -592,6 +609,11 @@ function QuestionCard({
           </button>
         )}
       </div>
+      {flagged && (
+        <p className="visit-flag">
+          <Badge tone="danger">{t('returned.flag')}</Badge>
+        </p>
+      )}
       <h2 id={titleId} className="visit-question-text">
         {question.text}
       </h2>

@@ -2151,3 +2151,268 @@ button.text-link {
     justify-content: center;
   }
 }
+
+/* ─── Проверка отчёта куратором (#24) ─────────────────────────────────────── */
+
+.review-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.review-summary p {
+  margin: 0;
+}
+
+.review-summary-number {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.review-link {
+  font-weight: 600;
+}
+
+.review-row-sub {
+  display: none;
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.review-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.review-total {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-total strong {
+  font-size: 32px;
+}
+
+.review-categories {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.review-categories div {
+  padding: 10px 12px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-soft);
+}
+
+.review-categories dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.review-categories dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+}
+
+.review-requirements,
+.review-answers,
+.review-history,
+.returned-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.review-answer {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.review-answer:first-child {
+  border-top: none;
+}
+
+.review-answer-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.review-code {
+  flex: none;
+  min-width: 28px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.review-question {
+  flex: 1;
+  font-weight: 600;
+}
+
+.review-points {
+  flex: none;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.review-answer-low .review-points {
+  color: var(--danger-ink);
+}
+
+.review-option,
+.review-note,
+.review-flags,
+.review-text,
+.visit-flag {
+  margin: 0;
+}
+
+.review-note {
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.review-text {
+  white-space: pre-wrap;
+}
+
+/* Вставленная ссылка или длинное слово не растягивают страницу вбок. */
+.review-text,
+.review-note,
+.review-question,
+.returned-comment,
+.review-table th {
+  overflow-wrap: anywhere;
+}
+
+.review-header .page-title {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.review-back {
+  flex-basis: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+/* Вся строка очереди открывает отчёт. */
+.review-table tbody tr {
+  position: relative;
+}
+
+.review-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.review-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.review-history li {
+  display: grid;
+  gap: 2px;
+}
+
+.returned-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.returned-head h2 {
+  margin: 0;
+}
+
+.returned-comment {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--sand-ink);
+  white-space: pre-wrap;
+}
+
+.returned-list a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.returned-question {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+
+@media (max-width: 900px) {
+  .review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .review-row-sub {
+    display: block;
+  }
+
+  /* Решение всегда под рукой: над нижней навигацией, как в макете MCurReview. */
+  .review-actions {
+    position: fixed;
+    right: 16px;
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    left: 16px;
+    z-index: 10;
+    max-width: 448px;
+    margin: 0 auto;
+    padding: 8px;
+    flex-wrap: nowrap;
+    border-radius: 32px;
+    background: var(--card);
+    box-shadow: var(--shadow-float);
+  }
+
+  .review-actions > * {
+    flex: 1 1 0;
+  }
+
+  .review-header ~ .review-end {
+    height: 72px;
+  }
+}
