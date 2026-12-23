@@ -26,8 +26,7 @@ CATEGORIES = {'СБ', 'СО', 'СУ', 'СВ'}
 OPTION_COLUMNS = 'DEFGHIJ'
 NOTE_COLUMN = 'K'
 HEADER_FIELDS = {
-    'имя': 'agent_name',
-    'телефон': 'agent_phone',
+    # Имя и телефон агента не извлекаем: архивный отчёт загружается без агента.
     'адрес объекта': 'address',
     'дата': 'date',
     'имя официанта': 'waiter_name',
@@ -58,8 +57,9 @@ def marked(cell):
     if isinstance(color, str) and color.upper().endswith('FF0000'):
         return True
     fill = cell.fill
-    if fill is not None and fill.fill_type == 'solid':
-        rgb = fill.fgColor.rgb if fill.fgColor is not None else None
+    # Заливка цветом темы (обычно белая) выбором не считается.
+    if fill is not None and fill.fill_type == 'solid' and getattr(fill.fgColor, 'type', None) == 'rgb':
+        rgb = fill.fgColor.rgb
         if isinstance(rgb, str) and rgb.upper() not in ('FFFFFFFF', '00000000'):
             return True
     return False
@@ -119,7 +119,7 @@ def parse(path):
                     options.append({'points': int(number.group(1)), 'label': label, 'column': col})
                     if marked(cell):
                         selected.append(int(number.group(1)))
-                elif options and text.startswith('(') and len(text) < 40 and not options[-1]['label']:
+                elif options and text.startswith('(') and len(text) < 120 and not options[-1]['label']:
                     options[-1]['label'] = text.strip(' ()')
                     if marked(cell):
                         selected.append(options[-1]['points'])
@@ -229,7 +229,7 @@ def flag_rules(question):
     if re.search(r'если\s+(нет|нету)[^.]*став\w*\s+\d+', text):
         question['not_applicable'] = 'max'
         flags.add('«если нет — ставим максимум» → «Неприменимо» = ставить максимум')
-    elif re.search(r'не учитыва|если есть|при наличии', text):
+    elif re.search(r'не учитыва|если есть|при наличии|в случае|при безналичн|необязательн|не было', text):
         flags.add('условие «если есть / не учитываем»: решить, «Неприменимо» исключать или условный вопрос')
     if re.search(r'фото', text):
         question['photo'] = 'optional'
