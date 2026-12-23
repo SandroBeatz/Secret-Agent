@@ -2123,3 +2123,31 @@ button.text-link {
   border-radius: var(--radius-control);
   background: var(--surface-soft);
 }
+
+.submitted-money {
+  text-align: left;
+}
+
+.check-money {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+
+.check-over dt {
+  color: var(--danger-ink);
+}
+
+.photo-add-text {
+  position: absolute;
+  bottom: 4px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .visit-main-action {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+}

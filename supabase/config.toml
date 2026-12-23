@@ -422,3 +422,6 @@ verify_jwt = false
 
 [functions.curator-invite]
 verify_jwt = false
+
+[functions.submit-report]
+verify_jwt = false

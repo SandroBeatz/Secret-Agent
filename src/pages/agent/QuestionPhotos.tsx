@@ -135,6 +135,11 @@ export function QuestionPhotos({
               onChange={(event) => void add(event.target.files)}
             />
             {busy ? <Spinner size={20} /> : <Icon name="camera" size={22} />}
+            {single && shown.length > 0 && !busy && (
+              <span className="photo-add-text" aria-hidden="true">
+                {t('receipt.replaceShort')}
+              </span>
+            )}
             <span className="visually-hidden">{t(busy ? 'photos.adding' : addLabel)}</span>
           </label>
         </li>

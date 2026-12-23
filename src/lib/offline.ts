@@ -556,8 +556,11 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
   const bucket = db.storage.from('reports')
 
   for (const photo of draftOf(taskId).deletedPhotos ?? []) {
-    const removed = await db.from('photos').delete().eq('id', photo.id)
-    if (removed.error) return (failed(taskId, removed.error), false)
+    // У прежнего чека строки в photos нет: удаляем только файл.
+    if (photo.question_id !== RECEIPT) {
+      const removed = await db.from('photos').delete().eq('id', photo.id)
+      if (removed.error) return (failed(taskId, removed.error), false)
+    }
     const file = await bucket.remove([photo.storage_path])
     if (file.error && !storageFinal(file.error)) return false
     const draft = draftOf(taskId)
@@ -640,7 +643,18 @@ async function saveReceipt(taskId: string, reportId: string, photoId: string, pa
     localPhotosOf(taskId).filter((p) => p.id !== photoId),
   )
   rememberDetails(taskId, { receipt_path: path })
-  if (before && before !== path) await db.storage.from('reports').remove([before])
+  if (before && before !== path) {
+    const removed = await db.storage.from('reports').remove([before])
+    // Не удалился (сеть): удалим при следующей отправке, как удалённое фото.
+    if (removed.error) {
+      const draft = draftOf(taskId)
+      draft.deletedPhotos = [
+        ...(draft.deletedPhotos ?? []),
+        { id: `receipt:${before}`, question_id: RECEIPT, storage_path: before },
+      ]
+      saveDraft(taskId, draft)
+    }
+  }
   return true
 }
 

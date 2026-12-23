@@ -107,12 +107,21 @@ export function VisitGate({
       </section>
     )
   }
-  if (!(EDITABLE as readonly string[]).includes(load.visit.task.status))
+  if (!(EDITABLE as readonly string[]).includes(load.visit.task.status)) {
+    const review = ['curator_review', 'admin_review'].includes(load.visit.task.status)
     return (
-      <p className="auth-notice auth-notice-warn" role="status">
-        {t('visit.errors.notEditable')}
-      </p>
+      <div className="stack">
+        <p className="auth-notice auth-notice-warn" role="status">
+          {t(review ? 'visit.errors.underReview' : 'visit.errors.notEditable')}
+        </p>
+        <div className="visit-actions">
+          <ButtonLink className="visit-main-action" to="/agent">
+            {t('submitted.toTasks')}
+          </ButtonLink>
+        </div>
+      </div>
     )
+  }
   return <>{children(load.visit)}</>
 }
 

@@ -5,9 +5,23 @@ import { Button, ButtonLink } from '../../components/Button'
 import { CheckField, TextAreaField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { LoadingState } from '../../components/States'
-import { formatMoney, formatPoints } from '../../lib/format'
-import { localPhotosOf, photoQuestions, rememberSubmitted, RECEIPT, sync } from '../../lib/offline'
-import { compensation, isComplete, parseAmount, type Missing } from '../../lib/reportCheck'
+import { formatMoney, formatNumber, formatPoints } from '../../lib/format'
+import {
+  localPhotosOf,
+  photoQuestions,
+  rememberSubmitted,
+  RECEIPT,
+  sync,
+  syncState,
+  type SyncState,
+} from '../../lib/offline'
+import {
+  compensation,
+  isComplete,
+  MAX_RECEIPT,
+  parseAmount,
+  type Missing,
+} from '../../lib/reportCheck'
 import { submitReport, visitMissing, type SubmitError } from '../../lib/submit'
 import { score, type Visit } from '../../lib/visit'
 import { QuestionPhotos } from './QuestionPhotos'
@@ -37,7 +51,7 @@ export function VisitCheckPage() {
           <CheckForm
             visit={visit}
             online={online}
-            synced={save === 'idle' || save === 'saved'}
+            save={save}
             setDetails={visitState.setDetails}
             setRequirement={visitState.setRequirement}
           />
@@ -50,13 +64,13 @@ export function VisitCheckPage() {
 function CheckForm({
   visit,
   online,
-  synced,
+  save,
   setDetails,
   setRequirement,
 }: {
   visit: Visit
   online: boolean
-  synced: boolean
+  save: SyncState
   setDetails: ReturnType<typeof useVisit>['setDetails']
   setRequirement: ReturnType<typeof useVisit>['setRequirement']
 }) {
@@ -66,7 +80,7 @@ function CheckForm({
   const base = `/agent/tasks/${taskId}`
   const report = visit.report
   const [amountText, setAmountText] = useState(
-    report?.receipt_amount != null ? String(report.receipt_amount) : '',
+    report?.receipt_amount != null ? formatNumber(report.receipt_amount) : '',
   )
   const [review, setReview] = useState(report?.review ?? '')
   const amountSaver = useDelayedSave((value: number | null) =>
@@ -76,7 +90,7 @@ function CheckForm({
     setDetails({ review: value.trim() ? value : null }),
   )
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<SubmitError | null>(null)
+  const [error, setError] = useState<SubmitError | 'unsent' | null>(null)
   const [serverMissing, setServerMissing] = useState<Missing | null>(null)
   // Один запрос на попытку: потерянный ответ и повтор не отправят отчёт дважды.
   const request = useRef(crypto.randomUUID())
@@ -87,7 +101,13 @@ function CheckForm({
   if (!report) return null
 
   const amount = parseAmount(amountText)
-  const amountInvalid = amountText.trim() !== '' && amount === null
+  const amountDigits = amountText.replace(/\s/g, '')
+  const amountProblem =
+    amountDigits === '' || amount !== null
+      ? null
+      : /^\d+$/.test(amountDigits) && Number(amountDigits) > MAX_RECEIPT
+        ? 'amountTooBig'
+        : 'amountInvalid'
   const money = compensation(amount, visit.task.check_limit)
   const withPhotos = photoQuestions(visit)
   const receiptPending = localPhotosOf(taskId).some((p) => p.questionId === RECEIPT)
@@ -113,7 +133,9 @@ function CheckForm({
   const receipt = report.receipt_path
     ? [{ id: RECEIPT, question_id: RECEIPT, storage_path: report.receipt_path }]
     : []
-  const blocked = !complete ? null : !online ? 'waitOffline' : !synced ? 'waitSync' : null
+  // Без сети и при отказе сервера объясняет строка статуса вверху экрана.
+  const blocked = complete && online && (save === 'local' || save === 'sending') ? 'waitSync' : null
+  const disabled = !complete || !online || save === 'rejected' || !!blocked
 
   async function send() {
     amountSaver.flush()
@@ -122,6 +144,13 @@ function CheckForm({
     setError(null)
     setServerMissing(null)
     await sync(taskId)
+    // Правка (сумма, отзыв, ответ) не дошла до сервера: иначе отчёт уйдёт со старыми данными.
+    const state = syncState(taskId)
+    if (state !== 'idle' && state !== 'saved') {
+      setBusy(false)
+      setError('unsent')
+      return
+    }
     const answer = await submitReport(taskId, request.current)
     if (answer.error) {
       setBusy(false)
@@ -158,7 +187,7 @@ function CheckForm({
             autoComplete="off"
             value={amountText}
             hint={t('submit.amountHint')}
-            error={amountInvalid ? t('submit.amountInvalid') : undefined}
+            error={amountProblem ? t(`submit.${amountProblem}`) : undefined}
             onChange={(event) => {
               setAmountText(event.target.value)
               const value = parseAmount(event.target.value)
@@ -167,18 +196,20 @@ function CheckForm({
             onBlur={amountSaver.flush}
           />
         </div>
-        <dl className="check-money">
-          <div>
-            <dt>{t('submit.paid')}</dt>
-            <dd>{formatMoney(money.paid)}</dd>
-          </div>
-          {money.over > 0 && (
-            <div className="check-over">
-              <dt>{t('submit.over')}</dt>
-              <dd>{formatMoney(money.over)}</dd>
+        {!amountProblem && (
+          <dl className="check-money">
+            <div>
+              <dt>{t('submit.paid')}</dt>
+              <dd>{formatMoney(money.paid)}</dd>
             </div>
-          )}
-        </dl>
+            {money.over > 0 && (
+              <div className="check-over">
+                <dt>{t('submit.over')}</dt>
+                <dd>{formatMoney(money.over)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
         <p className="muted">{t('submit.limit', { limit: formatMoney(visit.task.check_limit) })}</p>
       </section>
 
@@ -286,9 +317,14 @@ function CheckForm({
       )}
 
       <div className="visit-actions">
-        <Button size="lg" disabled={!complete || !!blocked || busy} onClick={() => void send()}>
+        <Button
+          size="lg"
+          className="visit-main-action"
+          disabled={disabled || busy}
+          onClick={() => void send()}
+        >
           {busy ? t('submit.sending') : t('submit.send')}
-          <Icon name="forward" size={16} />
+          <Icon name="send" size={16} />
         </Button>
       </div>
     </div>
@@ -299,6 +335,12 @@ export function VisitSubmittedPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
   const { load } = useVisit(id)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const ready = load.state !== 'loading'
+  // Экран сменился без перехода фокуса: читалка должна услышать, что отчёт ушёл.
+  useEffect(() => {
+    if (ready) heading.current?.focus()
+  }, [ready])
   if (load.state === 'loading') return <LoadingState />
   const visit = load.state === 'ready' ? load.visit : null
   const paid = visit
@@ -312,7 +354,7 @@ export function VisitSubmittedPage() {
         <span className="submitted-mark" aria-hidden="true">
           <Icon name="check" size={28} />
         </span>
-        <h1 id="submitted-title" tabIndex={-1}>
+        <h1 id="submitted-title" ref={heading} tabIndex={-1}>
           {t('submitted.title')}
         </h1>
         <p className="muted">
@@ -326,7 +368,7 @@ export function VisitSubmittedPage() {
         )}
       </section>
       <div className="visit-actions">
-        <ButtonLink size="lg" to="/agent">
+        <ButtonLink size="lg" className="visit-main-action" to="/agent">
           {t('submitted.toTasks')}
         </ButtonLink>
       </div>
