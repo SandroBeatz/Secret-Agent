@@ -35,7 +35,8 @@ begin
     return old;
   end if;
   if old.status = 'published' then
-    raise exception 'Опубликованную версию опросника нельзя изменить' using errcode = '23514';
+    raise exception 'Опубликованную версию опросника нельзя изменить' using errcode = '23514',
+      hint = 'published';
   end if;
   if new.status = 'published' then
     if not exists (select 1 from public.questions where version_id = new.id) then
@@ -44,13 +45,13 @@ begin
     if exists (
       select 1 from public.sections s
       where s.version_id = new.id
-        and (btrim(s.title) = ''
+        and (btrim(s.title, E' \t\n\r\u00a0') = ''
              or not exists (select 1 from public.questions q where q.section_id = s.id))
     ) then
       raise exception 'У раздела нет названия или вопросов' using errcode = '23514',
         hint = 'section_invalid';
     end if;
-    if exists (select 1 from public.questions where version_id = new.id and btrim(text) = '') then
+    if exists (select 1 from public.questions where version_id = new.id and btrim(text, E' \t\n\r\u00a0') = '') then
       raise exception 'У вопроса нет текста' using errcode = '23514', hint = 'question_empty';
     end if;
     if exists (
@@ -164,7 +165,9 @@ begin
   end if;
 
   -- Рабочие таблицы живут до конца вызова: в одной транзакции функцию зовут не раз.
-  drop table if exists pg_temp.new_sections, pg_temp.new_questions, pg_temp.new_options;
+  if to_regclass('pg_temp.new_sections') is not null then
+    drop table pg_temp.new_sections, pg_temp.new_questions, pg_temp.new_options;
+  end if;
   create temp table new_sections on commit drop as
   select (s ->> 'id')::uuid as id, coalesce(s ->> 'title', '') as title, (n - 1)::integer as position
   from jsonb_array_elements(content) with ordinality as e (s, n);
@@ -189,6 +192,19 @@ begin
     coalesce(o ->> 'label', '') as label, (k - 1)::integer as position
   from new_questions nq,
     jsonb_array_elements(coalesce(nq.options, '[]')) with ordinality as g (o, k);
+
+  -- id из другой версии не принимаем: иначе строка чужого черновика молча поменялась бы
+  -- или пропала из этого.
+  if exists (select 1 from public.sections s join new_sections n on n.id = s.id
+             where s.version_id <> version)
+     or exists (select 1 from public.questions q join new_questions n on n.id = q.id
+                where q.version_id <> version)
+     or exists (select 1 from public.question_options o join new_options n on n.id = o.id
+                join public.questions q on q.id = o.question_id
+                where q.version_id <> version) then
+    raise exception 'В черновике id из другой версии опросника' using errcode = '23514',
+      hint = 'foreign_id';
+  end if;
 
   -- Сначала снимаем условия: иначе удаление вопроса, на который они ссылаются, их сломает.
   update public.questions set show_if_question_id = null, show_if_option_ids = null

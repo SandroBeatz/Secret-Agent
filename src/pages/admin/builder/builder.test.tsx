@@ -20,7 +20,7 @@ vi.mock('../../../lib/questionnaires', async (original) => ({
   ...(await original<typeof import('../../../lib/questionnaires')>()),
   ...api,
 }))
-vi.mock('../../../lib/media', () => ({ usePhone: () => phone.value }))
+vi.mock('../../../lib/media', () => ({ useNarrow: () => phone.value }))
 
 const b = ru.questionnaires.builder
 
@@ -359,6 +359,40 @@ describe('конструктор', () => {
     ).toBeInTheDocument()
   })
 
+  it('фокус: новый вопрос — в его текст, после предпросмотра — на кнопку предпросмотра', async () => {
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: b.addQuestion }))
+    await waitFor(() => expect(screen.getByLabelText(b.text)).toHaveFocus())
+    await user.click(screen.getByRole('button', { name: b.preview }))
+    const dialog = await screen.findByRole('dialog', { name: b.previewTitle })
+    await user.click(within(dialog).getByRole('button', { name: b.close }))
+    await waitFor(() => expect(screen.getByRole('button', { name: b.preview })).toHaveFocus())
+  })
+
+  it('поле балла не принимает буквы и больше четырёх цифр', async () => {
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Есть детская комната' }))
+    const points = screen.getByLabelText('Балл варианта 1')
+    await user.clear(points)
+    await user.type(points, 'a12345')
+    expect(points).toHaveValue('1234')
+  })
+
+  it('условие без выбранных вариантов — понятная ошибка', async () => {
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /2\. Зал/ }))
+    await user.click(screen.getByRole('button', { name: 'Встретили' }))
+    await user.selectOptions(screen.getByLabelText(b.showIf), 'x1')
+    await user.click(screen.getByRole('button', { name: /Опубликовать с/ }))
+    const dialog = await screen.findByRole('dialog', { name: b.problemsTitle })
+    expect(within(dialog).getByText('У условия вопроса 3 не выбраны варианты')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: b.goTo }))
+    await waitFor(() => expect(screen.getByLabelText(b.showIf)).toHaveFocus())
+  })
+
   it('на телефоне — только ссылка на просмотр', async () => {
     phone.value = true
     open()
@@ -366,6 +400,51 @@ describe('конструктор', () => {
     expect(screen.getByRole('link', { name: b.toView })).toHaveAttribute(
       'href',
       '/admin/questionnaires/q1',
+    )
+  })
+
+  it.each([
+    ['network', ru.questionnaires.errors.network],
+    ['published', ru.questionnaires.errors.published],
+  ] as const)(
+    'сохранение перед публикацией не прошло (%s) — не публикует и показывает ошибку сохранения',
+    async (code, text) => {
+      api.saveVersionContent.mockResolvedValue(code)
+      const router = open()
+      const user = userEvent.setup()
+      // Правка и сразу публикация, не дожидаясь паузы автосохранения.
+      await user.type(await screen.findByLabelText(b.sectionTitle), '!')
+      await user.click(screen.getByRole('button', { name: /Опубликовать с/ }))
+      const dialog = await screen.findByRole('dialog', { name: 'Опубликовать версию 2?' })
+      await user.click(within(dialog).getByRole('button', { name: b.publishConfirm }))
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(text)
+      expect(api.saveVersionContent).toHaveBeenCalled()
+      expect(api.publishVersion).not.toHaveBeenCalled()
+      expect(router.state.location.pathname).toBe('/admin/questionnaires/q1/edit')
+    },
+  )
+
+  it('правка во время идущего сохранения уходит до публикации', async () => {
+    let release!: () => void
+    api.saveVersionContent.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(null))),
+    )
+    open()
+    const user = userEvent.setup()
+    const title = await screen.findByLabelText(b.sectionTitle)
+    await user.type(title, '1')
+    await waitFor(() => expect(api.saveVersionContent).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    // Первое сохранение висит; дописываем и публикуем.
+    await user.type(title, '2')
+    await user.click(screen.getByRole('button', { name: /Опубликовать с/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Опубликовать версию 2?' })
+    await user.click(within(dialog).getByRole('button', { name: b.publishConfirm }))
+    expect(api.publishVersion).not.toHaveBeenCalled()
+    release()
+    await waitFor(() => expect(api.publishVersion).toHaveBeenCalledWith('v2'))
+    expect(lastSaved()[0]!.title).toBe('Входная группа12')
+    expect(api.saveVersionContent.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      api.publishVersion.mock.invocationCallOrder[0]!,
     )
   })
 })

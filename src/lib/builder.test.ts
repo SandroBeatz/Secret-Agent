@@ -244,7 +244,6 @@ describe('validateDraft', () => {
   it.each<[string, DraftQuestion['showIf']]>([
     ['удалённый вопрос', { questionId: null, optionIds: ['x'] }],
     ['вопрос, которого нет', { questionId: 'nope', optionIds: ['x'] }],
-    ['не выбран вариант', { questionId: 'q1', optionIds: [] }],
     ['чужой вариант', { questionId: 'q1', optionIds: ['q2-a'] }],
   ])('сломанное условие: %s', (_, showIf) => {
     const draft = draftReducer(DRAFT, {
@@ -257,9 +256,36 @@ describe('validateDraft', () => {
     ])
   })
 
-  it('удалённый вариант условия ломает условие', () => {
+  it('условие без выбранных вариантов — своя ошибка, а не «удалён»', () => {
+    const draft = draftReducer(DRAFT, {
+      type: 'updateQuestion',
+      questionId: 'q3',
+      patch: { showIf: { questionId: 'q1', optionIds: [] } },
+    })
+    expect(validateDraft(draft)).toEqual([
+      { kind: 'condition_empty', sectionId: 's2', questionId: 'q3' },
+    ])
+  })
+
+  it('удалённый вариант снимается с условия; пустое условие — ошибка', () => {
     const draft = draftReducer(DRAFT, { type: 'removeOption', questionId: 'q1', optionId: 'q1-a' })
-    expect(validateDraft(draft).map((p) => p.kind)).toEqual(['condition_broken'])
+    expect(draft[1]!.questions[0]!.showIf).toEqual({ questionId: 'q1', optionIds: [] })
+    expect(validateDraft(draft).map((p) => p.kind)).toEqual(['condition_empty'])
+  })
+
+  it('смена шкалы снимает старые варианты с условия, оставшиеся не трогает', () => {
+    let draft = draftReducer(DRAFT, {
+      type: 'updateQuestion',
+      questionId: 'q3',
+      patch: { showIf: { questionId: 'q1', optionIds: ['q1-a', 'q1-b'] } },
+    })
+    draft = draftReducer(draft, { type: 'removeOption', questionId: 'q1', optionId: 'q1-b' })
+    expect(draft[1]!.questions[0]!.showIf!.optionIds).toEqual(['q1-a'])
+    draft = draftReducer(draft, { type: 'applyPreset', questionId: 'q1', preset: 'threeToFive' })
+    expect(draft[1]!.questions[0]!.showIf!.optionIds).toEqual([])
+    // Условие на удалённый вопрос остаётся сломанным, а не исчезает.
+    const removed = draftReducer(DRAFT, { type: 'removeQuestion', questionId: 'q1' })
+    expect(removed[1]!.questions[0]!.showIf).toEqual({ questionId: 'q1', optionIds: ['q1-a'] })
   })
 
   it('условия по кругу', () => {
@@ -287,5 +313,207 @@ describe('validateDraft', () => {
       patch: { showIf: { questionId: 'q1', optionIds: ['q1-b'] } },
     })
     expect(validateDraft(draft)).toEqual([])
+  })
+})
+
+// ─── Граничные случаи (#14) ──────────────────────────────────────────────────
+
+/** Условие «показывать, если в вопросе target выбран вариант target-a». */
+const on = (target: string) => ({ showIf: { questionId: target, optionIds: [`${target}-a`] } })
+
+/** Четыре вопроса в двух разделах; условия задаёт тест. */
+function chain(conditions: Record<string, string>): Draft {
+  const make = (id: string) => q(id, conditions[id] ? on(conditions[id]) : {})
+  return [
+    { id: 's1', title: 'Вход', questions: [make('q1'), make('q2')] },
+    { id: 's2', title: 'Зал', questions: [make('q3'), make('q4')] },
+  ]
+}
+
+const kinds = (draft: Draft) => validateDraft(draft).map((p) => `${p.kind}:${p.questionId}`)
+
+describe('validateDraft: круги и ссылки', () => {
+  it('круг из четырёх вопросов через два раздела', () => {
+    expect(kinds(chain({ q1: 'q4', q2: 'q1', q3: 'q2', q4: 'q3' }))).toEqual([
+      'condition_cycle:q1',
+      'condition_cycle:q2',
+      'condition_cycle:q3',
+      'condition_cycle:q4',
+    ])
+  })
+
+  it('хвост, ведущий в круг: публиковать нельзя, вопрос хвоста сам не в круге', () => {
+    // q1 → q2 → q3 → q2
+    expect(kinds(chain({ q1: 'q2', q2: 'q3', q3: 'q2' }))).toEqual([
+      'condition_cycle:q2',
+      'condition_cycle:q3',
+    ])
+  })
+
+  it('самоссылка — сломанное условие, а не зависание', () => {
+    expect(kinds(chain({ q2: 'q2' }))).toEqual(['condition_broken:q2'])
+  })
+
+  it('цепочка из четырёх и «ромб» без круга — можно публиковать', () => {
+    expect(validateDraft(chain({ q1: 'q4', q4: 'q3', q3: 'q2' }))).toEqual([])
+    expect(validateDraft(chain({ q2: 'q1', q3: 'q1', q4: 'q2' }))).toEqual([])
+  })
+
+  it('условие на вопрос из другого раздела, в том числе стоящий ниже', () => {
+    expect(validateDraft(chain({ q1: 'q4', q3: 'q2' }))).toEqual([])
+  })
+
+  it('вопрос условия переехал в другой раздел — условие цело', () => {
+    const draft = draftReducer(chain({ q3: 'q1' }), {
+      type: 'moveQuestion',
+      questionId: 'q1',
+      sectionId: 's2',
+      to: 2,
+    })
+    expect(validateDraft(draft)).toEqual([])
+    expect(toContent(draft)[1]!.questions[0]!.show_if_question_id).toBe('q1')
+  })
+
+  it('удалили раздел с вопросом условия — условие сломано, и в проверке, и в сохранении', () => {
+    const draft = draftReducer(chain({ q3: 'q1', q4: 'q3' }), {
+      type: 'removeSection',
+      sectionId: 's1',
+    })
+    expect(kinds(draft)).toEqual(['condition_broken:q3'])
+    const saved = toContent(draft)[0]!.questions[0]!
+    expect(saved.show_if_question_id).toBeNull()
+    expect(saved.show_if_option_ids).toEqual(['q1-a'])
+    // Скрыт и он, и зависящий от него: ни сумма, ни максимум их не видят.
+    const questions = toScoreQuestions(draft)
+    expect(isQuestionVisible(questions, { q3: { optionId: 'q3-a' } }, 'q3')).toBe(false)
+    expect(isQuestionVisible(questions, { q3: { optionId: 'q3-a' } }, 'q4')).toBe(false)
+  })
+
+  it('сломанное условие переживает загрузку и сохранение без изменений', () => {
+    const draft = draftReducer(chain({ q3: 'q1' }), { type: 'removeQuestion', questionId: 'q1' })
+    const content = toContent(draft)
+    const reloaded = fromContent(
+      content.map((s, si) => ({
+        id: s.id,
+        title: s.title,
+        position: si,
+        questions: s.questions.map((x, qi) => ({
+          ...x,
+          section_id: s.id,
+          position: qi,
+          question_options: x.options.map((o, oi) => ({ ...o, position: oi })),
+        })),
+      })),
+    )
+    // В черновике на экране id удалённого вопроса ещё висит, после загрузки — null.
+    expect(reloaded[1]!.questions[0]!.showIf).toEqual({ questionId: null, optionIds: ['q1-a'] })
+    expect(toContent(reloaded)).toEqual(content)
+    expect(kinds(reloaded)).toEqual(['condition_broken:q3'])
+  })
+})
+
+describe('подсчёт: шкалы раздела 4', () => {
+  const single = (options: [number, string][], patch: Partial<DraftQuestion> = {}): Draft => [
+    {
+      id: 's1',
+      title: 'Раздел',
+      questions: [
+        q('x', {
+          options: options.map(([points, label], i) => ({ id: `x${i}`, points, label })),
+          ...patch,
+        }),
+      ],
+    },
+  ]
+
+  it.each<[string, [number, string][], number, string]>([
+    ['0–3', PRESETS.zeroToThree.map((p) => [p.points, p.label]), 3, '0–3'],
+    [
+      'да/нет 0/3',
+      [
+        [3, 'Да'],
+        [0, 'Нет'],
+      ],
+      3,
+      'Да 3 / Нет 0',
+    ],
+    [
+      'да/нет 0/5',
+      [
+        [5, 'Да'],
+        [0, 'Нет'],
+      ],
+      5,
+      'Да 5 / Нет 0',
+    ],
+    [
+      'неравномерная 0/1/3/5',
+      [
+        [0, ''],
+        [1, ''],
+        [3, ''],
+        [5, ''],
+      ],
+      5,
+      '0–5',
+    ],
+    [
+      'по времени',
+      PRESETS.byTime.map((p) => [p.points, p.label]),
+      3,
+      '15–20 мин 3 / 20–25 мин 2 / 25–30 мин 1',
+    ],
+    ['без нуля 3/4/5', PRESETS.threeToFive.map((p) => [p.points, p.label]), 5, '3–5'],
+    [
+      'штраф 0/−5',
+      [
+        [0, ''],
+        [-5, ''],
+      ],
+      0,
+      '−5–0',
+    ],
+  ])('%s: максимум и сводка', (_, options, max, summary) => {
+    const draft = single(options)
+    expect(draftMaximums(draft).total).toBe(max)
+    expect(scaleSummary(draft[0]!.questions[0]!.options)).toBe(summary)
+  })
+
+  // Раздел 4: «Максимум версии в конструкторе считается без условных вопросов,
+  // а вопросы с «Неприменимо» в него входят».
+  it.each(['max', 'exclude'] as const)('«Неприменимо» (%s) входит в максимум версии', (rule) => {
+    expect(
+      draftMaximums(
+        single(
+          [
+            [5, 'Да'],
+            [0, 'Нет'],
+          ],
+          { notApplicable: rule },
+        ),
+      ).total,
+    ).toBe(5)
+  })
+
+  it('условный вопрос со сломанным условием в максимум не входит', () => {
+    const draft = single([[5, '']], { showIf: { questionId: null, optionIds: ['gone'] } })
+    expect(draftMaximums(draft)).toEqual({ total: 0, byCategory: { co: 0 }, bySection: { s1: 0 } })
+  })
+
+  it('категория из одних штрафов — с предупреждением; вопрос без вариантов не в счёт', () => {
+    const draft: Draft = [
+      {
+        id: 's1',
+        title: 'Раздел',
+        questions: [
+          q('p1', { categoryId: 'sb', options: [{ id: 'p1-a', points: -5, label: '' }] }),
+          q('p2', { categoryId: 'sb', options: [{ id: 'p2-a', points: 0, label: '' }] }),
+          q('e1', { categoryId: 'sv', options: [] }),
+          q('ok', { categoryId: 'co' }),
+        ],
+      },
+    ]
+    expect(penaltyOnlyCategories(draft)).toEqual(['sb'])
+    expect(draftMaximums(draft).byCategory.sb).toBe(0)
   })
 })

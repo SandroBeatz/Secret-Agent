@@ -102,7 +102,7 @@ export function SectionList({
           })}
         </ol>
       )}
-      <Button variant="light" block onClick={onAdd}>
+      <Button id="builder-add-section" variant="secondary" block onClick={onAdd}>
         {t(`${b}.addSection`)} <Icon name="plus" size={16} />
       </Button>
     </nav>

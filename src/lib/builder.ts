@@ -174,7 +174,44 @@ function mapQuestion(draft: Draft, id: string, change: (q: DraftQuestion) => Dra
   )
 }
 
+/**
+ * Убирает из условий варианты, которых у вопроса-условия больше нет (удалили вариант,
+ * сменили шкалу). Иначе условие осталось бы со скрытым удалённым вариантом, и снять
+ * его на экране было бы нельзя. Условие на удалённый вопрос не трогаем: оно сломано.
+ */
+function pruneConditions(draft: Draft): Draft {
+  const options = new Map(
+    allQuestions(draft).map((q) => [q.id, new Set(q.options.map((o) => o.id))]),
+  )
+  let changed = false
+  const next = draft.map((s) => {
+    let touched = false
+    const questions = s.questions.map((q) => {
+      const target = q.showIf?.questionId ? options.get(q.showIf.questionId) : undefined
+      if (!q.showIf || !target || q.showIf.optionIds.every((id) => target.has(id))) return q
+      touched = true
+      return {
+        ...q,
+        showIf: { ...q.showIf, optionIds: q.showIf.optionIds.filter((id) => target.has(id)) },
+      }
+    })
+    if (!touched) return s
+    changed = true
+    return { ...s, questions }
+  })
+  return changed ? next : draft
+}
+
 export function draftReducer(draft: Draft, action: DraftAction): Draft {
+  const next = reduce(draft, action)
+  return action.type === 'removeOption' ||
+    action.type === 'applyPreset' ||
+    (action.type === 'updateQuestion' && action.patch.options)
+    ? pruneConditions(next)
+    : next
+}
+
+function reduce(draft: Draft, action: DraftAction): Draft {
   switch (action.type) {
     case 'addSection':
       return [...draft, action.section]
@@ -298,6 +335,7 @@ export type ProblemKind =
   | 'question_text'
   | 'no_options'
   | 'condition_broken'
+  | 'condition_empty'
   | 'condition_cycle'
 
 export interface Problem {
@@ -321,10 +359,11 @@ export function validateDraft(draft: Draft): Problem[] {
       if (q.showIf) {
         const target = q.showIf.questionId ? questions.get(q.showIf.questionId) : undefined
         const options = new Set(target?.options.map((o) => o.id))
-        if (
+        if (target && target.id !== q.id && q.showIf.optionIds.length === 0) {
+          problems.push({ kind: 'condition_empty', ...at })
+        } else if (
           !target ||
           target.id === q.id ||
-          q.showIf.optionIds.length === 0 ||
           q.showIf.optionIds.some((id) => !options.has(id))
         ) {
           problems.push({ kind: 'condition_broken', ...at })
@@ -351,9 +390,9 @@ function inCycle(questions: ReadonlyMap<string, DraftQuestion>, start: string): 
 
 /** Вопросы, от которых можно сделать зависимым этот: все, кроме него самого. */
 export function conditionTargets(draft: Draft, questionId: string) {
-  return draft.flatMap((s, si) =>
-    s.questions
-      .map((q, qi) => ({ question: q, section: s, number: `${si + 1}.${qi + 1}` }))
-      .filter(({ question }) => question.id !== questionId),
-  )
+  // Номера сквозные, как в строках вопросов и в списке проблем.
+  return draft
+    .flatMap((s) => s.questions.map((question) => ({ question, section: s })))
+    .map((x, i) => ({ ...x, number: i + 1 }))
+    .filter(({ question }) => question.id !== questionId)
 }

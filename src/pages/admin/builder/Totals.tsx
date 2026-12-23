@@ -41,12 +41,12 @@ export function Totals({
         <strong>{total}</strong>
       </div>
       {penaltyOnly.map((id) => (
-        <p key={id} className="auth-notice" role="status">
+        <p key={id} className="auth-notice auth-notice-info" role="status">
           {t(`${b}.penaltyOnly`, { code: categories.find((c) => c.id === id)?.code ?? '' })}
         </p>
       ))}
       <p className="muted small">{t(`${b}.totalsNote`)}</p>
-      <Button variant="light" block onClick={onPreview}>
+      <Button id="builder-preview" variant="secondary" block onClick={onPreview}>
         {t(`${b}.preview`)} <Icon name="phone" size={16} />
       </Button>
     </aside>

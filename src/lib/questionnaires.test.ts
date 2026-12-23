@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { effectiveFrom, nextPeriodStart, questionnaireError, type Version } from './questionnaires'
+import {
+  effectiveFrom,
+  nextPeriodStart,
+  questionnaireError,
+  toScoreQuestion,
+  type Version,
+} from './questionnaires'
+import { isQuestionVisible, scoreReport, versionMaximums } from './scoring'
 
 // Даты в Бишкеке (UTC+6): полночь 16 февраля по Бишкеку = 15 февраля 18:00 UTC.
 describe('nextPeriodStart: начало следующего полумесяца по Бишкеку', () => {
@@ -76,6 +83,12 @@ describe('questionnaireError', () => {
   it.each([
     [{ code: '23514', hint: 'name_required' }, 'name_required'],
     [{ code: '23514' }, 'server'],
+    // Конструктор (#14): черновик уже опубликован; проверка публикации в базе не прошла.
+    [{ code: '23514', hint: 'published' }, 'published'],
+    [{ code: '23514', hint: 'condition_cycle' }, 'invalid'],
+    [{ code: '23514', hint: 'condition_broken' }, 'invalid'],
+    [{ code: '23514', hint: 'no_questions' }, 'invalid'],
+    [{ code: '42501', hint: 'published' }, 'forbidden'],
     [{ code: '42501' }, 'forbidden'],
     [{ code: 'P0002' }, 'not_found'],
     [{ code: '22P02' }, 'not_found'],
@@ -83,5 +96,55 @@ describe('questionnaireError', () => {
     [{ code: '500' }, 'server'],
   ])('%o → %s', (error, expected) => {
     expect(questionnaireError(error)).toBe(expected)
+  })
+})
+
+describe('toScoreQuestion: условие из базы', () => {
+  type Row = Parameters<typeof toScoreQuestion>[0]
+  const row = (patch: Partial<Row> = {}): Row => ({
+    id: 'q2',
+    section_id: 's1',
+    category_id: 'k1',
+    not_applicable: 'forbidden',
+    show_if_question_id: null,
+    show_if_option_ids: null,
+    question_options: [{ id: 'o3', points: 5 }],
+    ...patch,
+  })
+  const target = toScoreQuestion(
+    row({
+      id: 'q1',
+      question_options: [
+        { id: 'o1', points: 3 },
+        { id: 'o2', points: 0 },
+      ],
+    }),
+  )
+
+  it('без условия — вопрос всегда виден', () => {
+    expect(toScoreQuestion(row()).showIf).toBeUndefined()
+  })
+
+  it('обычное условие переносится как есть', () => {
+    const q = toScoreQuestion(row({ show_if_question_id: 'q1', show_if_option_ids: ['o1'] }))
+    expect(q.showIf).toEqual({ questionId: 'q1', optionIds: ['o1'] })
+    expect(isQuestionVisible([target, q], { q1: { optionId: 'o1' } }, 'q2')).toBe(true)
+  })
+
+  // Раздел 4: «Если … условие ссылается на несуществующий вопрос, условный вопрос скрыт».
+  it('сломанное условие (вопрос удалён) — вопрос скрыт при любом ответе и не в максимуме', () => {
+    const q = toScoreQuestion(row({ show_if_question_id: null, show_if_option_ids: ['o1'] }))
+    expect(q.showIf).toBeDefined()
+    const questions = [target, q]
+    expect(isQuestionVisible(questions, { q1: { optionId: 'o1' } }, 'q2')).toBe(false)
+    expect(versionMaximums(questions).total).toBe(3)
+    const report = scoreReport(questions, { q1: { optionId: 'o1' }, q2: { optionId: 'o3' } })
+    expect(report.total).toMatchObject({ points: 3, max: 3 })
+    expect(report.unanswered).toEqual([])
+  })
+
+  it('пустой список вариантов условия — тоже скрыт', () => {
+    const q = toScoreQuestion(row({ show_if_question_id: 'q1', show_if_option_ids: [] }))
+    expect(isQuestionVisible([target, q], { q1: { optionId: 'o1' } }, 'q2')).toBe(false)
   })
 })

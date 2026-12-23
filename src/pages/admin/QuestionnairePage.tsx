@@ -380,6 +380,10 @@ function QuestionView({
           })}
         </p>
       )}
+      {!parent && question.show_if_option_ids && (
+        // Условие на удалённый вопрос: у агента вопрос скрыт, опубликовать такую версию нельзя.
+        <p className="field-error">{t('questionnaires.builder.brokenCondition')}</p>
+      )}
       {rules.length > 0 && (
         <ul className="row-wrap q-rules">
           {rules.map((rule) => (

@@ -1194,3 +1194,24 @@ a {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Правила вопроса — друг под другом: рядом переключатели не помещаются на ноутбуке. */
+.q-editor-rules {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.totals-list > div:last-child {
+  border-bottom: none;
+}
+
+.builder-section-title {
+  resize: none;
+  field-sizing: content;
+  min-height: 0;
+  line-height: 1.25;
+}
+
+.save-state [aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}

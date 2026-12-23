@@ -34,6 +34,7 @@ export function QuestionEditor({
   dispatch,
   onCollapse,
   onRemove,
+  announce,
 }: {
   question: DraftQuestion
   number: number
@@ -43,6 +44,7 @@ export function QuestionEditor({
   dispatch: Dispatch<DraftAction>
   onCollapse: () => void
   onRemove: () => void
+  announce: (text: string) => void
 }) {
   const { t } = useTranslation()
   const b = 'questionnaires.builder'
@@ -57,9 +59,32 @@ export function QuestionEditor({
     : undefined
   const broken = question.showIf !== null && !target
 
+  const conditionProblem = (
+    ['condition_empty', 'condition_cycle', 'condition_broken'] as const
+  ).find(has)
+
   function moveOption(optionId: string, to: number) {
+    if (to < 0 || to >= question.options.length) return
     dispatch({ type: 'moveOption', questionId: question.id, optionId, to })
+    announce(
+      t(`${b}.moved`, {
+        name: t(`${b}.optionName`, {
+          number: question.options.findIndex((o) => o.id === optionId) + 1,
+        }),
+        position: to + 1,
+        count: question.options.length,
+      }),
+    )
     refocusHandle(optionId)
+  }
+
+  // После удаления варианта фокус — на соседний вариант или на «Вариант +».
+  function removeOption(index: number) {
+    const option = question.options[index]!
+    const neighbour = question.options[index + 1] ?? question.options[index - 1]
+    dispatch({ type: 'removeOption', questionId: question.id, optionId: option.id })
+    if (neighbour) refocusHandle(neighbour.id)
+    else requestAnimationFrame(() => document.getElementById(`add-option-${question.id}`)?.focus())
   }
 
   return (
@@ -73,11 +98,13 @@ export function QuestionEditor({
           value={question.categoryId}
           onChange={(e) => update({ categoryId: e.target.value })}
         >
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.code}
-            </option>
-          ))}
+          {categories
+            .filter((c) => c.is_active !== false || c.id === question.categoryId)
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.code}
+              </option>
+            ))}
         </SelectField>
         <TextField
           label={t(`${b}.text`)}
@@ -163,9 +190,7 @@ export function QuestionEditor({
                 type="button"
                 className="icon-button"
                 aria-label={t(`${b}.removeOption`, { number: index + 1 })}
-                onClick={() =>
-                  dispatch({ type: 'removeOption', questionId: question.id, optionId: option.id })
-                }
+                onClick={() => removeOption(index)}
               >
                 <Icon name="close" size={16} />
               </button>
@@ -173,8 +198,9 @@ export function QuestionEditor({
           ))}
         </ol>
         <Button
+          id={`add-option-${question.id}`}
           size="sm"
-          variant="ghost"
+          variant="secondary"
           onClick={() =>
             dispatch({
               type: 'addOption',
@@ -209,17 +235,13 @@ export function QuestionEditor({
       <SelectField
         label={t(`${b}.showIf`)}
         value={broken ? BROKEN : (question.showIf?.questionId ?? '')}
+        data-field="show-if"
         error={
-          has('condition_broken') || has('condition_cycle') || broken
-            ? broken
-              ? t(`${b}.brokenCondition`)
-              : t(
-                  `${b}.problems.${has('condition_cycle') ? 'condition_cycle' : 'condition_broken'}`,
-                  {
-                    question: number,
-                  },
-                )
-            : undefined
+          broken
+            ? t(`${b}.brokenCondition`)
+            : conditionProblem
+              ? t(`${b}.problems.${conditionProblem}`, { question: number })
+              : undefined
         }
         onChange={(e) =>
           update({ showIf: e.target.value ? { questionId: e.target.value, optionIds: [] } : null })
@@ -296,9 +318,11 @@ function PointsInput({
       }}
       onBlur={() => setEditing(false)}
       onChange={(e) => {
+        // Принимаем только целое до четырёх знаков: другое просто не печатается.
         const next = e.target.value.replace('−', '-')
+        if (!/^-?\d{0,4}$/.test(next)) return
         setText(next)
-        if (/^-?\d{1,4}$/.test(next)) onChange(Number(next))
+        if (/^-?\d+$/.test(next)) onChange(Number(next))
       }}
     />
   )

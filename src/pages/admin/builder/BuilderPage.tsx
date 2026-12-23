@@ -15,7 +15,7 @@ import {
   type Problem,
 } from '../../../lib/builder'
 import { formatDate } from '../../../lib/format'
-import { usePhone } from '../../../lib/media'
+import { useNarrow } from '../../../lib/media'
 import {
   discardDraft,
   editQuestionnaire,
@@ -47,10 +47,13 @@ type State =
 export function BuilderPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
-  const phone = usePhone()
+  // Конструктор работает на компьютере: уже 1024 px — заглушка со ссылкой на просмотр.
+  const phone = useNarrow()
   const [data, setData] = useState<State>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [starting, setStarting] = useState(false)
+  // Новую версию начали с этого экрана: фокус — на заголовок открывшегося черновика.
+  const [started, setStarted] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -77,28 +80,8 @@ export function BuilderPage() {
     </Link>
   )
 
-  if (phone) {
-    return (
-      <>
-        <title>{title}</title>
-        <header className="page-header">
-          <div className="page-title">
-            <h1>{t('questionnaires.builder.phoneTitle')}</h1>
-          </div>
-        </header>
-        <section className="card">
-          <EmptyState
-            title={t('questionnaires.builder.phoneText')}
-            action={
-              <ButtonLink to={questionnairePath(id)}>
-                {t('questionnaires.builder.toView')}
-              </ButtonLink>
-            }
-          />
-        </section>
-      </>
-    )
-  }
+  // Черновик, открытый на экране пошире, не размонтируем: иначе правки на экране сбросятся.
+  if (phone && data.state !== 'ready') return <PhoneNotice id={id} />
 
   if (data.state === 'loading') {
     return (
@@ -138,6 +121,7 @@ export function BuilderPage() {
                     const result = await editQuestionnaire(id)
                     setStarting(false)
                     if (result.error) return setData({ state: 'error', error: result.error })
+                    setStarted(true)
                     setAttempt((n) => n + 1)
                   }}
                 >
@@ -158,10 +142,16 @@ export function BuilderPage() {
     )
   }
 
-  return <Builder key={data.version.id} {...data} />
+  return <Builder key={data.version.id} {...data} phone={phone} focusTitle={started} />
 }
 
-function Builder({ detail, version, draft: initial }: Loaded) {
+function Builder({
+  detail,
+  version,
+  draft: initial,
+  phone,
+  focusTitle,
+}: Loaded & { phone: boolean; focusTitle: boolean }) {
   const { t } = useTranslation()
   const b = 'questionnaires.builder'
   const navigate = useNavigate()
@@ -178,6 +168,10 @@ function Builder({ detail, version, draft: initial }: Loaded) {
   const [message, setMessage] = useState('')
   const autosave = useAutosave(version.id, draft)
 
+  useEffect(() => {
+    if (focusTitle) document.getElementById('builder-title')?.focus()
+  }, [focusTitle])
+
   const maximums = useMemo(() => draftMaximums(draft), [draft])
   const penaltyOnly = useMemo(() => penaltyOnlyCategories(draft), [draft])
   const problems = useMemo(() => validateDraft(draft), [draft])
@@ -189,6 +183,9 @@ function Builder({ detail, version, draft: initial }: Loaded) {
   const categories: CategoryRef[] = detail.categories
 
   const announce = useCallback((text: string) => setMessage(text), [])
+
+  // Окно сузилось до телефона: правки остаются в памяти и сохраняются, экран — заглушка.
+  if (phone) return <PhoneNotice id={detail.id} />
 
   function addSection() {
     const id = newId()
@@ -203,9 +200,12 @@ function Builder({ detail, version, draft: initial }: Loaded) {
     if (p.sectionId) setSelected(p.sectionId)
     setOpen(p.questionId ?? null)
     requestAnimationFrame(() => {
-      const target = p.questionId
-        ? document.querySelector<HTMLElement>('.q-editor input, .q-editor select')
-        : document.getElementById('builder-section-title')
+      // К полю с ошибкой: условие — к «Показывать, только если», текст — к тексту вопроса.
+      const target = !p.questionId
+        ? document.getElementById('builder-section-title')
+        : p.kind.startsWith('condition_')
+          ? document.querySelector<HTMLElement>('.q-editor [data-field="show-if"]')
+          : document.querySelector<HTMLElement>('.q-editor-head input, .q-editor input')
       target?.focus()
     })
   }
@@ -219,8 +219,7 @@ function Builder({ detail, version, draft: initial }: Loaded) {
   async function publish() {
     setBusy(true)
     setProblem(null)
-    const saved = await autosave.flush()
-    const error = saved ? await publishVersion(version.id) : (autosave.error ?? 'server')
+    const error = (await autosave.flush()) ?? (await publishVersion(version.id))
     setBusy(false)
     if (error) return setProblem(error)
     navigate(questionnairePath(detail.id, version.id))
@@ -245,11 +244,17 @@ function Builder({ detail, version, draft: initial }: Loaded) {
               ← {detail.name}
             </Link>
           </p>
-          <h1>{t(`${b}.title`, { number: version.number })}</h1>
+          <h1 id="builder-title" tabIndex={-1}>
+            {t(`${b}.title`, { number: version.number })}
+          </h1>
         </div>
         <div className="row-wrap page-actions">
-          <SaveState status={autosave.status} onRetry={() => void autosave.flush()} />
-          <Button variant="secondary" onClick={() => setDialog('discard')}>
+          <SaveState
+            status={autosave.status}
+            failed={autosave.error !== null}
+            onRetry={() => void autosave.flush()}
+          />
+          <Button variant="light" onClick={() => setDialog('discard')}>
             {t(`${b}.discard`)}
           </Button>
           <Button onClick={askPublish}>
@@ -320,7 +325,16 @@ function Builder({ detail, version, draft: initial }: Loaded) {
         </p>
       )}
 
-      {dialog === 'preview' && <Preview draft={draft} onClose={() => setDialog(null)} />}
+      {dialog === 'preview' && (
+        <Preview
+          draft={draft}
+          onClose={() => {
+            setDialog(null)
+            // Окно предпросмотра уходит со страницы: фокус возвращаем на его кнопку.
+            requestAnimationFrame(() => document.getElementById('builder-preview')?.focus())
+          }}
+        />
+      )}
 
       <Dialog
         open={dialog === 'problems'}
@@ -418,6 +432,13 @@ function Builder({ detail, version, draft: initial }: Loaded) {
                   setSelected(rest[Math.max(0, sectionIndex - 1)]?.id ?? null)
                   setOpen(null)
                   setDialog(null)
+                  // Фокус — в название соседнего раздела, а если разделов нет — на «Раздел +».
+                  requestAnimationFrame(() =>
+                    (
+                      document.getElementById('builder-section-title') ??
+                      document.getElementById('builder-add-section')
+                    )?.focus(),
+                  )
                 }}
               >
                 {t(`${b}.remove`)}
@@ -448,14 +469,29 @@ function problemText(p: Problem, draft: Draft, t: ReturnType<typeof useTranslati
   })
 }
 
-function SaveState({ status, onRetry }: { status: SaveStatus; onRetry: () => void }) {
+function SaveState({
+  status,
+  failed,
+  onRetry,
+}: {
+  status: SaveStatus
+  failed: boolean
+  onRetry: () => void
+}) {
   const { t } = useTranslation()
   const b = 'questionnaires.builder'
-  if (status === 'error') {
+  // Кнопка повтора не исчезает, пока идёт повтор: иначе фокус ушёл бы со страницы.
+  if (failed) {
+    const saving = status === 'saving'
     return (
       <span className="save-state save-state-error" role="alert">
-        {t(`${b}.saveFailed`)}{' '}
-        <button type="button" className="text-link" onClick={onRetry}>
+        {saving ? t(`${b}.saving`) : t(`${b}.saveFailed`)}{' '}
+        <button
+          type="button"
+          className="text-link"
+          aria-disabled={saving || undefined}
+          onClick={() => !saving && onRetry()}
+        >
           {t(`${b}.retrySave`)}
         </button>
       </span>
@@ -465,5 +501,28 @@ function SaveState({ status, onRetry }: { status: SaveStatus; onRetry: () => voi
     <span className="save-state muted" role="status">
       {t(`${b}.${status === 'saving' ? 'saving' : status === 'pending' ? 'unsaved' : 'saved'}`)}
     </span>
+  )
+}
+
+/** Конструктор работает на компьютере: на телефоне — ссылка на просмотр. */
+function PhoneNotice({ id }: { id: string }) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <title>{`${t('questionnaires.builder.phoneTitle')} · ${t('app.name')}`}</title>
+      <header className="page-header">
+        <div className="page-title">
+          <h1>{t('questionnaires.builder.phoneTitle')}</h1>
+        </div>
+      </header>
+      <section className="card">
+        <EmptyState
+          title={t('questionnaires.builder.phoneText')}
+          action={
+            <ButtonLink to={questionnairePath(id)}>{t('questionnaires.builder.toView')}</ButtonLink>
+          }
+        />
+      </section>
+    </>
   )
 }

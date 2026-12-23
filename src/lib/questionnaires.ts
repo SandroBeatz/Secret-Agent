@@ -229,6 +229,8 @@ export interface CategoryRef {
   id: string
   code: string
   name: string
+  /** Неактивную категорию не предлагают новым вопросам. */
+  is_active?: boolean
 }
 
 export interface QuestionnaireDetail {
@@ -251,7 +253,7 @@ export async function loadQuestionnaire(id: string): Promise<Result<Questionnair
       .eq('questionnaire_id', id)
       .order('number', { ascending: false }),
     db.from('brands').select('name, questionnaire_id, next_questionnaire_id').order('name'),
-    db.from('categories').select('id, code, name'),
+    db.from('categories').select('id, code, name, is_active').order('code'),
   ])
   const failed = questionnaire.error ?? versions.error ?? brands.error ?? categories.error
   if (failed) return { data: null, error: questionnaireError(failed) }
@@ -358,12 +360,15 @@ export async function publishVersion(versionId: string): Promise<QuestionnaireEr
 
 /** Удалить черновик со всем содержимым («Отменить» в конструкторе). */
 export async function discardDraft(versionId: string): Promise<QuestionnaireError | null> {
-  const { error } = await getSupabase()
+  const { data, error } = await getSupabase()
     .from('questionnaire_versions')
     .delete()
     .eq('id', versionId)
     .eq('status', 'draft')
-  return error ? questionnaireError(error) : null
+    .select('id')
+  if (error) return questionnaireError(error)
+  // Ничего не удалилось — черновик уже опубликовали.
+  return data.length ? null : 'published'
 }
 
 /** Адрес конструктора опросника. */

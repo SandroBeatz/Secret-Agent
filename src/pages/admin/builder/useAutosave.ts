@@ -17,11 +17,11 @@ export function useAutosave(versionId: string, draft: Draft) {
   const [error, setError] = useState<QuestionnaireError | null>(null)
   const latest = useRef(draft)
   const lastSaved = useRef(draft)
-  const queue = useRef<Promise<boolean>>(Promise.resolve(true))
+  const queue = useRef<Promise<QuestionnaireError | null>>(Promise.resolve(null))
   const timer = useRef<number | undefined>(undefined)
 
-  // Сохраняет, пока на экране есть несохранённое. false — база не приняла.
-  const run = useCallback(async () => {
+  // Сохраняет, пока на экране есть несохранённое. Возвращает ошибку, если база не приняла.
+  const run = useCallback(async (): Promise<QuestionnaireError | null> => {
     while (lastSaved.current !== latest.current) {
       const snapshot = latest.current
       setSaving(true)
@@ -29,13 +29,13 @@ export function useAutosave(versionId: string, draft: Draft) {
       setSaving(false)
       if (problem) {
         setError(problem)
-        return false
+        return problem
       }
       lastSaved.current = snapshot
       setSaved(snapshot)
       setError(null)
     }
-    return true
+    return null
   }, [versionId])
 
   /** Сохранить сейчас, не дожидаясь паузы. Ждёт и уже идущее сохранение. */

@@ -66,9 +66,15 @@ export function SectionEditor({
   }
 
   function add() {
-    const question = newQuestion(categories[0]!.id)
+    const question = newQuestion(
+      (categories.find((c) => c.is_active !== false) ?? categories[0]!).id,
+    )
     dispatch({ type: 'addQuestion', sectionId: section.id, question })
     onOpen(question.id)
+    // Сразу к тексту нового вопроса: он открывается выше кнопки.
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>('.q-row-open .q-editor-head input')?.focus(),
+    )
   }
 
   const titleProblem = problems.some(
@@ -84,14 +90,21 @@ export function SectionEditor({
         <span className="builder-section-number" aria-hidden="true">
           {index + 1}.
         </span>
-        <input
+        <textarea
           id="builder-section-title"
+          rows={1}
           className="builder-section-title"
           value={section.title}
           placeholder={t(`${b}.untitled`)}
           aria-invalid={titleProblem || undefined}
+          // Название — одна строка: Enter не переносит, длинное видно целиком.
+          onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
           onChange={(e) =>
-            dispatch({ type: 'renameSection', sectionId: section.id, title: e.target.value })
+            dispatch({
+              type: 'renameSection',
+              sectionId: section.id,
+              title: e.target.value.replace(/\n/g, ' '),
+            })
           }
         />
         <p className="muted small">
@@ -159,6 +172,7 @@ export function SectionEditor({
                       refocusHandle(question.id)
                     }}
                     onRemove={() => setRemoving(question.id)}
+                    announce={announce}
                   />
                 )}
                 {removing === question.id && (
@@ -197,7 +211,7 @@ export function SectionEditor({
       <div className="row-wrap">
         <Button
           id="builder-add-question"
-          variant="light"
+          variant="secondary"
           block
           onClick={add}
           disabled={categories.length === 0}
