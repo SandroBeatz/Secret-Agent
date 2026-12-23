@@ -143,6 +143,17 @@ export function fakeSupabase(options: Options = {}) {
       }
     },
     from(table: string) {
+      // Колокольчик (#27): уведомлений нет, любой запрос к ним отдаёт пустой список.
+      if (table === 'notifications') {
+        const empty: Record<string, unknown> = {
+          then: (resolve: (value: unknown) => unknown) =>
+            Promise.resolve({ data: [], count: 0, error: null }).then(resolve),
+        }
+        for (const method of ['select', 'update', 'is', 'in', 'order', 'limit', 'eq']) {
+          empty[method] = () => empty
+        }
+        return empty as never
+      }
       if (table !== 'profiles') throw new Error(`Таблица ${table} в подделке не описана`)
       let id = ''
       const query = {
