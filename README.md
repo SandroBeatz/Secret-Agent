@@ -46,6 +46,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/push.test.sql` | Подписки на пуши: сохранение, переход к новому владельцу устройства, удаление |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/analytics.test.sql` | Показатели аналитики: совпадение с ручным расчётом, вопрос между версиями, границы доступа |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/location_card.test.sql` | Карточка локации: разделы, примечания и фото, официанты, границы доступа |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/agent_stats.test.sql` | Статистика агентов: визиты, срывы, возвраты, метки «щедрый» и «строгий», выгрузка ответов |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/questionnaires.test.sql` | Проверки опросников: копия, черновик новой версии, бренды, версии заданий |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/builder.test.sql` | Проверки конструктора: сохранение черновика, условия, проверки перед публикацией |
 | `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/lifecycle_race.test.sql` | Гонки двух одновременных смен статуса (нужен dblink и суперпользователь, в CI не запускается) |

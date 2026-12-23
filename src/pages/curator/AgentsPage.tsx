@@ -13,8 +13,16 @@ import { createAgent, inviteUrl, issueInvite, type InviteError } from '../../lib
 import { usePhone } from '../../lib/media'
 import { formatPhone, normalizePhone } from '../../lib/phone'
 import { loadAgents, setActive, type TeamAgent, type TeamError } from '../../lib/team'
+import { AgentScore } from '../team/AgentStats'
 import { LinkCard } from '../team/LinkCard'
-import { agentNow, agentState, isFree, STATE_TONE } from '../team/agentView'
+import {
+  agentNow,
+  agentState,
+  isFree,
+  overdueCount,
+  returnShare,
+  STATE_TONE,
+} from '../team/agentView'
 
 type Filter = 'all' | 'free' | 'invited' | 'off'
 
@@ -181,6 +189,15 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
               <th scope="col" className="num">
                 {t('team.col.visits')}
               </th>
+              <th scope="col" className="num wide-only">
+                {t('team.col.overdue')}
+              </th>
+              <th scope="col" className="num wide-only">
+                {t('team.col.returns')}
+              </th>
+              <th scope="col" className="num">
+                {t('team.col.score')}
+              </th>
               <th scope="col">{t('team.col.status')}</th>
               <th scope="col">
                 <span className="visually-hidden">{t('team.col.actions')}</span>
@@ -194,6 +211,9 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
                 <td className="nowrap muted wide-only">{formatPhone(a.phone)}</td>
                 <td>{agentNow(a, t)}</td>
                 <td className="num">{a.joined ? a.visits : '—'}</td>
+                <td className="num wide-only">{a.joined ? overdueCount(a) : '—'}</td>
+                <td className="num wide-only">{a.joined ? returnShare(a) : '—'}</td>
+                <td className="num">{a.joined ? <AgentScore agent={a} /> : '—'}</td>
                 <td>
                   <StatusBadge agent={a} />
                 </td>
@@ -232,6 +252,12 @@ function AgentCards({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
                 ? `${agentNow(a, t)} · ${t('team.visits', { count: a.visits })}`
                 : agentNow(a, t)}
             </span>
+            {a.stat && a.joined && (
+              <span className="muted small agent-stats-line">
+                {t('team.statsLine', { returns: returnShare(a), score: '' })}
+                <AgentScore agent={a} />
+              </span>
+            )}
           </button>
         </li>
       ))}

@@ -3316,3 +3316,35 @@ button.text-link {
 .location-report.is-current .strong {
   color: var(--teal-ink);
 }
+
+/* ─── Статистика агентов (#34) ───────────────────────────────────────────── */
+
+.agent-score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.agent-stats-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ─── Выгрузка аналитики (#35) ───────────────────────────────────────────── */
+
+.dashboard-export {
+  align-self: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 767px) {
+  .dashboard-export {
+    grid-column: 1 / -1;
+    margin-left: 0;
+  }
+}

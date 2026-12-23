@@ -185,3 +185,36 @@ test('дашборд без принятых отчётов', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'Пока нечего показать' })).toBeVisible()
   await expect(page.getByText('Принятых отчётов пока нет')).toBeVisible()
 })
+
+test('выгрузка аналитики в Excel', async ({ page }) => {
+  await signInAs(page, 'admin')
+  await fakeAnalytics(page)
+  await page.route('**/rest/v1/rpc/analytics_export_answers', (route) =>
+    json(route, [
+      {
+        visited_at: '2026-02-07T13:00:00Z',
+        city_name: 'Бишкек',
+        brand_name: 'Нават',
+        address: 'Ахунбаева',
+        section_title: 'Обслуживание',
+        category_code: 'СО',
+        question_text: 'Подача меню',
+        points: 3,
+        maximum: 5,
+        percent: 60,
+        note: 'Через 7 минут',
+      },
+    ]),
+  )
+  await page.goto('/admin')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Выгрузить в Excel' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('analytics-2026-02-01.xlsx')
+  const path = await file.path()
+  const { readFileSync } = await import('node:fs')
+  const { unzipSync, strFromU8 } = await import('fflate')
+  const book = unzipSync(readFileSync(path))
+  expect(strFromU8(book['xl/workbook.xml']!)).toContain('Рейтинг локаций')
+  expect(strFromU8(book['xl/worksheets/sheet2.xml']!)).toContain('Через 7 минут')
+})

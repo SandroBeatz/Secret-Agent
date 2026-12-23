@@ -1257,6 +1257,40 @@ export type Database = {
         Args: { period: string; city?: string; brand?: string }
         Returns: Json
       }
+      analytics_agents: {
+        Args: { gap?: number; min_visits?: number }
+        Returns: {
+          agent_id: string
+          bias: number | null
+          city_id: string
+          compared: number
+          curator_id: string
+          declined: number
+          full_name: string
+          label: string | null
+          overdue: number
+          percent: number | null
+          returned: number
+          submitted: number
+          visits: number
+        }[]
+      }
+      analytics_export_answers: {
+        Args: { brand?: string; city?: string; period: string }
+        Returns: {
+          address: string
+          brand_name: string
+          category_code: string | null
+          city_name: string
+          maximum: number
+          note: string | null
+          percent: number | null
+          points: number
+          question_text: string
+          section_title: string
+          visited_at: string
+        }[]
+      }
       analytics_location: {
         Args: { location: string; period: string; size?: number }
         Returns: Json

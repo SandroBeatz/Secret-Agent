@@ -29,6 +29,7 @@ import {
   type TrendPoint,
 } from '../../lib/analytics'
 import { formatDelta, formatNumber, formatPercent, formatPeriodYear } from '../../lib/format'
+import { exportAnalytics } from '../../lib/analyticsExport'
 import { usePhone } from '../../lib/media'
 import { Problems, Trend } from './analyticsParts'
 
@@ -125,6 +126,27 @@ export function DashboardPage() {
   }, [period, city, brand, reload])
 
   const current = options?.periods.find((p) => p.id === period)
+  const [exporting, setExporting] = useState(false)
+  const [exportFailed, setExportFailed] = useState(false)
+
+  // Книга Excel за период с текущими фильтрами (#35).
+  async function download() {
+    if (!period || load.state !== 'ready') return
+    setExporting(true)
+    setExportFailed(false)
+    const r = await exportAnalytics(t, { period, city, brand }, load.data.overview.categories)
+    setExporting(false)
+    if (r.error) return setExportFailed(true)
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(
+      new Blob([r.data as BlobPart], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    )
+    link.download = `analytics-${current?.starts_on ?? 'period'}.xlsx`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
   const retry = () => {
     if (optionsError) return void loadOptions()
     if (period) void reload({ period, city, brand })
@@ -185,7 +207,23 @@ export function DashboardPage() {
               </option>
             ))}
           </SelectField>
+          {period && load.state === 'ready' && load.data.overview.score.reports > 0 && (
+            <Button
+              variant="secondary"
+              className="dashboard-export"
+              disabled={exporting}
+              onClick={() => void download()}
+            >
+              <Icon name="file" size={18} />
+              {t(exporting ? 'analyticsExport.working' : 'analyticsExport.button')}
+            </Button>
+          )}
         </section>
+      )}
+      {exportFailed && (
+        <p className="auth-notice auth-notice-error" role="alert">
+          {t('analyticsExport.failed')}
+        </p>
       )}
 
       {failed ? (
