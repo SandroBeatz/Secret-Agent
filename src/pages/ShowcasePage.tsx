@@ -5,6 +5,7 @@ import { BottomBar } from '../components/BottomBar'
 import { Button, ButtonLink } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { CheckField, SelectField, TextAreaField, TextField } from '../components/Field'
+import { Segmented } from '../components/Segmented'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
@@ -18,6 +19,7 @@ const ROW_TONE = { row1: 'teal', row2: 'neutral', row3: 'danger' } as const
 export function ShowcasePage() {
   const { t } = useTranslation()
   const [tab, setTab] = useState<'total' | 'systems'>('total')
+  const [photo, setPhoto] = useState<'none' | 'optional' | 'required'>('optional')
   const [dialogOpen, setDialogOpen] = useState(false)
 
   return (
@@ -177,6 +179,16 @@ export function ShowcasePage() {
             </p>
           </Tabs>
         </div>
+        <Segmented
+          block
+          label={t('showcase.segmented')}
+          value={photo}
+          options={(['none', 'optional', 'required'] as const).map((value) => ({
+            value,
+            label: t(`questionnaires.builder.photoRule.${value}`),
+          }))}
+          onChange={setPhoto}
+        />
       </section>
 
       <section className="card" aria-labelledby="sc-dialog">

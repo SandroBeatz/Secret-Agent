@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { signInAs } from './supabase'
 
 test.describe('опросники', () => {
-  test('список, копия с брендом, просмотр версии, правка опубликованного', async ({ page }) => {
+  test('список, копия с брендом, просмотр версии', async ({ page }) => {
     await signInAs(page, 'admin')
     await page.goto('/admin/questionnaires')
     await expect(page.getByRole('heading', { level: 1, name: 'Опросники' })).toBeVisible()
@@ -32,12 +32,10 @@ test.describe('опросники', () => {
     await expect(page.getByText(/Это черновик/)).toBeVisible()
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 
-    // Исходник: правка опубликованного создаёт черновик версии 2.
+    // Исходник: опубликованная версия только для чтения. Правка — в конструкторе (builder.spec).
     await page.getByRole('link', { name: 'Все опросники' }).click()
-    await page.getByRole('button', { name: 'Редактировать: Нават — основной' }).click()
-    await expect(page).toHaveURL(/\/admin\/questionnaires\/q1\?v=q1-v2$/)
-    await expect(page.getByLabel('Версия')).toHaveValue('q1-v2')
-    await page.getByLabel('Версия').selectOption('v1')
+    await page.getByRole('link', { name: 'Просмотр: Нават — основной' }).click()
+    await expect(page.getByLabel('Версия')).toHaveValue('v1')
     await expect(page.getByText(/Опубликованную версию не изменить/)).toBeVisible()
     await expect(page.getByText('−5 — Да · штраф')).toBeVisible()
   })

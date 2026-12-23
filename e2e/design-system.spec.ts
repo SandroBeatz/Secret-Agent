@@ -214,8 +214,10 @@ test.describe('исправления после проверки', () => {
       ] as const) {
         if (role) await signInAs(page, role)
         await page.goto(path)
-        const options = (await page.locator('.segmented-options').boundingBox())!
-        const card = (await page.locator('.segmented').locator('..').boundingBox())!
+        // Переключатель темы; на /ui есть ещё образец переключателя во всю ширину.
+        const theme = page.locator('.segmented:not(.segmented-block)')
+        const options = (await theme.locator('.segmented-options').boundingBox())!
+        const card = (await theme.locator('..').boundingBox())!
         expect(options.height, path).toBeLessThan(60)
         expect(options.x + options.width, path).toBeLessThanOrEqual(card.x + card.width)
         const overflow = await page.evaluate(

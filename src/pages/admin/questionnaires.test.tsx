@@ -70,6 +70,7 @@ function open(path = '/admin/questionnaires') {
     [
       { path: '/admin/questionnaires', element: <QuestionnairesPage /> },
       { path: '/admin/questionnaires/:id', element: <QuestionnairePage /> },
+      { path: '/admin/questionnaires/:id/edit', element: <p>конструктор</p> },
     ],
     { initialEntries: [path] },
   )
@@ -169,7 +170,7 @@ describe('список опросников', () => {
     expect(await within(dialog).findByText(qn.errors.forbidden)).toBeInTheDocument()
   })
 
-  it('«Редактировать» открывает черновик новой версии', async () => {
+  it('«Редактировать» открывает конструктор', async () => {
     api.editQuestionnaire.mockResolvedValue({ data: 'v4', error: null })
     api.loadQuestionnaire.mockReturnValue(new Promise(() => {}))
     const router = open()
@@ -177,9 +178,7 @@ describe('список опросников', () => {
     await user.click(await screen.findByRole('button', { name: 'Редактировать: Нават — основной' }))
     expect(api.editQuestionnaire).toHaveBeenCalledWith('q1')
     await waitFor(() =>
-      expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(
-        '/admin/questionnaires/q1?v=v4',
-      ),
+      expect(router.state.location.pathname).toBe('/admin/questionnaires/q1/edit'),
     )
   })
 
@@ -393,12 +392,15 @@ describe('просмотр опросника', () => {
     expect(screen.getByText(qn.detail.draftNote)).toBeInTheDocument()
   })
 
-  it('«Редактировать» открывает черновик', async () => {
+  it('«Редактировать» на просмотре открывает конструктор', async () => {
     api.editQuestionnaire.mockResolvedValue({ data: 'v4', error: null })
     const router = open('/admin/questionnaires/q1')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: qn.edit }))
-    await waitFor(() => expect(router.state.location.search).toBe('?v=v4'))
+    expect(api.editQuestionnaire).toHaveBeenCalledWith('q1')
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/questionnaires/q1/edit'),
+    )
   })
 
   it('нет такого опросника', async () => {

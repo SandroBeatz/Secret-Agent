@@ -823,3 +823,374 @@ a {
   flex-direction: column;
   gap: 8px;
 }
+
+/* ─── Конструктор опросника (макет QBuilder) ─────────────────────────────── */
+
+.builder {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(240px, 300px);
+  gap: 20px;
+  align-items: start;
+}
+
+.builder-sections,
+.builder-totals {
+  position: sticky;
+  top: 20px;
+}
+
+@media (max-width: 1199px) {
+  .builder {
+    grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  }
+
+  .builder-totals {
+    position: static;
+    grid-column: 1 / -1;
+  }
+}
+
+.small {
+  font-size: 13px;
+}
+
+.save-state {
+  font-size: 13px;
+}
+
+.save-state-error {
+  color: var(--danger-ink);
+}
+
+.save-state .text-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.drag-handle,
+.icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.drag-handle {
+  cursor: grab;
+}
+
+.drag-handle:hover,
+.icon-button:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.problem-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger-ink);
+}
+
+/* Разделы */
+
+.section-rows,
+.q-rows,
+.option-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.section-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-inner);
+}
+
+.section-row-current {
+  background: var(--teal-tint);
+}
+
+.section-row-button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: 500 15px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.section-row-button > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.section-row-current .section-row-button {
+  color: var(--teal-ink);
+  font-weight: 600;
+}
+
+/* Раздел и вопросы */
+
+.builder-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.builder-section-number {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.builder-section-title {
+  flex: 1;
+  min-width: 160px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font: 600 22px var(--font);
+}
+
+.builder-section-title:hover,
+.builder-section-title:focus {
+  border-color: var(--line);
+  background: var(--surface-soft);
+}
+
+.builder-section-title[aria-invalid='true'] {
+  border-color: var(--danger-ink);
+}
+
+.q-rows {
+  gap: 10px;
+}
+
+.q-row {
+  border: 1px solid transparent;
+  border-radius: var(--radius-inner);
+  background: var(--surface);
+}
+
+.q-row-open {
+  border-color: var(--teal);
+  background: var(--card);
+}
+
+.q-row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 16px 4px 8px;
+}
+
+.q-row-number {
+  min-width: 20px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.q-row-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: 500 15px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.q-row-scale {
+  flex: none;
+  max-width: 30%;
+  text-align: right;
+}
+
+.q-editor {
+  padding: 4px 18px 18px;
+}
+
+.q-editor-head {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.q-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.q-options-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.q-options legend {
+  float: left;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chip {
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-badge);
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 13px var(--font);
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+}
+
+.option-rows {
+  gap: 8px;
+}
+
+.option-row {
+  display: grid;
+  grid-template-columns: 32px 72px minmax(0, 1fr) 32px;
+  gap: 8px;
+  align-items: center;
+}
+
+.points-input {
+  padding: 0 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.points-penalty {
+  border-color: var(--danger-tint);
+  background: var(--danger-tint);
+  color: var(--danger-ink);
+}
+
+.q-editor-rules {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.note-below {
+  max-width: 360px;
+}
+
+.q-editor-foot,
+.builder-section-foot {
+  justify-content: flex-end;
+}
+
+/* Итоги */
+
+.totals-list {
+  margin: 0;
+}
+
+.totals-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.totals-list dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.totals-sum {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.totals-sum strong {
+  font-size: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Проверка и предпросмотр */
+
+.problem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.problem-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.preview-score {
+  font-weight: 600;
+}
+
+.preview-hints {
+  margin: 0 0 4px;
+  padding-left: 18px;
+}
+
+@media (max-width: 1199px) {
+  .q-editor-rules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,4 +1,5 @@
 import type { DbError } from './catalog'
+import type { Json } from './database.types'
 import { questionMax, versionMaximums, type ScoreQuestion } from './scoring'
 import { getSupabase } from './supabase'
 
@@ -47,10 +48,15 @@ export interface QuestionnaireSummary {
   stats: VersionStats
 }
 
-export type QuestionnaireError = 'forbidden' | 'not_found' | 'name_required' | 'network' | 'server'
+export type QuestionnaireError =
+  'forbidden' | 'not_found' | 'name_required' | 'published' | 'invalid' | 'network' | 'server'
 
 export function questionnaireError(error: DbError): QuestionnaireError {
   if (error.code === '23514' && error.hint === 'name_required') return 'name_required'
+  // Версию уже опубликовали (в другой вкладке): черновика больше нет.
+  if (error.code === '23514' && error.hint === 'published') return 'published'
+  // Проверка публикации в базе: интерфейс проверяет то же, сюда попадёт только гонка.
+  if (error.code === '23514' && error.hint) return 'invalid'
   if (error.code === '42501') return 'forbidden'
   // 22P02 — в адресе не uuid: для человека это тот же «не найден».
   if (error.code === 'P0002' || error.code === 'PGRST116' || error.code === '22P02')
@@ -107,8 +113,9 @@ export function toScoreQuestion(row: Omit<QuestionRow, 'version_id'>): ScoreQues
     categoryId: row.category_id,
     notApplicable: row.not_applicable,
     options: row.question_options,
-    showIf: row.show_if_question_id
-      ? { questionId: row.show_if_question_id, optionIds: row.show_if_option_ids ?? [] }
+    // Вопрос условия null при списке вариантов — условие на удалённый вопрос: вопрос скрыт.
+    showIf: row.show_if_option_ids
+      ? { questionId: row.show_if_question_id ?? '', optionIds: row.show_if_option_ids }
       : undefined,
   }
 }
@@ -327,3 +334,37 @@ export async function assignBrands(
   })
   return error ? questionnaireError(error) : null
 }
+
+/** Сохранить черновик целиком (автосохранение конструктора). */
+export async function saveVersionContent(
+  versionId: string,
+  content: Json,
+): Promise<QuestionnaireError | null> {
+  const { error } = await getSupabase().rpc('save_version_content', {
+    version: versionId,
+    content,
+  })
+  return error ? questionnaireError(error) : null
+}
+
+/** Опубликовать черновик. Проверки повторяет база. */
+export async function publishVersion(versionId: string): Promise<QuestionnaireError | null> {
+  const { error } = await getSupabase()
+    .from('questionnaire_versions')
+    .update({ status: 'published' })
+    .eq('id', versionId)
+  return error ? questionnaireError(error) : null
+}
+
+/** Удалить черновик со всем содержимым («Отменить» в конструкторе). */
+export async function discardDraft(versionId: string): Promise<QuestionnaireError | null> {
+  const { error } = await getSupabase()
+    .from('questionnaire_versions')
+    .delete()
+    .eq('id', versionId)
+    .eq('status', 'draft')
+  return error ? questionnaireError(error) : null
+}
+
+/** Адрес конструктора опросника. */
+export const builderPath = (id: string) => `/admin/questionnaires/${id}/edit`

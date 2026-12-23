@@ -1,0 +1,469 @@
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useParams } from 'react-router'
+import { Button, ButtonLink } from '../../../components/Button'
+import { Dialog } from '../../../components/Dialog'
+import { EmptyState, ErrorState, LoadingState } from '../../../components/States'
+import {
+  draftMaximums,
+  draftReducer,
+  fromContent,
+  newId,
+  penaltyOnlyCategories,
+  validateDraft,
+  type Draft,
+  type Problem,
+} from '../../../lib/builder'
+import { formatDate } from '../../../lib/format'
+import { usePhone } from '../../../lib/media'
+import {
+  discardDraft,
+  editQuestionnaire,
+  loadQuestionnaire,
+  loadVersionContent,
+  nextPeriodStart,
+  publishVersion,
+  questionnairePath,
+  type CategoryRef,
+  type QuestionnaireDetail,
+  type QuestionnaireError,
+  type Version,
+} from '../../../lib/questionnaires'
+import { Preview } from './Preview'
+import { SectionEditor } from './SectionEditor'
+import { SectionList } from './SectionList'
+import { Totals } from './Totals'
+import { useAutosave, type SaveStatus } from './useAutosave'
+
+type Loaded = { detail: QuestionnaireDetail; version: Version; draft: Draft }
+
+type State =
+  | { state: 'loading' }
+  | { state: 'error'; error: QuestionnaireError }
+  | { state: 'no_draft'; detail: QuestionnaireDetail }
+  | ({ state: 'ready' } & Loaded)
+
+/** Конструктор опросника: правка черновика с автосохранением и публикация (SPEC, раздел 4). */
+export function BuilderPage() {
+  const { t } = useTranslation()
+  const { id = '' } = useParams()
+  const phone = usePhone()
+  const [data, setData] = useState<State>({ state: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const [starting, setStarting] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const detail = await loadQuestionnaire(id)
+      if (!alive) return
+      if (detail.error) return setData({ state: 'error', error: detail.error })
+      const version = detail.data.versions.find((v) => v.status === 'draft')
+      if (!version) return setData({ state: 'no_draft', detail: detail.data })
+      const content = await loadVersionContent(version.id)
+      if (!alive) return
+      if (content.error) return setData({ state: 'error', error: content.error })
+      setData({ state: 'ready', detail: detail.data, version, draft: fromContent(content.data) })
+    })()
+    return () => {
+      alive = false
+    }
+  }, [id, attempt])
+
+  const title = `${t('questionnaires.builder.sections')} · ${t('app.name')}`
+  const back = (
+    <Link className="text-link" to={questionnairePath(id)}>
+      ← {t('questionnaires.detail.back')}
+    </Link>
+  )
+
+  if (phone) {
+    return (
+      <>
+        <title>{title}</title>
+        <header className="page-header">
+          <div className="page-title">
+            <h1>{t('questionnaires.builder.phoneTitle')}</h1>
+          </div>
+        </header>
+        <section className="card">
+          <EmptyState
+            title={t('questionnaires.builder.phoneText')}
+            action={
+              <ButtonLink to={questionnairePath(id)}>
+                {t('questionnaires.builder.toView')}
+              </ButtonLink>
+            }
+          />
+        </section>
+      </>
+    )
+  }
+
+  if (data.state === 'loading') {
+    return (
+      <>
+        <title>{title}</title>
+        <LoadingState />
+      </>
+    )
+  }
+
+  if (data.state === 'error' || data.state === 'no_draft') {
+    const heading =
+      data.state === 'no_draft'
+        ? data.detail.name
+        : data.error === 'not_found'
+          ? t('questionnaires.detail.notFound')
+          : t('nav.questionnaires')
+    return (
+      <>
+        <title>{`${heading} · ${t('app.name')}`}</title>
+        <header className="page-header">
+          <div className="page-title">
+            <p className="muted">{back}</p>
+            <h1>{heading}</h1>
+          </div>
+        </header>
+        <section className="card">
+          {data.state === 'no_draft' ? (
+            <EmptyState
+              title={t('questionnaires.builder.noDraft')}
+              text={t('questionnaires.builder.noDraftText')}
+              action={
+                <Button
+                  loading={starting}
+                  onClick={async () => {
+                    setStarting(true)
+                    const result = await editQuestionnaire(id)
+                    setStarting(false)
+                    if (result.error) return setData({ state: 'error', error: result.error })
+                    setAttempt((n) => n + 1)
+                  }}
+                >
+                  {t('questionnaires.builder.startDraft')}
+                </Button>
+              }
+            />
+          ) : data.error === 'not_found' ? (
+            <EmptyState title={t('questionnaires.detail.notFoundText')} />
+          ) : (
+            <ErrorState
+              text={t(`questionnaires.errors.${data.error === 'network' ? 'network' : 'load'}`)}
+              onRetry={() => setAttempt((n) => n + 1)}
+            />
+          )}
+        </section>
+      </>
+    )
+  }
+
+  return <Builder key={data.version.id} {...data} />
+}
+
+function Builder({ detail, version, draft: initial }: Loaded) {
+  const { t } = useTranslation()
+  const b = 'questionnaires.builder'
+  const navigate = useNavigate()
+  const [draft, dispatch] = useReducer(draftReducer, initial)
+  const [selected, setSelected] = useState<string | null>(initial[0]?.id ?? null)
+  const [open, setOpen] = useState<string | null>(null)
+  // Пометки ошибок появляются после первой попытки опубликовать, не мешая набирать.
+  const [checked, setChecked] = useState(false)
+  const [dialog, setDialog] = useState<
+    'publish' | 'problems' | 'discard' | 'section' | 'preview' | null
+  >(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<QuestionnaireError | null>(null)
+  const [message, setMessage] = useState('')
+  const autosave = useAutosave(version.id, draft)
+
+  const maximums = useMemo(() => draftMaximums(draft), [draft])
+  const penaltyOnly = useMemo(() => penaltyOnlyCategories(draft), [draft])
+  const problems = useMemo(() => validateDraft(draft), [draft])
+  const shown = checked ? problems : []
+  const first = !detail.versions.some((v) => v.status === 'published')
+  const [startsOn] = useState(() => nextPeriodStart(new Date()))
+  const section = draft.find((s) => s.id === selected) ?? draft[0] ?? null
+  const sectionIndex = section ? draft.indexOf(section) : -1
+  const categories: CategoryRef[] = detail.categories
+
+  const announce = useCallback((text: string) => setMessage(text), [])
+
+  function addSection() {
+    const id = newId()
+    dispatch({ type: 'addSection', section: { id, title: '', questions: [] } })
+    setSelected(id)
+    setOpen(null)
+    requestAnimationFrame(() => document.getElementById('builder-section-title')?.focus())
+  }
+
+  function goTo(p: Problem) {
+    setDialog(null)
+    if (p.sectionId) setSelected(p.sectionId)
+    setOpen(p.questionId ?? null)
+    requestAnimationFrame(() => {
+      const target = p.questionId
+        ? document.querySelector<HTMLElement>('.q-editor input, .q-editor select')
+        : document.getElementById('builder-section-title')
+      target?.focus()
+    })
+  }
+
+  function askPublish() {
+    setChecked(true)
+    setProblem(null)
+    setDialog(problems.length > 0 ? 'problems' : 'publish')
+  }
+
+  async function publish() {
+    setBusy(true)
+    setProblem(null)
+    const saved = await autosave.flush()
+    const error = saved ? await publishVersion(version.id) : (autosave.error ?? 'server')
+    setBusy(false)
+    if (error) return setProblem(error)
+    navigate(questionnairePath(detail.id, version.id))
+  }
+
+  async function discard() {
+    setBusy(true)
+    autosave.cancel()
+    const error = await discardDraft(version.id)
+    setBusy(false)
+    if (error) return setProblem(error)
+    navigate(questionnairePath(detail.id))
+  }
+
+  return (
+    <>
+      <title>{`${detail.name} · ${t('app.name')}`}</title>
+      <header className="page-header builder-header">
+        <div className="page-title">
+          <p className="muted">
+            <Link className="text-link" to={questionnairePath(detail.id)}>
+              ← {detail.name}
+            </Link>
+          </p>
+          <h1>{t(`${b}.title`, { number: version.number })}</h1>
+        </div>
+        <div className="row-wrap page-actions">
+          <SaveState status={autosave.status} onRetry={() => void autosave.flush()} />
+          <Button variant="secondary" onClick={() => setDialog('discard')}>
+            {t(`${b}.discard`)}
+          </Button>
+          <Button onClick={askPublish}>
+            {first ? t(`${b}.publish`) : t(`${b}.publishFrom`, { date: formatDate(startsOn) })}
+          </Button>
+        </div>
+      </header>
+      {problem && !dialog && (
+        <p className="auth-notice auth-notice-error" role="alert">
+          {t(`questionnaires.errors.${problem}`)}
+        </p>
+      )}
+      <p className="visually-hidden" aria-live="polite">
+        {message}
+      </p>
+
+      <div className="builder">
+        <SectionList
+          draft={draft}
+          selected={section?.id ?? null}
+          problems={shown}
+          onSelect={(id) => {
+            setSelected(id)
+            setOpen(null)
+          }}
+          onAdd={addSection}
+          dispatch={dispatch}
+          announce={announce}
+        />
+        {section ? (
+          <SectionEditor
+            key={section.id}
+            section={section}
+            index={sectionIndex}
+            draft={draft}
+            max={maximums.bySection[section.id] ?? 0}
+            categories={categories}
+            problems={shown}
+            open={open}
+            onOpen={setOpen}
+            dispatch={dispatch}
+            onRemoveSection={() => setDialog('section')}
+            announce={announce}
+          />
+        ) : (
+          <section className="card builder-main">
+            <EmptyState
+              title={t(`${b}.noSections`)}
+              text={t(`${b}.noSectionsText`)}
+              action={<Button onClick={addSection}>{t(`${b}.addSection`)}</Button>}
+            />
+          </section>
+        )}
+        <Totals
+          categories={categories}
+          byCategory={maximums.byCategory}
+          total={maximums.total}
+          penaltyOnly={penaltyOnly}
+          onPreview={() => setDialog('preview')}
+        />
+      </div>
+      {categories.length === 0 && (
+        <p className="auth-notice" role="status">
+          {t(`${b}.noCategories`)}{' '}
+          <Link className="text-link" to="/admin/locations?tab=categories">
+            {t(`${b}.toCategories`)}
+          </Link>
+        </p>
+      )}
+
+      {dialog === 'preview' && <Preview draft={draft} onClose={() => setDialog(null)} />}
+
+      <Dialog
+        open={dialog === 'problems'}
+        onClose={() => setDialog(null)}
+        title={t(`${b}.problemsTitle`)}
+        description={t(`${b}.problemsText`)}
+        actions={
+          <Button variant="secondary" onClick={() => setDialog(null)}>
+            {t(`${b}.close`)}
+          </Button>
+        }
+      >
+        <ul className="problem-list">
+          {problems.map((p, i) => (
+            <li key={`${p.kind}-${p.questionId ?? p.sectionId ?? i}`}>
+              <span>{problemText(p, draft, t)}</span>
+              {(p.sectionId || p.questionId) && (
+                <Button size="sm" variant="light" onClick={() => goTo(p)}>
+                  {t(`${b}.goTo`)}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Dialog>
+
+      <Dialog
+        open={dialog === 'publish'}
+        onClose={() => setDialog(null)}
+        title={t(`${b}.publishTitle`, { number: version.number })}
+        description={
+          first ? t(`${b}.publishFirst`) : t(`${b}.publishNext`, { date: formatDate(startsOn) })
+        }
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setDialog(null)}>
+              {t(`${b}.cancel`)}
+            </Button>
+            <Button loading={busy} onClick={() => void publish()}>
+              {t(`${b}.publishConfirm`)}
+            </Button>
+          </>
+        }
+      >
+        {problem && (
+          <p className="auth-notice auth-notice-error" role="alert">
+            {t(`questionnaires.errors.${problem}`)}
+          </p>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={dialog === 'discard'}
+        onClose={() => setDialog(null)}
+        title={t(`${b}.discardTitle`)}
+        description={t(`${b}.discardText`)}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setDialog(null)}>
+              {t(`${b}.keep`)}
+            </Button>
+            <Button variant="danger" loading={busy} onClick={() => void discard()}>
+              {t(`${b}.discardConfirm`)}
+            </Button>
+          </>
+        }
+      >
+        {problem && (
+          <p className="auth-notice auth-notice-error" role="alert">
+            {t(`questionnaires.errors.${problem}`)}
+          </p>
+        )}
+      </Dialog>
+
+      {section && (
+        <Dialog
+          open={dialog === 'section'}
+          onClose={() => setDialog(null)}
+          title={t(`${b}.removeSectionTitle`, { name: section.title || t(`${b}.untitled`) })}
+          description={
+            section.questions.length
+              ? t(`${b}.removeSectionText`, { count: section.questions.length })
+              : t(`${b}.removeSectionEmpty`)
+          }
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setDialog(null)}>
+                {t(`${b}.cancel`)}
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const rest = draft.filter((s) => s.id !== section.id)
+                  dispatch({ type: 'removeSection', sectionId: section.id })
+                  setSelected(rest[Math.max(0, sectionIndex - 1)]?.id ?? null)
+                  setOpen(null)
+                  setDialog(null)
+                }}
+              >
+                {t(`${b}.remove`)}
+              </Button>
+            </>
+          }
+        />
+      )}
+    </>
+  )
+}
+
+function problemText(p: Problem, draft: Draft, t: ReturnType<typeof useTranslation>['t']) {
+  const sectionIndex = draft.findIndex((s) => s.id === p.sectionId)
+  const section = draft[sectionIndex]
+  let question = 0
+  for (const s of draft) {
+    const i = s.questions.findIndex((q) => q.id === p.questionId)
+    if (i >= 0) {
+      question += i + 1
+      break
+    }
+    question += s.questions.length
+  }
+  return t(`questionnaires.builder.problems.${p.kind}`, {
+    section: section?.title || String(sectionIndex + 1),
+    question,
+  })
+}
+
+function SaveState({ status, onRetry }: { status: SaveStatus; onRetry: () => void }) {
+  const { t } = useTranslation()
+  const b = 'questionnaires.builder'
+  if (status === 'error') {
+    return (
+      <span className="save-state save-state-error" role="alert">
+        {t(`${b}.saveFailed`)}{' '}
+        <button type="button" className="text-link" onClick={onRetry}>
+          {t(`${b}.retrySave`)}
+        </button>
+      </span>
+    )
+  }
+  return (
+    <span className="save-state muted" role="status">
+      {t(`${b}.${status === 'saving' ? 'saving' : status === 'pending' ? 'unsaved' : 'saved'}`)}
+    </span>
+  )
+}

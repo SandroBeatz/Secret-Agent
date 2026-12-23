@@ -411,13 +411,16 @@ export async function fakeSupabase(page: Page) {
       return json(route, 200, {})
     }
     const rpc =
-      /^\/rest\/v1\/rpc\/(create_questionnaire|edit_questionnaire|assign_questionnaire)$/.exec(
+      /^\/rest\/v1\/rpc\/(create_questionnaire|edit_questionnaire|assign_questionnaire|save_version_content)$/.exec(
         url.pathname,
       )?.[1]
     if (rpc) return questionnaireRpc(route, tables, rpc)
     const versioned = /^\/rest\/v1\/(questionnaire_versions|sections|questions)$/.exec(
       url.pathname,
     )?.[1]
+    if (versioned === 'questionnaire_versions' && request.method() !== 'GET') {
+      return versionWrite(route, tables)
+    }
     if (versioned) return json(route, 200, filtered(url, tables[versioned]!))
     if (url.pathname === '/rest/v1/questionnaires' && url.searchParams.has('id')) {
       const [row] = filtered(url, tables.questionnaires!)
@@ -599,6 +602,51 @@ function questionnaireRpc(route: Route, tables: Record<string, Row[]>, rpc: stri
     copyContent(latest.id, next.id)
     return json(route, 200, next.id)
   }
+  if (rpc === 'save_version_content') {
+    // Черновик целиком: разделы, вопросы, варианты — как в save_version_content базы.
+    const version = String(body.version)
+    const content = body.content as {
+      id: string
+      title: string
+      questions: (Row & { options: { id: string; points: number; label: string }[] })[]
+    }[]
+    tables.sections = tables.sections!.filter((r) => r.version_id !== version)
+    tables.questions = tables.questions!.filter((r) => r.version_id !== version)
+    content.forEach((s, si) => {
+      tables.sections!.push({ id: s.id, version_id: version, title: s.title, position: si })
+      s.questions.forEach(({ options, ...q }, qi) => {
+        tables.questions!.push({
+          ...q,
+          version_id: version,
+          section_id: s.id,
+          position: qi,
+          question_options: options.map((o, oi) => ({ ...o, position: oi })),
+        })
+      })
+    })
+    return route.fulfill({ status: 204 })
+  }
   assign(String(body.questionnaire), (body.brand_ids as string[]) ?? [])
+  return route.fulfill({ status: 204 })
+}
+
+/** Публикация (PATCH status) и удаление черновика (DELETE) версии опросника. */
+function versionWrite(route: Route, tables: Record<string, Row[]>) {
+  const url = new URL(route.request().url())
+  const id = url.searchParams.get('id')?.replace(/^eq\./, '')
+  const version = tables.questionnaire_versions!.find((v) => v.id === id)
+  if (!version) return json(route, 200, [])
+  if (route.request().method() === 'DELETE') {
+    tables.questionnaire_versions = tables.questionnaire_versions!.filter((v) => v !== version)
+    tables.sections = tables.sections!.filter((r) => r.version_id !== id)
+    tables.questions = tables.questions!.filter((r) => r.version_id !== id)
+    return route.fulfill({ status: 204 })
+  }
+  Object.assign(version, { status: 'published', published_at: '2026-12-23T06:00:00Z' })
+  for (const b of tables.brands!) {
+    if (b.next_questionnaire_id === version.questionnaire_id) {
+      Object.assign(b, { questionnaire_id: version.questionnaire_id, next_questionnaire_id: null })
+    }
+  }
   return route.fulfill({ status: 204 })
 }

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { SelectField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { formatDate, formatPoints } from '../../lib/format'
+import { usePhone } from '../../lib/media'
 import {
+  builderPath,
   editQuestionnaire,
   effectiveFrom,
   loadQuestionnaire,
@@ -29,6 +31,8 @@ export function QuestionnairePage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const phone = usePhone()
   const [detail, setDetail] = useState<Load<QuestionnaireDetail>>({ state: 'loading' })
   const [content, setContent] = useState<Load<FullSection[]>>({ state: 'loading' })
   const [editing, setEditing] = useState(false)
@@ -85,8 +89,7 @@ export function QuestionnairePage() {
     const result = await editQuestionnaire(id)
     setEditing(false)
     if (result.error) return setProblem(result.error)
-    await reload()
-    setParams({ v: result.data }, { replace: true })
+    void navigate(builderPath(id))
   }
 
   // Ссылка к списку видна на любом экране: круглая кнопка «назад» есть только на телефоне.
@@ -160,8 +163,8 @@ export function QuestionnairePage() {
           <p className="muted">{back}</p>
           <h1>{q.name}</h1>
         </div>
-        {/* На черновике правка уже открыта: кнопка нужна, только чтобы перейти к черновику. */}
-        {version?.status !== 'draft' && (
+        {/* Конструктор работает на компьютере: на телефоне опросник только смотрят. */}
+        {!phone && (
           <div className="page-actions">
             <Button onClick={() => void edit()} loading={editing}>
               {t('questionnaires.edit')}

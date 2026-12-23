@@ -321,6 +321,21 @@
   outline-offset: 2px;
 }
 
+.segmented-block .segmented-options {
+  display: flex;
+  align-self: stretch;
+}
+
+.segmented-block .segmented-option {
+  flex: 1;
+}
+
+.segmented-block .segmented-option span {
+  justify-content: center;
+  width: 100%;
+  text-align: center;
+}
+
 /* ─── Диалог ─────────────────────────────────────────────────────────────── */
 
 .dialog {
