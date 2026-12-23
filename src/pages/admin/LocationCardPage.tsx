@@ -77,8 +77,13 @@ export function LocationCardPage() {
   const card = load.state === 'ready' ? load.card : null
   const details = card?.details ?? null
   const current = periods?.find((p) => p.id === period)
+  const backQuery = (() => {
+    const query = new URLSearchParams(params)
+    if (period) query.set('period', period)
+    return query.toString()
+  })()
   const back = (
-    <Link className="review-back" to={`/admin${period ? `?period=${period}` : ''}`}>
+    <Link className="review-back" to={`/admin${backQuery ? `?${backQuery}` : ''}`}>
       <Icon name="back" size={18} />
       {t('locationCard.back')}
     </Link>
@@ -258,6 +263,11 @@ function Notes({ details }: { details: LocationDetails }) {
   const { pathname, search } = useLocation()
   const [all, setAll] = useState(false)
   const notes = all ? details.notes : details.notes.slice(0, NOTES)
+  // После «Показать все» фокус встаёт на первую раскрытую запись, а не теряется с кнопкой.
+  const firstNew = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (all) firstNew.current?.focus()
+  }, [all])
   const from = encodeURIComponent(pathname + search)
   const meta = (n: CardNote) => {
     const date = n.visited_at ? formatDate(n.visited_at) : ''
@@ -273,8 +283,12 @@ function Notes({ details }: { details: LocationDetails }) {
         <p className="muted">{t('locationCard.notesEmpty')}</p>
       ) : (
         <ul className="location-list" role="list">
-          {notes.map((n) => (
-            <li key={`${n.assignment_id}-${n.question_id ?? 'review'}`} className="location-note">
+          {notes.map((n, i) => (
+            <li
+              key={`${n.assignment_id}-${n.question_id ?? 'review'}`}
+              className="location-note"
+              {...(all && i === NOTES ? { ref: firstNew, tabIndex: -1 } : {})}
+            >
               <p className="muted small">
                 <Link to={`/admin/review/${n.assignment_id}?from=${from}`}>{meta(n)}</Link>
               </p>

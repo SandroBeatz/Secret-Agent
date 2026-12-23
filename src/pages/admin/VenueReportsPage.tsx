@@ -1,0 +1,296 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Badge } from '../../components/Badge'
+import { Button } from '../../components/Button'
+import { SelectField } from '../../components/Field'
+import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Tabs } from '../../components/Tabs'
+import { percentTone } from '../../lib/analytics'
+import { formatMonth, formatPercent } from '../../lib/format'
+import { usePhone } from '../../lib/media'
+import {
+  generateVenueReports,
+  loadVenueMonth,
+  loadVenueMonths,
+  type VenueError,
+  type VenueMonth,
+  type VenueRow,
+  type VenueState,
+} from '../../lib/venueReports'
+import { STATE_TONES } from './venueStates'
+
+type Filter = 'all' | VenueState
+const FILTERS: Filter[] = ['all', 'waiting', 'draft', 'ready', 'sent']
+
+type Load =
+  | { state: 'loading' }
+  | { state: 'error'; error: VenueError }
+  | { state: 'ready'; rows: VenueRow[] }
+
+/** Отчёты заведениям за месяц (#37, макеты VenueReports и MAdminVenue). */
+export function VenueReportsPage() {
+  const { t } = useTranslation()
+  const phone = usePhone()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const [months, setMonths] = useState<VenueMonth[] | null>(null)
+  const [monthsError, setMonthsError] = useState<VenueError | null>(null)
+  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const [filter, setFilter] = useState<Filter>('all')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
+  const latest = useRef(0)
+
+  const wanted = params.get('month')
+  const month = months ? (months.find((m) => m.month === wanted) ?? months[0])?.month : null
+
+  const loadMonths = useCallback(async () => {
+    setMonthsError(null)
+    const r = await loadVenueMonths()
+    if (r.error) return setMonthsError(r.error)
+    setMonths(r.data)
+  }, [])
+
+  const reload = useCallback(async (m: string) => {
+    const call = ++latest.current
+    const r = await loadVenueMonth(m)
+    if (call !== latest.current) return
+    setLoad(r.error ? { state: 'error', error: r.error } : { state: 'ready', rows: r.data })
+  }, [])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadMonths()
+  }, [loadMonths])
+
+  useEffect(() => {
+    if (month) void reload(month)
+  }, [month, reload])
+
+  const failed = monthsError ?? (load.state === 'error' ? load.error : null)
+  const rows = load.state === 'ready' ? load.rows : []
+  const count = (f: Filter) =>
+    f === 'all' ? rows.length : rows.filter((r) => r.state === f).length
+  const shown = filter === 'all' ? rows : rows.filter((r) => r.state === filter)
+  const toGenerate = rows.filter((r) => r.state === 'draft' && !r.report_id).length
+
+  async function generateAll() {
+    if (!month || busy) return
+    setBusy('all')
+    setNotice(null)
+    const r = await generateVenueReports(month)
+    setBusy(null)
+    if (r.error) return setNotice({ error: true, text: t(`venueReports.errors.${r.error}`) })
+    setNotice({ error: false, text: t('venueReports.generated', { count: r.data }) })
+    void reload(month)
+  }
+
+  async function open(row: VenueRow) {
+    if (row.report_id) return navigate(`/admin/venue-reports/${row.report_id}`)
+    if (!month || busy) return
+    setBusy(row.location_id)
+    setNotice(null)
+    const r = await generateVenueReports(month, row.location_id)
+    if (r.error) {
+      setBusy(null)
+      return setNotice({ error: true, text: t(`venueReports.errors.${r.error}`) })
+    }
+    const next = await loadVenueMonth(month)
+    setBusy(null)
+    const id = next.data?.find((x) => x.location_id === row.location_id)?.report_id
+    if (id) navigate(`/admin/venue-reports/${id}`)
+    else setNotice({ error: true, text: t('venueReports.errors.server') })
+  }
+
+  function name(row: VenueRow) {
+    return `${row.brand_name} · ${row.address}`
+  }
+
+  /** Локация: ссылка на отчёт; без отчёта — кнопка «сформировать и открыть». */
+  function title(row: VenueRow) {
+    if (row.report_id) return <Link to={`/admin/venue-reports/${row.report_id}`}>{name(row)}</Link>
+    if (row.visits === 0) return <span>{name(row)}</span>
+    return (
+      <button
+        type="button"
+        className="link-button"
+        aria-disabled={busy !== null || undefined}
+        aria-busy={busy === row.location_id || undefined}
+        onClick={() => void open(row)}
+      >
+        {name(row)}
+      </button>
+    )
+  }
+
+  const score = (row: VenueRow) =>
+    row.percent === null ? (
+      '—'
+    ) : (
+      <Badge tone={percentTone(row.percent, false)}>{formatPercent(row.percent)}</Badge>
+    )
+  const summary = (row: VenueRow) =>
+    row.report_id && row.state !== 'waiting'
+      ? t(row.reviewed ? 'venueReports.reviewed' : 'venueReports.needsReview')
+      : '—'
+  const status = (row: VenueRow) => (
+    <Badge tone={STATE_TONES[row.state]}>{t(`venueReports.state.${row.state}`)}</Badge>
+  )
+
+  return (
+    <>
+      <title>{`${t('nav.venueReports')} · ${t('app.name')}`}</title>
+      <header className="page-header">
+        <div className="page-title">
+          <p className="muted">{t('venueReports.eyebrow')}</p>
+          <h1>
+            {month
+              ? t('venueReports.titleMonth', { month: formatMonth(month).split(' ')[0] })
+              : t('nav.venueReports')}
+          </h1>
+        </div>
+        {months && months.length > 0 && month && (
+          <div className="venue-tools">
+            <SelectField
+              label={t('venueReports.month')}
+              value={month}
+              disabled={busy !== null}
+              onChange={(event) => {
+                setNotice(null)
+                setLoad({ state: 'loading' })
+                setParams({ month: event.target.value }, { replace: true })
+              }}
+            >
+              {months.map((m) => (
+                <option key={m.month} value={m.month}>
+                  {formatMonth(m.month)}
+                </option>
+              ))}
+            </SelectField>
+            <Button
+              variant="primary"
+              disabled={toGenerate === 0}
+              aria-disabled={busy !== null || undefined}
+              aria-busy={busy === 'all' || undefined}
+              onClick={() => void generateAll()}
+            >
+              {t('venueReports.generateAll')}
+              {toGenerate > 0 && ` · ${toGenerate}`}
+            </Button>
+          </div>
+        )}
+      </header>
+
+      {notice && (
+        <p
+          className={`auth-notice${notice.error ? ' auth-notice-error' : ''}`}
+          role={notice.error ? 'alert' : 'status'}
+        >
+          {notice.text}
+        </p>
+      )}
+
+      {failed ? (
+        <section className="card">
+          <ErrorState
+            text={t(failed === 'forbidden' ? 'venueReports.errors.forbidden' : 'ui.errorText')}
+            onRetry={() => (monthsError || !month ? void loadMonths() : void reload(month))}
+          />
+        </section>
+      ) : months && months.length === 0 ? (
+        <section className="card">
+          <EmptyState
+            icon="file"
+            title={t('venueReports.noMonths')}
+            text={t('venueReports.noMonthsText')}
+          />
+        </section>
+      ) : load.state === 'loading' || !months ? (
+        <LoadingState />
+      ) : (
+        <section className="card stack-tight">
+          <Tabs
+            label={t('venueReports.filter')}
+            items={FILTERS.map((f) => ({
+              id: f,
+              label: `${t(`venueReports.filters.${f}`)} · ${count(f)}`,
+            }))}
+            value={filter}
+            onChange={setFilter}
+          >
+            {shown.length === 0 ? (
+              <EmptyState
+                icon="file"
+                title={t(rows.length === 0 ? 'venueReports.empty' : 'venueReports.emptyFilter')}
+              />
+            ) : phone ? (
+              <ul className="venue-list" aria-label={t('venueReports.list')}>
+                {shown.map((row) => (
+                  <li key={row.location_id} className="venue-item">
+                    <span className="venue-item-main">
+                      <strong>{title(row)}</strong>
+                      <span className="muted">
+                        {t('venueReports.visitsLine', {
+                          visits: row.visits,
+                          planned: row.planned,
+                          score: formatPercent(row.percent),
+                        })}
+                      </span>
+                    </span>
+                    {status(row)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div
+                className="table-wrap"
+                role="region"
+                aria-label={t('venueReports.list')}
+                tabIndex={0}
+              >
+                <table className="table venue-table">
+                  <caption className="visually-hidden">{t('venueReports.list')}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('venueReports.col.location')}</th>
+                      <th scope="col" className="num">
+                        {t('venueReports.col.visits')}
+                      </th>
+                      <th scope="col">{t('venueReports.col.score')}</th>
+                      <th scope="col" className="wide-only">
+                        {t('venueReports.col.summary')}
+                      </th>
+                      <th scope="col" className="wide-only">
+                        {t('venueReports.col.manager')}
+                      </th>
+                      <th scope="col">{t('venueReports.col.status')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((row) => (
+                      <tr key={row.location_id}>
+                        <th scope="row">
+                          {title(row)}
+                          <span className="muted venue-city">{row.city_name}</span>
+                        </th>
+                        <td className="num">
+                          {t('venueReports.visitsOf', { visits: row.visits, planned: row.planned })}
+                        </td>
+                        <td>{score(row)}</td>
+                        <td className="wide-only">{summary(row)}</td>
+                        <td className="wide-only muted venue-email">{row.manager_email ?? '—'}</td>
+                        <td>{status(row)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Tabs>
+        </section>
+      )}
+      <p className="muted venue-note">{t('venueReports.note')}</p>
+    </>
+  )
+}

@@ -1,0 +1,179 @@
+import { useTranslation } from 'react-i18next'
+import {
+  formatDateTime,
+  formatDelta,
+  formatMonth,
+  formatPercent,
+  formatPeriod,
+} from '../../lib/format'
+import { monthDelta, visibleNotes, type VenueReport } from '../../lib/venueReports'
+import { StoredImage } from '../agent/QuestionPhotos'
+
+/**
+ * Отчёт заведению, каким его увидит управляющий (макет VenueReportPdf, правая часть).
+ * Только то, что админ оставил: скрытые примечания и фото сюда не попадают. Имени агента нет.
+ */
+export function VenuePreview({ report }: { report: VenueReport }) {
+  const { t } = useTranslation()
+  const periods = report.periods.filter((p) => p.selected)
+  const notes = visibleNotes(report.notes)
+  const photos = notes.flatMap((n) =>
+    n.photos.flatMap((p) => (p.storage_path ? [{ ...p, path: p.storage_path, note: n }] : [])),
+  )
+  const change = monthDelta(report.percent, report.previous)
+  // Прошлый месяц считаем по строке «2026-02-01», без Date: пояс устройства не влияет.
+  const [year, mon] = report.month.slice(0, 7).split('-').map(Number) as [number, number]
+  const previousMonth =
+    mon === 1 ? `${year - 1}-12-01` : `${year}-${String(mon - 1).padStart(2, '0')}-01`
+  const comparisons = [
+    change !== null &&
+      t('venuePreview.toPrevious', {
+        delta: formatDelta(change),
+        month: formatMonth(previousMonth),
+      }),
+    report.brand !== null &&
+      t('venuePreview.brand', {
+        brand: report.location.brand_name,
+        percent: formatPercent(report.brand),
+      }),
+  ].filter(Boolean)
+
+  return (
+    <article className="venue-paper" aria-label={t('venuePreview.label')}>
+      <header className="venue-paper-top">
+        {/* Бумага всегда светлая, поэтому логотип светлой темы и в тёмной. */}
+        <img className="venue-paper-logo" src="/navat-logo.svg" alt={t('app.brand')} height={32} />
+        <p className="venue-paper-kicker">
+          {t('venuePreview.kicker', { month: formatMonth(report.month) })}
+        </p>
+      </header>
+
+      <div className="venue-paper-head">
+        <div>
+          <h2>
+            {report.location.brand_name} · {report.location.address}
+          </h2>
+          <p className="venue-paper-muted">
+            {t('venuePreview.visits', { count: report.reports })}
+            {periods.length > 0 &&
+              ` · ${periods.map((p) => formatPeriod(p.starts_on, p.ends_on)).join(t('venuePreview.and'))}`}
+          </p>
+        </div>
+        <div className="venue-paper-score">
+          <p className="venue-paper-percent">{formatPercent(report.percent)}</p>
+          {comparisons.length > 0 && <p className="venue-paper-muted">{comparisons.join(' · ')}</p>}
+        </div>
+      </div>
+
+      {report.categories.length > 0 && (
+        <section aria-label={t('venuePreview.categories')} className="venue-paper-bars">
+          {report.categories.map((c) => (
+            <div key={c.id} className="venue-paper-bar">
+              <p>
+                <span>
+                  {c.code} · {c.name}
+                </span>
+                <span className="venue-paper-muted">{formatPercent(c.percent)}</span>
+              </p>
+              <span className="venue-paper-track" aria-hidden="true">
+                <span style={{ width: `${Math.max(0, Math.min(100, c.percent ?? 0))}%` }} />
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {report.visits.length > 1 && (
+        <section className="venue-paper-block">
+          <h3>{t('venuePreview.visitsTitle')}</h3>
+          <ul className="venue-paper-visits">
+            {report.visits.map((v, index) => (
+              <li key={v.assignment_id}>
+                <span>
+                  {t('venuePreview.visit', { number: index + 1 })} ·{' '}
+                  {report.show_time
+                    ? formatDateTime(v.started_at)
+                    : formatPeriod(v.starts_on, v.ends_on)}
+                </span>
+                <strong>{formatPercent(v.percent)}</strong>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {report.summary?.trim() && (
+        <section className="venue-paper-summary">
+          <h3>{t('venuePreview.summary')}</h3>
+          <p>{report.summary}</p>
+        </section>
+      )}
+
+      {(report.strengths.length > 0 || report.weaknesses.length > 0) && (
+        <div className="venue-paper-two">
+          {report.strengths.length > 0 && (
+            <section className="venue-paper-block">
+              <h3>{t('venuePreview.strengths')}</h3>
+              <p>{report.strengths.map((s) => s.text).join(' · ')}</p>
+            </section>
+          )}
+          {report.weaknesses.length > 0 && (
+            <section className="venue-paper-block venue-paper-low">
+              <h3>{t('venuePreview.weaknesses')}</h3>
+              <p>
+                {report.weaknesses.map((s) => `${s.text} ${formatPercent(s.percent)}`).join(' · ')}
+              </p>
+            </section>
+          )}
+        </div>
+      )}
+
+      {notes.some((n) => n.note) && (
+        <section className="venue-paper-block">
+          <h3>{t('venuePreview.notes')}</h3>
+          <ul className="venue-paper-notes">
+            {notes
+              .filter((n) => n.note)
+              .map((n) => (
+                <li key={n.key}>
+                  {n.question ? (
+                    <span className="venue-paper-muted">{n.question}: </span>
+                  ) : (
+                    <span className="venue-paper-muted">{t('venuePreview.review')}: </span>
+                  )}
+                  {n.note}
+                  {report.show_time && (
+                    <span className="venue-paper-muted"> · {formatDateTime(n.visited_at)}</span>
+                  )}
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
+
+      {photos.length > 0 && (
+        <ul className="venue-paper-photos" aria-label={t('venuePreview.photos')}>
+          {photos.map((p, index) => (
+            <li key={p.id}>
+              <StoredImage
+                className="venue-paper-photo"
+                path={p.path}
+                alt={t('venuePreview.photo', {
+                  number: index + 1,
+                  question: p.note.question ?? t('venuePreview.review'),
+                })}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {report.recommendations?.trim() && (
+        <section className="venue-paper-block">
+          <h3>{t('venuePreview.recommendations')}</h3>
+          <p className="venue-paper-pre">{report.recommendations}</p>
+        </section>
+      )}
+    </article>
+  )
+}

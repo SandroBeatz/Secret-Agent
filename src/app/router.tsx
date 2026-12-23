@@ -1,5 +1,7 @@
 import { PayoutsPage } from '../pages/admin/PayoutsPage'
 import { LocationCardPage } from '../pages/admin/LocationCardPage'
+import { VenueReportPage } from '../pages/admin/VenueReportPage'
+import { VenueReportsPage } from '../pages/admin/VenueReportsPage'
 import { DashboardPage } from '../pages/admin/DashboardPage'
 import { HistoryPage } from '../pages/agent/HistoryPage'
 import { NotificationsPage } from '../pages/common/NotificationsPage'
@@ -44,6 +46,7 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     plan: <PlanPage />,
     review: <ReviewQueuePage role="admin" />,
     payouts: <PayoutsPage />,
+    'venue-reports': <VenueReportsPage />,
     notifications: <NotificationsPage role="admin" />,
     settings: <SettingsPage role="admin" />,
   },
@@ -69,6 +72,7 @@ const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
     { path: 'questionnaires/:id/edit', element: <BuilderPage /> },
     { path: 'review/:id', element: <ReviewPage role="admin" /> },
     { path: 'locations/:id', element: <LocationCardPage /> },
+    { path: 'venue-reports/:id', element: <VenueReportPage /> },
   ],
   curator: [{ path: 'review/:id', element: <ReviewPage /> }],
   agent: [

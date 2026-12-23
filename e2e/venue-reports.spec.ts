@@ -1,0 +1,217 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { signInAs } from './supabase'
+
+// Отчёты заведениям (#37). Данные считает база, здесь их подставляет сам тест.
+
+const json = (route: Route, body: unknown, status = 200) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+
+const MONTHS = [
+  { month: '2026-02-01', periods: 2 },
+  { month: '2026-01-01', periods: 2 },
+]
+
+const row = (over: Record<string, unknown>) => ({
+  location_id: 'l1',
+  brand_name: 'Нават',
+  address: 'Ахунбаева, 129',
+  city_name: 'Бишкек',
+  visits: 2,
+  planned: 2,
+  percent: 88,
+  report_id: null,
+  state: 'draft',
+  reviewed: false,
+  manager_email: 'ahunbaeva@example.com',
+  sent_at: null,
+  ...over,
+})
+
+const ROWS = [
+  row({ report_id: 'r1', state: 'ready', reviewed: true }),
+  row({
+    location_id: 'l2',
+    address: 'Манаса, 40',
+    percent: 82,
+    report_id: 'r2',
+    state: 'sent',
+    reviewed: true,
+  }),
+  row({ location_id: 'l3', brand_name: 'Капито', address: 'Фрунзе, 112', percent: 63 }),
+  row({
+    location_id: 'l4',
+    address: 'Курманжан Датки, 210',
+    visits: 1,
+    percent: null,
+    state: 'waiting',
+  }),
+]
+
+const REPORT = {
+  id: 'r1',
+  month: '2026-02-01',
+  status: 'draft',
+  location: { id: 'l1', brand_name: 'Нават', address: 'Ахунбаева, 129', city_name: 'Бишкек' },
+  periods: [
+    { id: 'p1', starts_on: '2026-02-01', ends_on: '2026-02-15', selected: true },
+    { id: 'p2', starts_on: '2026-02-16', ends_on: '2026-02-28', selected: true },
+  ],
+  percent: 88,
+  reports: 2,
+  previous: 85,
+  brand: 81,
+  network: 79,
+  categories: [
+    { id: 'c1', code: 'СО', name: 'обслуживание', percent: 90 },
+    { id: 'c2', code: 'СБ', name: 'безопасность', percent: 95 },
+  ],
+  visits: [
+    {
+      assignment_id: 'a1',
+      starts_on: '2026-02-01',
+      ends_on: '2026-02-15',
+      started_at: '2026-02-07T13:00:00Z',
+      ended_at: null,
+      percent: 90,
+    },
+    {
+      assignment_id: 'a2',
+      starts_on: '2026-02-16',
+      ends_on: '2026-02-28',
+      started_at: '2026-02-20T13:00:00Z',
+      ended_at: null,
+      percent: 86,
+    },
+  ],
+  strengths: [{ text: 'Приветствие по стандарту', percent: 100 }],
+  weaknesses: [{ text: 'Подача меню', percent: 40 }],
+  notes: [
+    {
+      key: 'a1:q1',
+      visited_at: '2026-02-07T13:00:00Z',
+      question: 'Подача меню',
+      section: 'Обслуживание',
+      note: 'Меню через 7 минут',
+      photos: [],
+      hidden: false,
+    },
+    {
+      key: 'a2:review',
+      visited_at: '2026-02-20T13:00:00Z',
+      question: null,
+      section: null,
+      note: 'Официант Эрмек был вежлив',
+      photos: [],
+      hidden: true,
+    },
+  ],
+  summary: null,
+  recommendations: null,
+  reviewed: false,
+  show_time: false,
+  hidden_notes: ['a2:review', 'old:q9'],
+  hidden_photos: [],
+  manager_email: 'ahunbaeva@example.com',
+  sent_at: null,
+}
+
+async function mock(page: Page, report: Record<string, unknown> = REPORT) {
+  const patches: unknown[] = []
+  let current = { ...report }
+  await page.route('**/rest/v1/rpc/venue_months', (route) => json(route, MONTHS))
+  await page.route('**/rest/v1/rpc/venue_month', (route) => json(route, ROWS))
+  await page.route('**/rest/v1/rpc/venue_report', (route) => json(route, current))
+  await page.route('**/rest/v1/rpc/venue_reports_generate', (route) => json(route, 1))
+  await page.route('**/rest/v1/rpc/venue_report_mark_sent', (route) => {
+    current = { ...current, status: 'sent', sent_at: '2026-03-02T10:00:00Z' }
+    return json(route, current)
+  })
+  await page.route('**/rest/v1/venue_reports*', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    patches.push(body)
+    current = { ...current, ...body }
+    return route.fulfill({ status: 204 })
+  })
+  return patches
+}
+
+test('список месяца: статусы, фильтры, сформировать все', async ({ page }) => {
+  await signInAs(page, 'admin')
+  await mock(page)
+  await page.goto('/admin/venue-reports')
+
+  await expect(page.getByRole('heading', { name: 'Отчёты заведениям: февраль' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Все · 4' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Готовы · 1' })).toBeVisible()
+  await expect(page.getByText('Ждёт визитов').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Сформировать все · 1' })).toBeEnabled()
+
+  await page.getByRole('tab', { name: 'Отправлены · 1' }).click()
+  await expect(page.getByRole('link', { name: 'Нават · Манаса, 40' })).toBeVisible()
+  await expect(page.getByText('Ахунбаева, 129')).toHaveCount(0)
+
+  await page.getByRole('tab', { name: 'Все · 4' }).click()
+  await page.getByRole('button', { name: 'Сформировать все · 1' }).click()
+  await expect(page.getByRole('status')).toHaveText('Сформирован 1 черновик')
+
+  const axe = await new AxeBuilder({ page }).analyze()
+  expect(axe.violations).toEqual([])
+})
+
+test('отчёт: текст, проверка, скрытое примечание, отправка', async ({ page }) => {
+  await signInAs(page, 'admin')
+  const patches = await mock(page)
+  await page.goto('/admin/venue-reports/r1')
+
+  await expect(
+    page.getByRole('heading', { name: 'Нават · Ахунбаева, 129', level: 1 }),
+  ).toBeVisible()
+  const preview = page.getByRole('region', { name: 'Предпросмотр отчёта' })
+  await expect(preview.getByText('88%', { exact: true })).toBeVisible()
+  await expect(preview.getByText('+3% к месяцу январь 2026 · Нават в среднем 81%')).toBeVisible()
+  await expect(preview.getByText('Меню через 7 минут')).toBeVisible()
+  // Скрытое примечание в отчёт не попадает, время визитов скрыто.
+  await expect(preview.getByText('Официант Эрмек был вежлив')).toHaveCount(0)
+  await expect(preview.getByText('1–15 февраля', { exact: false }).first()).toBeVisible()
+
+  // Без проверки текста готовым не сделать.
+  await expect(page.getByRole('button', { name: 'Готов к отправке' })).toBeDisabled()
+
+  await page.getByLabel('Резюме', { exact: true }).fill('Хороший месяц.')
+  await expect(preview.getByText('Хороший месяц.')).toBeVisible()
+  await page.getByRole('button', { name: 'Сохранить текст' }).click()
+  await expect(page.getByRole('status')).toHaveText('Сохранено')
+  expect(patches.at(-1)).toMatchObject({ summary: 'Хороший месяц.' })
+
+  await page.getByRole('checkbox', { name: 'Текст проверен' }).check()
+  expect(patches.at(-1)).toMatchObject({ reviewed: true })
+  await page.getByRole('button', { name: 'Готов к отправке' }).click()
+  expect(patches.at(-1)).toMatchObject({ status: 'ready' })
+
+  // Текст поправили и сразу отправляют: правка не должна потеряться.
+  await page.getByLabel('Резюме', { exact: true }).fill('Итог месяца.')
+  await page.getByRole('button', { name: 'Отметить отправленным' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Отметить отчёт отправленным?' })
+  await expect(dialog).toContainText('ahunbaeva@example.com')
+  await dialog.getByRole('button', { name: 'Отметить отправленным' }).click()
+  await expect(page.getByRole('heading', { name: 'Отчёт отправлен' })).toBeVisible()
+  expect(patches.at(-1)).toMatchObject({ summary: 'Итог месяца.' })
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+
+  const axe = await new AxeBuilder({ page }).analyze()
+  expect(axe.violations).toEqual([])
+})
+
+test('отчёт: время визитов по желанию, один период', async ({ page }) => {
+  await signInAs(page, 'admin')
+  const patches = await mock(page)
+  await page.goto('/admin/venue-reports/r1')
+  // Скрытое из другого периода не теряется при переключении.
+  await page.getByRole('checkbox', { name: 'Меню через 7 минут' }).uncheck()
+  expect(patches.at(-1)).toMatchObject({ hidden_notes: ['a2:review', 'old:q9', 'a1:q1'] })
+  await page.getByRole('switch', { name: 'Показать время визитов' }).check()
+  expect(patches.at(-1)).toMatchObject({ show_time: true })
+  await page.getByRole('checkbox', { name: '16–28 февраля' }).uncheck()
+  expect(patches.at(-1)).toMatchObject({ period_ids: ['p1'] })
+})
