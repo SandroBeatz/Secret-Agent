@@ -2,6 +2,9 @@ import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useEffect } from 'react'
 import { Icon } from '../components/Icon'
+import { useAuth } from '../lib/auth'
+import { useUnread } from '../lib/notifications'
+import { initialsOf } from '../lib/profile'
 import { startSync } from '../lib/offline'
 import { UpdatePrompt } from './UpdatePrompt'
 import { SECTIONS, sectionHref, type Role, type Section } from './nav'
@@ -21,21 +24,46 @@ export function RoleLayout({ role }: { role: Role }) {
     pathname === moreHref ||
     sections.some((s) => s.mobile === 'more' && pathname === sectionHref(role, s.path))
 
-  const link = (section: Section) => (
-    <NavLink
-      key={section.key}
-      to={sectionHref(role, section.path)}
-      end={section.path === ''}
-      className="nav-link"
-      aria-label={t(`nav.${section.key}`)}
-      title={t(`nav.${section.key}`)}
-    >
-      <Icon name={section.icon} />
-    </NavLink>
+  const unread = useUnread()
+  // На компьютере настройки открываются по аватару внизу бокового меню.
+  const auth = useAuth()
+  const initials = auth.status === 'signedIn' ? initialsOf(auth.account.fullName) : ''
+  const bellLabel =
+    unread > 0 ? t('notifications.bell', { count: unread }) : t('notifications.bellNone')
+  const badge = unread > 0 && (
+    <span className="nav-badge" aria-hidden="true">
+      {unread > 99 ? '99+' : unread}
+    </span>
   )
+  const bell = sections.find((s) => s.mobile === 'bell')
+  const bellHref = bell && sectionHref(role, bell.path)
+
+  const link = (section: Section, inSidebar = false) => {
+    const isBell = section.key === 'notifications'
+    const label = isBell ? bellLabel : t(`nav.${section.key}`)
+    return (
+      <NavLink
+        key={section.key}
+        to={sectionHref(role, section.path)}
+        end={section.path === ''}
+        className="nav-link"
+        aria-label={label}
+        title={label}
+      >
+        {inSidebar && section.key === 'settings' && initials ? (
+          <span className="avatar nav-avatar" aria-hidden="true">
+            {initials}
+          </span>
+        ) : (
+          <Icon name={section.icon} />
+        )}
+        {isBell && badge}
+      </NavLink>
+    )
+  }
 
   return (
-    <div className="shell" data-role={role}>
+    <div className="shell" data-role={role} data-bell={bellHref ? '' : undefined}>
       {role !== 'agent' && (
         <nav className="sidebar" aria-label={t('nav.main')}>
           <Link
@@ -46,16 +74,30 @@ export function RoleLayout({ role }: { role: Role }) {
           >
             <img src="/navat-mark.svg" alt="" width={40} height={40} />
           </Link>
-          {sections.filter((s) => !s.desktopBottom).map(link)}
-          <div className="sidebar-bottom">{sections.filter((s) => s.desktopBottom).map(link)}</div>
+          {sections.filter((s) => !s.desktopBottom).map((s) => link(s))}
+          <div className="sidebar-bottom">
+            {sections.filter((s) => s.desktopBottom).map((s) => link(s, true))}
+          </div>
         </nav>
       )}
       <main className="content">
+        {/* На телефоне у админа и куратора колокольчик живёт в правом верхнем углу. */}
+        {bellHref && pathname !== bellHref && (
+          <Link
+            className="round-link mobile-bell"
+            to={bellHref}
+            aria-label={bellLabel}
+            title={bellLabel}
+          >
+            <Icon name="bell" />
+            {badge}
+          </Link>
+        )}
         <Outlet />
         <UpdatePrompt />
       </main>
       <nav className="tabbar" aria-label={t('nav.main')}>
-        {sections.filter((s) => s.mobile === 'tab').map(link)}
+        {sections.filter((s) => s.mobile === 'tab').map((s) => link(s))}
         {sections.some((s) => s.mobile === 'more') && (
           <Link
             to={moreHref}

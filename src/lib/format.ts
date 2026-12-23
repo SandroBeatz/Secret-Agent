@@ -77,3 +77,14 @@ export function formatPeriod(startsOn: string, endsOn: string): string {
 export function formatNumber(value: number): string {
   return number.format(value)
 }
+
+const time = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+/** «21:02» по времени Бишкека. */
+export function formatTime(value: Date | string): string {
+  return time.format(new Date(value))
+}

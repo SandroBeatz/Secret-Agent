@@ -2656,3 +2656,186 @@ button.text-link {
     font-size: 24px;
   }
 }
+
+/* ─── Уведомления и настройки (#27, #29) ──────────────────────────────────── */
+
+.nav-link {
+  position: relative;
+}
+
+.nav-badge {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--badge);
+  color: var(--on-badge);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.mobile-bell {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .shell[data-bell] {
+    position: relative;
+  }
+
+  .shell[data-bell] .mobile-bell {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    z-index: 2;
+    display: flex;
+  }
+
+  .shell[data-bell] .page-header {
+    padding-right: 56px;
+  }
+}
+
+.notif-layout {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 1101px) {
+  .notif-layout-aside {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+.notif-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notif-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.notif-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 14px 4px;
+  border: none;
+  border-radius: var(--radius-inner);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notif-item:hover {
+  background: var(--surface-soft);
+}
+
+.notif-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+}
+
+.notif-unread .notif-dot {
+  background: var(--alert);
+}
+
+.notif-body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notif-item:not(.notif-unread) strong {
+  font-weight: 600;
+}
+
+.notif-body .faint {
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.notif-aside .push-prefs .check {
+  padding: 6px 0;
+}
+
+.settings-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.settings-col {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 1101px) {
+  .settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.settings-who {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.settings-who-text {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.avatar-lg {
+  width: 56px;
+  height: 56px;
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+  font-size: 18px;
+}
+
+.push-prefs {
+  display: grid;
+}
+
+.push-prefs .check + .check {
+  border-top: 1px solid var(--line);
+}
+
+.nav-avatar {
+  width: 36px;
+  height: 36px;
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+  font-size: 13px;
+}
+
+.nav-link {
+  text-decoration: none;
+}
+
+/* Поле в фокусе не прячется под нижней панелью телефона. */
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+}

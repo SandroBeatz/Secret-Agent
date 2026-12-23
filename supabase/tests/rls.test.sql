@@ -654,13 +654,13 @@ rollback to savepoint foreign_requirements;
 
 set local role authenticated;
 set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
-select pg_temp.ok((select count(*) from notifications) = 0, 'куратор не видит уведомления своего агента');
-select pg_temp.ok(pg_temp.rows($q$update notifications set read_at = null$q$) = 0,
+select pg_temp.ok((select count(*) from notifications where user_id <> auth.uid()) = 0, 'куратор не видит уведомления своего агента');
+select pg_temp.ok(pg_temp.rows($q$update notifications set read_at = null where user_id <> auth.uid()$q$) = 0,
   'и не отмечает их прочитанными');
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
-select pg_temp.ok((select count(*) from notifications) = 0, 'админ не читает чужие уведомления');
+select pg_temp.ok((select count(*) from notifications where user_id <> auth.uid()) = 0, 'админ не читает чужие уведомления');
 set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000004';
-select pg_temp.ok((select count(*) from notifications) = 0, 'агент не видит уведомления другого агента');
+select pg_temp.ok((select count(*) from notifications where user_id <> auth.uid()) = 0, 'агент не видит уведомления другого агента');
 reset role;
 
 -- ─── Отключённый куратор ─────────────────────────────────────────────────────

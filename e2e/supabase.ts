@@ -295,6 +295,10 @@ export async function fakeSupabase(page: Page) {
     returns: Row[]
     /** Задания агента: тест может поменять статус. */
     tasks: Row[]
+    /** Колокольчик (#27): user_id — кому. */
+    notes: Row[]
+    /** Что сохранили в настройках (#29). */
+    settings: Record<string, unknown>[]
   } = {
     reports: [
       {
@@ -324,6 +328,8 @@ export async function fakeSupabase(page: Page) {
     submits: [],
     returns: [],
     tasks: agentTasks,
+    notes: [],
+    settings: [],
   }
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
@@ -339,6 +345,76 @@ export async function fakeSupabase(page: Page) {
     // Нет сети (#21): запросы к Supabase обрываются, как в авиарежиме.
     if (offline.has(page)) return route.abort('internetdisconnected')
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204 })
+
+    // Уведомления и настройки (#27, #29).
+    const me = () => {
+      const token = (request.headers()['authorization'] ?? '').split('.')[1] ?? ''
+      const sub = (
+        JSON.parse(Buffer.from(token, 'base64url').toString() || '{}') as { sub?: string }
+      ).sub
+      return Object.entries(USERS).find(([, u]) => u.id === sub)
+    }
+    if (url.pathname === '/rest/v1/notifications') {
+      const user = me()
+      const mine = visits.notes.filter((n) => n.user_id === user?.[1].id)
+      if (request.method() === 'PATCH') {
+        const ids = /^in\.\((.*)\)$/.exec(url.searchParams.get('id') ?? '')?.[1]?.split(',')
+        const readAt = new Date().toISOString()
+        for (const n of mine) if (!n.read_at && (!ids || ids.includes(n.id))) n.read_at = readAt
+        return route.fulfill({ status: 204 })
+      }
+      const unread = url.searchParams.get('read_at') === 'is.null'
+      const rows = (unread ? mine.filter((n) => !n.read_at) : mine).sort((a, b) =>
+        String(b.created_at).localeCompare(String(a.created_at)),
+      )
+      if (request.method() === 'HEAD') {
+        return route.fulfill({
+          status: 200,
+          headers: {
+            'content-range': `*/${rows.length}`,
+            'access-control-allow-origin': '*',
+            'access-control-expose-headers': 'content-range',
+          },
+        })
+      }
+      return json(route, 200, rows)
+    }
+    if (url.pathname === '/rest/v1/rpc/my_profile') {
+      const user = me()
+      if (!user) return json(route, 200, [])
+      const [role, u] = user
+      return json(route, 200, [
+        {
+          full_name: { admin: 'Админ', curator: 'Айгерим К.', agent: 'Агент Первый' }[role],
+          phone: role === 'agent' ? '+996000000001' : null,
+          email: u.email,
+          role,
+          city_name: role === 'admin' ? null : 'Бишкек',
+          curator_name: role === 'agent' ? 'Айгерим К.' : null,
+          notify_prefs: {},
+        },
+      ])
+    }
+    if (
+      url.pathname === '/rest/v1/rpc/update_my_profile' ||
+      url.pathname === '/rest/v1/rpc/set_notify_prefs'
+    ) {
+      visits.settings.push({ rpc: url.pathname.split('/').pop(), ...request.postDataJSON() })
+      return route.fulfill({ status: 204 })
+    }
+    if (url.pathname === '/rest/v1/rpc/change_my_password') {
+      const user = me()
+      const body = request.postDataJSON() as { current_password: string; new_password: string }
+      if (!user || passwords.get(user[1].email) !== body.current_password) {
+        return json(route, 400, {
+          code: '28P01',
+          hint: 'wrong_password',
+          message: 'Текущий пароль не подходит',
+        })
+      }
+      passwords.set(user[1].email, body.new_password)
+      return route.fulfill({ status: 204 })
+    }
 
     if (url.pathname === '/auth/v1/token') {
       // Обновление истёкшего токена (#21): refresh-токен вида refresh-<id>.
@@ -723,6 +799,8 @@ const stores = new WeakMap<
     returns: Row[]
     /** Задания агента: тест может поменять статус. */
     tasks: Row[]
+    notes: Row[]
+    settings: Record<string, unknown>[]
   }
 >()
 
