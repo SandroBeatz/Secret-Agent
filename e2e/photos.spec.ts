@@ -29,12 +29,18 @@ test.describe('фото к вопросам', () => {
     expect(photos[0]).toMatchObject({ report_id: 'r-g1', question_id: 'x2' })
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 
-    // Просмотр и удаление.
+    // Просмотр: после закрытия фокус возвращается на фото.
+    await question.getByRole('button', { name: 'Открыть фото 2' }).click()
+    await page.keyboard.press('Escape')
+    await expect(question.getByRole('button', { name: 'Открыть фото 2' })).toBeFocused()
+
+    // Удаление: фокус переходит на соседнее фото.
     await question.getByRole('button', { name: 'Открыть фото 1' }).click()
     const dialog = page.getByRole('dialog', { name: 'Фото' })
     await expect(dialog.getByRole('img', { name: 'Фото' })).toBeVisible()
     await dialog.getByRole('button', { name: 'Удалить фото' }).click()
     await expect(question.getByRole('button', { name: /Открыть фото/ })).toHaveCount(1)
+    await expect(question.getByRole('button', { name: 'Открыть фото 1' })).toBeFocused()
     await expect.poll(() => serverVisits(page).photos.length).toBe(1)
     expect(serverVisits(page).files).toHaveLength(1)
 

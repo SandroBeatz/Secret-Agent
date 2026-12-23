@@ -18,6 +18,7 @@ const signed = new Map<string, { url: string; until: number }>()
 function usePhotoUrl(photo: Shown): string | null {
   const [url, setUrl] = useState<string | null>(null)
   const { online } = useOffline()
+  const path = photo.uploaded?.storage_path
   useEffect(() => {
     if (photo.local) {
       const objectUrl = URL.createObjectURL(photo.local.blob)
@@ -25,7 +26,7 @@ function usePhotoUrl(photo: Shown): string | null {
       setUrl(objectUrl)
       return () => URL.revokeObjectURL(objectUrl)
     }
-    const path = photo.uploaded!.storage_path
+    if (!path) return
     const cached = signed.get(path)
     if (cached && cached.until > Date.now()) return setUrl(cached.url)
     if (!online) return
@@ -41,7 +42,7 @@ function usePhotoUrl(photo: Shown): string | null {
     return () => {
       alive = false
     }
-  }, [photo.local, photo.uploaded, online])
+  }, [photo.local, path, online])
   return url
 }
 
@@ -65,6 +66,19 @@ export function QuestionPhotos({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<PhotoProblem | null>(null)
   const [open, setOpen] = useState<Shown | null>(null)
+  const strip = useRef<HTMLUListElement>(null)
+  const hintId = `photo-hint-${questionId}`
+
+  /** Окно снимается целиком, поэтому фокус возвращаем сами: на фото или на «Добавить». */
+  function closeView(focusId: string | null) {
+    setOpen(null)
+    requestAnimationFrame(() => {
+      const thumb = focusId
+        ? strip.current?.querySelector<HTMLElement>(`[data-photo="${focusId}"]`)
+        : null
+      ;(thumb ?? input.current)?.focus()
+    })
+  }
   const pending = localPhotosOf(taskId).filter((p) => p.questionId === questionId)
   const shown: Shown[] = [
     ...uploaded
@@ -87,11 +101,12 @@ export function QuestionPhotos({
 
   return (
     <div className="question-photos">
-      <ul className="photo-strip" aria-label={t('photos.list')}>
+      <ul ref={strip} className="photo-strip" aria-label={t('photos.list')}>
         {shown.map((photo, index) => (
           <li key={photo.id}>
             <PhotoThumb
               photo={photo}
+              id={photo.id}
               label={t('photos.open', { number: index + 1 })}
               onOpen={() => setOpen(photo)}
             />
@@ -105,6 +120,7 @@ export function QuestionPhotos({
               accept="image/*"
               multiple
               disabled={busy || disabled}
+              aria-describedby={required && shown.length === 0 ? hintId : undefined}
               className="visually-hidden"
               onChange={(event) => void add(event.target.files)}
             />
@@ -113,7 +129,11 @@ export function QuestionPhotos({
           </label>
         </li>
       </ul>
-      {required && shown.length === 0 && <p className="field-hint">{t('photos.requiredHint')}</p>}
+      {required && shown.length === 0 && (
+        <p id={hintId} className="field-hint">
+          {t('photos.requiredHint')}
+        </p>
+      )}
       {problem && (
         <p className="field-error" role="alert">
           {t(`photos.problems.${problem}`)}
@@ -122,10 +142,12 @@ export function QuestionPhotos({
       {open && (
         <PhotoDialog
           photo={open}
-          onClose={() => setOpen(null)}
+          onClose={() => closeView(open.id)}
           onDelete={() => {
             void removePhoto(taskId, open.id)
-            setOpen(null)
+            const index = shown.findIndex((p) => p.id === open.id)
+            const next = shown[index + 1] ?? shown[index - 1]
+            closeView(next?.id ?? null)
           }}
         />
       )}
@@ -133,11 +155,27 @@ export function QuestionPhotos({
   )
 }
 
-function PhotoThumb({ photo, label, onOpen }: { photo: Shown; label: string; onOpen: () => void }) {
+function PhotoThumb({
+  photo,
+  id,
+  label,
+  onOpen,
+}: {
+  photo: Shown
+  id: string
+  label: string
+  onOpen: () => void
+}) {
   const { t } = useTranslation()
   const url = usePhotoUrl(photo)
   return (
-    <button type="button" className="photo-thumb" aria-label={label} onClick={onOpen}>
+    <button
+      type="button"
+      className="photo-thumb"
+      data-photo={id}
+      aria-label={label}
+      onClick={onOpen}
+    >
       {url ? <img src={url} alt="" /> : <span className="photo-thumb-empty" aria-hidden="true" />}
       {photo.local && <span className="photo-thumb-local">{t('photos.onPhone')}</span>}
     </button>
@@ -155,6 +193,8 @@ function PhotoDialog({
 }) {
   const { t } = useTranslation()
   const url = usePhotoUrl(photo)
+  const { online } = useOffline()
+  const [broken, setBroken] = useState(false)
   return (
     <Dialog
       open
@@ -172,8 +212,19 @@ function PhotoDialog({
         </>
       }
     >
-      {url ? (
-        <img className="photo-full" src={url} alt={t('photos.viewTitle')} />
+      {url && !broken ? (
+        <img
+          className="photo-full"
+          src={url}
+          alt={t('photos.viewTitle')}
+          onError={() => setBroken(true)}
+        />
+      ) : broken ? (
+        <p className="muted">{t('photos.broken')}</p>
+      ) : online ? (
+        <div className="photo-full-loading" role="status" aria-label={t('photos.loading')}>
+          <Spinner />
+        </div>
       ) : (
         <p className="muted">{t('photos.unavailable')}</p>
       )}

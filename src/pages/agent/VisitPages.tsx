@@ -372,6 +372,8 @@ function Sections({ visit }: { visit: Visit }) {
                     {t('visit.sections.answers', { answered: p.answered, count: p.total })}
                     {p.notes.length > 0 &&
                       ` · ${t('visit.sections.missingNotes', { count: p.notes.length })}`}
+                    {p.photos.length > 0 &&
+                      ` · ${t('visit.sections.sectionPhotos', { count: p.photos.length })}`}
                   </span>
                 </span>
                 <Icon name="forward" size={16} />

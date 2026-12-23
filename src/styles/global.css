@@ -2011,7 +2011,7 @@ button.text-link {
 }
 
 .photo-add {
-  border: 2px dashed var(--line);
+  border: 2px dashed color-mix(in srgb, var(--muted) 55%, transparent);
   color: var(--muted);
   background: transparent;
 }
@@ -2033,4 +2033,16 @@ button.text-link {
   max-height: 60vh;
   margin: 0 auto;
   border-radius: var(--radius-inner);
+}
+
+.photo-full-loading {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+}
+
+.photo-thumb-local {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

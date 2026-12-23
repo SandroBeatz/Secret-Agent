@@ -69,9 +69,14 @@ const local = new Map<string, LocalPhoto[]>()
 /** Сколько фото задания отправлено в текущей отправке и сколько всего. */
 const uploads = new Map<string, { done: number; total: number }>()
 
+/** Стирание фото после выхода: новый вход ждёт его, иначе стёртое вернулось бы в очередь. */
+let clearing: Promise<unknown> = Promise.resolve()
+
 async function loadLocal() {
   const owner = user
   if (!owner) return
+  await clearing
+  if (user !== owner) return
   const list = await allLocalPhotos(owner).catch(() => [] as LocalPhoto[])
   if (user !== owner) return
   local.clear()
@@ -93,7 +98,10 @@ export function localPhotosOf(taskId: string): LocalPhoto[] {
 /** Фото задания на сервере, какими их знает телефон, без удалённых агентом. */
 export function currentPhotos(taskId: string, fallback: PhotoRef[] = []): PhotoRef[] {
   const deleted = new Set(draftOf(taskId).deletedPhotos?.map((p) => p.id))
-  return (cachedVisit(taskId)?.photos ?? fallback).filter((p) => !deleted.has(p.id))
+  const local = new Set(localPhotosOf(taskId).map((p) => p.id))
+  return uniquePhotos(cachedVisit(taskId)?.photos ?? fallback).filter(
+    (p) => !deleted.has(p.id) && !local.has(p.id),
+  )
 }
 
 /** Вопросы, к которым приложено хотя бы одно фото: на сервере или на телефоне. */
@@ -296,7 +304,7 @@ export function clearOffline() {
       // Хранилище закрыто.
     }
   }
-  void clearLocalPhotos(user).catch(() => undefined)
+  clearing = clearLocalPhotos(user).catch(() => undefined)
   local.clear()
   notify()
 }
@@ -508,15 +516,24 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
         .from('photos')
         .upsert(row, { onConflict: 'id', ignoreDuplicates: true })
       if (saved.error) return (failed(taskId, saved.error), false)
+      const ref = { id: photo.id, question_id: photo.questionId, storage_path: path }
+      progress.done += 1
+      if (!localPhotosOf(taskId).some((p) => p.id === photo.id)) {
+        // Агент удалил фото, пока оно загружалось: теперь удаляем и с сервера.
+        const draft = draftOf(taskId)
+        draft.deletedPhotos = [...(draft.deletedPhotos ?? []), ref]
+        saveDraft(taskId, draft)
+        continue
+      }
       await deleteLocalPhoto(photo.id).catch(() => undefined)
       local.set(
         taskId,
         localPhotosOf(taskId).filter((p) => p.id !== photo.id),
       )
-      rememberPhoto(taskId, { id: photo.id, question_id: photo.questionId, storage_path: path })
-      progress.done += 1
+      rememberPhoto(taskId, ref)
       notify()
     }
+    if (draftOf(taskId).deletedPhotos?.length) return await sendPhotos(taskId, reportId)
     return true
   } finally {
     uploads.delete(taskId)
@@ -527,7 +544,8 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
 /** Отказ хранилища, который повтор не исправит: нет прав, файл не того типа или размера. */
 function storageFinal(error: { statusCode?: string | number; status?: number }): VisitError | null {
   const status = Number(error.statusCode ?? error.status ?? 0)
-  if (status === 403 || status === 401) return 'forbidden'
+  // 401 — истёк вход: повторим после обновления токена.
+  if (status === 403) return 'forbidden'
   if (status === 400 || status === 413 || status === 415) return 'server'
   return null
 }
@@ -615,6 +633,8 @@ export function freshVisit(visit: Visit, mark: number): Visit {
         : visit.task
     result = { ...result, task, report: started.report }
   }
+  if (result.photos?.some((p) => removedPhotos.has(p.id)))
+    result = { ...result, photos: result.photos.filter((p) => !removedPhotos.has(p.id)) }
   const photos = (sentPhotos.get(visit.task.id) ?? []).filter((e) => e.tick > mark)
   if (photos.length > 0) {
     const known = new Set((result.photos ?? []).map((p) => p.id))
@@ -636,14 +656,25 @@ const sentReports = new Map<string, { report: VisitReport; tick: number }>()
 
 const sentPhotos = new Map<string, { photo: PhotoRef; tick: number }[]>()
 
+/** Фото, удалённые с сервера в этой вкладке: id не повторяются, ответ сервера, прочитанный
+ * до удаления, их не вернёт. */
+const removedPhotos = new Set<string>()
+
 function rememberPhoto(taskId: string, photo: PhotoRef) {
   tick += 1
   sentPhotos.set(taskId, [...(sentPhotos.get(taskId) ?? []), { photo, tick }])
   const visit = cachedVisit(taskId)
-  if (visit) cacheVisit({ ...visit, photos: [...(visit.photos ?? []), photo] })
+  if (visit) cacheVisit({ ...visit, photos: uniquePhotos([...(visit.photos ?? []), photo]) })
+}
+
+/** Фото без повторов по id. */
+export function uniquePhotos(photos: PhotoRef[]): PhotoRef[] {
+  const seen = new Set<string>()
+  return photos.filter((p) => !seen.has(p.id) && !!seen.add(p.id))
 }
 
 function forgetPhoto(taskId: string, photoId: string) {
+  removedPhotos.add(photoId)
   sentPhotos.set(
     taskId,
     (sentPhotos.get(taskId) ?? []).filter((entry) => entry.photo.id !== photoId),
@@ -754,6 +785,7 @@ export function resetOfflineForTests() {
   sent.clear()
   sentReports.clear()
   sentPhotos.clear()
+  removedPhotos.clear()
   local.clear()
   uploads.clear()
   memory.clear()

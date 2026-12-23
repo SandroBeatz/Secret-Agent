@@ -540,7 +540,7 @@ export async function fakeSupabase(page: Page) {
       return route.fulfill({ status: 201 })
     }
     if (url.pathname.startsWith('/storage/v1/object/sign/reports/')) {
-      return json(route, 200, { signedURL: '/storage/v1/object/public-e2e/photo.png' })
+      return json(route, 200, { signedURL: '/object/public-e2e/photo.png' })
     }
     if (url.pathname.startsWith('/storage/v1/object/public-e2e/')) {
       return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL })
