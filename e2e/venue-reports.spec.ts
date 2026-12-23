@@ -203,6 +203,49 @@ test('отчёт: текст, проверка, скрытое примечан�
   expect(axe.violations).toEqual([])
 })
 
+test('ИИ: черновик заменяет текст после подтверждения, без ключа — писать вручную', async ({
+  page,
+}) => {
+  await signInAs(page, 'admin')
+  const patches = await mock(page, { ...REPORT, summary: 'Старый текст', reviewed: true })
+  let answer: { status: number; body: unknown } = {
+    status: 200,
+    body: { summary: 'Балл вырос до 88%.', recommendations: '— Ускорить подачу меню' },
+  }
+  await page.route('**/functions/v1/venue-summary', (route) =>
+    json(route, answer.body, answer.status),
+  )
+  await page.goto('/admin/venue-reports/r1')
+
+  await page.getByRole('button', { name: 'Сгенерировать заново' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Заменить текст?' })
+  await dialog.getByRole('button', { name: 'Заменить' }).click()
+  await expect(page.getByRole('status')).toHaveText(
+    'Черновик готов: прочитайте, поправьте и отметьте «Текст проверен»',
+  )
+  await expect(page.getByLabel('Резюме', { exact: true })).toHaveValue('Балл вырос до 88%.')
+  await expect(page.getByLabel('Что улучшить')).toHaveValue('— Ускорить подачу меню')
+  // Новый текст ещё не проверен.
+  expect(patches.at(-1)).toMatchObject({
+    summary: 'Балл вырос до 88%.',
+    reviewed: false,
+    status: 'draft',
+  })
+  await expect(page.getByRole('checkbox', { name: 'Текст проверен' })).not.toBeChecked()
+
+  answer = { status: 503, body: { error: 'not_configured' } }
+  await page.getByRole('button', { name: 'Сгенерировать заново' }).click()
+  await page
+    .getByRole('dialog', { name: 'Заменить текст?' })
+    .getByRole('button', { name: 'Заменить' })
+    .click()
+  await expect(page.getByRole('alert')).toHaveText('ИИ пока не подключён. Напишите текст вручную.')
+  await expect(page.getByLabel('Резюме', { exact: true })).toHaveValue('Балл вырос до 88%.')
+
+  const axe = await new AxeBuilder({ page }).analyze()
+  expect(axe.violations).toEqual([])
+})
+
 test('отчёт: время визитов по желанию, один период', async ({ page }) => {
   await signInAs(page, 'admin')
   const patches = await mock(page)
