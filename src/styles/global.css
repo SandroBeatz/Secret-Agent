@@ -2550,3 +2550,109 @@ button.text-link {
     display: block;
   }
 }
+
+.payouts-card-sum,
+.history-card-number {
+  font-size: 32px;
+}
+
+.payouts-dock {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+}
+
+.payouts-dock .auth-notice {
+  margin: 0;
+  box-shadow: var(--shadow-float);
+}
+
+.payouts-selection {
+  box-shadow: var(--shadow-float);
+}
+
+/* Флажок нажимается по всей ячейке 44 × 44, а не только по квадрату. */
+.payouts-check .check {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  align-items: center;
+}
+
+.payouts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.payouts-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.payouts-item:first-child {
+  border-top: none;
+}
+
+.payouts-item-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.payouts-item-side {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+/* Список истории: одна карточка, строки с разделителями (макет AgentHistory). */
+.history-list.card {
+  display: flex;
+  gap: 0;
+  padding: 24px;
+}
+
+@media (max-width: 767px) {
+  .history-list.card {
+    padding: 20px;
+  }
+}
+
+.history-item {
+  flex-direction: row;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.history-item:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.history-item:last-child {
+  padding-bottom: 0;
+}
+
+.history-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 767px) {
+  .payouts-dock {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+
+  .payouts-card-sum,
+  .history-card-number {
+    font-size: 24px;
+  }
+}

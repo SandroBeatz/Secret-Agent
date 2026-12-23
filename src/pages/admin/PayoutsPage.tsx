@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { Badge, type BadgeTone } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { CheckField, SelectField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
-import { loadBoardPeriods, type BoardPeriod } from '../../lib/board'
+import { usePhone } from '../../lib/media'
 import {
   bishkekDay,
   formatDayShort,
@@ -14,11 +15,14 @@ import {
   formatPeriod,
 } from '../../lib/format'
 import {
+  defaultPeriod,
+  loadPayoutPeriods,
   loadRegister,
   markPayouts,
   overLimitOf,
   registerCsv,
   registerTotals,
+  type PayoutPeriod,
   type PayoutRow,
   type PayoutsError,
   type PayoutStatus,
@@ -26,8 +30,8 @@ import {
 
 type Load =
   | { state: 'loading' }
-  | { state: 'error'; error: PayoutsError | 'server' }
-  | { state: 'ready'; periods: BoardPeriod[]; rows: PayoutRow[] }
+  | { state: 'error'; error: PayoutsError }
+  | { state: 'ready'; periods: PayoutPeriod[]; rows: PayoutRow[] }
 
 type Filter = 'all' | PayoutStatus
 
@@ -40,27 +44,29 @@ export function PayoutsPage() {
   const { t } = useTranslation()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [periodId, setPeriodId] = useState<string | null>(null)
-  const [filter, setFilter] = useState<Filter>('all')
+  // Вкладка статуса в адресе: обновление страницы её не сбрасывает.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const status = searchParams.get('status') as Filter | null
+  const filter: Filter = status && FILTERS.includes(status) ? status : 'all'
+  const setFilter = (f: Filter) =>
+    setSearchParams(f === 'all' ? {} : { status: f }, { replace: true })
+  const phone = usePhone()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
   const latest = useRef(0)
+  // Период на момент ответа, а не нажатия: выбор могли сменить, пока шла отметка.
+  const periodRef = useRef<string | null>(null)
+  useEffect(() => {
+    periodRef.current = periodId
+  }, [periodId])
 
   const reload = useCallback(async (wanted: string | null) => {
     const call = ++latest.current
-    const periods = await loadBoardPeriods()
+    const periods = await loadPayoutPeriods()
     if (call !== latest.current) return
-    if (periods.error)
-      return setLoad({
-        state: 'error',
-        error:
-          periods.error === 'forbidden'
-            ? 'forbidden'
-            : periods.error === 'network'
-              ? 'network'
-              : 'server',
-      })
-    const period = periods.data.find((p) => p.id === wanted) ?? periods.data[0]
+    if (periods.error) return setLoad({ state: 'error', error: periods.error })
+    const period = periods.data.find((p) => p.id === wanted) ?? defaultPeriod(periods.data)
     if (!period) return setLoad({ state: 'ready', periods: [], rows: [] })
     const rows = await loadRegister(period.id)
     if (call !== latest.current) return
@@ -85,7 +91,7 @@ export function PayoutsPage() {
         text: t(result.error === 'network' ? 'payouts.errors.network' : 'payouts.errors.save'),
       })
     setSelected(new Set())
-    await reload(periodId)
+    await reload(periodRef.current)
     setNotice({
       tone: 'info',
       text: t(action === 'send' ? 'payouts.sentDone' : 'payouts.unsentDone', {
@@ -102,6 +108,46 @@ export function PayoutsPage() {
   const picked = rows.filter((r) => selected.has(r.id))
   const count = (f: Filter) =>
     f === 'all' ? rows.length : rows.filter((r) => r.status === f).length
+
+  const selectAll = (
+    <CheckField
+      label={t('payouts.selectAll')}
+      checked={pendingShown.length > 0 && pendingShown.every((r) => selected.has(r.id))}
+      onChange={(event) =>
+        setSelected(event.target.checked ? new Set(pendingShown.map((r) => r.id)) : new Set())
+      }
+    />
+  )
+
+  /** Флажок выплаты к отправке (только «К выплате»). */
+  const pick = (r: PayoutRow) =>
+    r.status === 'pending' ? (
+      <CheckField
+        label={t('payouts.select', { name: r.agent_name ?? '—' })}
+        checked={selected.has(r.id)}
+        onChange={(event) =>
+          setSelected((prev) => {
+            const next = new Set(prev)
+            if (event.target.checked) next.add(r.id)
+            else next.delete(r.id)
+            return next
+          })
+        }
+      />
+    ) : null
+
+  /** Действие в строке: отметить отправленной или снять ошибочную отметку. */
+  const action = (r: PayoutRow) =>
+    r.status === 'pending' || r.status === 'sent' ? (
+      <Button
+        size={phone ? 'md' : 'sm'}
+        variant="secondary"
+        disabled={busy}
+        onClick={() => void mark([r.id], r.status === 'pending' ? 'send' : 'unsend')}
+      >
+        {t(r.status === 'pending' ? 'payouts.markOne' : 'payouts.unmark')}
+      </Button>
+    ) : null
 
   function exportCsv() {
     const csv = registerCsv(
@@ -129,7 +175,8 @@ export function PayoutsPage() {
     link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     link.download = `payouts-${period?.starts_on ?? 'period'}.csv`
     link.click()
-    URL.revokeObjectURL(link.href)
+    // Сразу освобождать ссылку нельзя: часть браузеров начинает скачивание позже.
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
 
   return (
@@ -147,6 +194,7 @@ export function PayoutsPage() {
             <SelectField
               label={t('payouts.period')}
               value={periodId ?? ''}
+              disabled={busy}
               onChange={(event) => {
                 setSelected(new Set())
                 setNotice(null)
@@ -201,15 +249,6 @@ export function PayoutsPage() {
             </div>
           </section>
 
-          {notice && (
-            <p
-              className={`auth-notice ${notice.tone === 'error' ? 'auth-notice-error' : 'auth-notice-info'}`}
-              role={notice.tone === 'error' ? 'alert' : 'status'}
-            >
-              {notice.text}
-            </p>
-          )}
-
           <section className="card stack-tight">
             <Tabs
               label={t('payouts.filterLabel')}
@@ -223,33 +262,34 @@ export function PayoutsPage() {
                 setSelected(new Set())
               }}
             >
-              {picked.length > 0 && (
-                <div className="payouts-selection" role="status">
-                  <span>
-                    {t('payouts.selected', {
-                      count: picked.length,
-                      sum: formatMoney(picked.reduce((s, r) => s + r.amount, 0)),
-                    })}
-                  </span>
-                  <Button
-                    disabled={busy}
-                    onClick={() =>
-                      void mark(
-                        picked.map((r) => r.id),
-                        'send',
-                      )
-                    }
-                  >
-                    {t('payouts.markSent')}
-                  </Button>
-                </div>
-              )}
               {shown.length === 0 ? (
                 <EmptyState
                   icon="card"
                   title={t(rows.length === 0 ? 'payouts.empty' : 'payouts.emptyFilter')}
                   text={t(rows.length === 0 ? 'payouts.emptyText' : 'payouts.emptyFilterText')}
                 />
+              ) : phone ? (
+                <>
+                  {pendingShown.length > 0 && selectAll}
+                  <ul className="payouts-list" aria-label={t('payouts.title')}>
+                    {shown.map((r) => (
+                      <li key={r.id} className="payouts-item">
+                        <span className="payouts-check">{pick(r)}</span>
+                        <span className="payouts-item-main">
+                          <strong>{r.agent_name ?? '—'}</strong>
+                          <span className="muted">
+                            {r.brand_name} · {r.address}
+                          </span>
+                        </span>
+                        <span className="payouts-item-side">
+                          <strong>{formatNumber(r.amount)}</strong>
+                          <Badge tone={TONES[r.status]}>{t(`payouts.status.${r.status}`)}</Badge>
+                          {action(r)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : (
                 <div
                   className="table-wrap"
@@ -262,20 +302,7 @@ export function PayoutsPage() {
                     <thead>
                       <tr>
                         <th scope="col" className="payouts-check">
-                          {pendingShown.length > 0 && (
-                            <CheckField
-                              className="payouts-check-all"
-                              label={t('payouts.selectAll')}
-                              checked={pendingShown.every((r) => selected.has(r.id))}
-                              onChange={(event) =>
-                                setSelected(
-                                  event.target.checked
-                                    ? new Set(pendingShown.map((r) => r.id))
-                                    : new Set(),
-                                )
-                              }
-                            />
-                          )}
+                          {pendingShown.length > 0 && selectAll}
                         </th>
                         <th scope="col">{t('payouts.col.agent')}</th>
                         <th scope="col" className="wide-only">
@@ -296,23 +323,7 @@ export function PayoutsPage() {
                     <tbody>
                       {shown.map((r) => (
                         <tr key={r.id}>
-                          <td className="payouts-check">
-                            {r.status === 'pending' && (
-                              <CheckField
-                                label={t('payouts.select', { name: r.agent_name ?? '—' })}
-                                className="payouts-check-one"
-                                checked={selected.has(r.id)}
-                                onChange={(event) =>
-                                  setSelected((prev) => {
-                                    const next = new Set(prev)
-                                    if (event.target.checked) next.add(r.id)
-                                    else next.delete(r.id)
-                                    return next
-                                  })
-                                }
-                              />
-                            )}
-                          </td>
+                          <td className="payouts-check">{pick(r)}</td>
                           <th scope="row">
                             {r.agent_name ?? '—'}
                             <span className="muted payouts-row-sub">
@@ -339,26 +350,7 @@ export function PayoutsPage() {
                               <Badge tone={TONES[r.status]}>
                                 {t(`payouts.status.${r.status}`)}
                               </Badge>
-                              {r.status === 'pending' && (
-                                <Button
-                                  size="sm"
-                                  variant="light"
-                                  disabled={busy}
-                                  onClick={() => void mark([r.id], 'send')}
-                                >
-                                  {t('payouts.markOne')}
-                                </Button>
-                              )}
-                              {r.status === 'sent' && (
-                                <Button
-                                  size="sm"
-                                  variant="light"
-                                  disabled={busy}
-                                  onClick={() => void mark([r.id], 'unsend')}
-                                >
-                                  {t('payouts.unmark')}
-                                </Button>
-                              )}
+                              {action(r)}
                             </span>
                           </td>
                         </tr>
@@ -382,9 +374,43 @@ export function PayoutsPage() {
                   </table>
                 </div>
               )}
+              {/* Полоса выбора и итог отметки прилипают к низу экрана: не надо листать наверх. */}
+              {(picked.length > 0 || notice) && (
+                <div className="payouts-dock">
+                  {notice && (
+                    <p
+                      className={`auth-notice ${notice.tone === 'error' ? 'auth-notice-error' : 'auth-notice-info'}`}
+                      role={notice.tone === 'error' ? 'alert' : 'status'}
+                    >
+                      {notice.text}
+                    </p>
+                  )}
+                  {picked.length > 0 && (
+                    <div className="payouts-selection">
+                      <span role="status">
+                        {t('payouts.selected', {
+                          count: picked.length,
+                          sum: formatMoney(picked.reduce((s, r) => s + r.amount, 0)),
+                        })}
+                      </span>
+                      <Button
+                        disabled={busy}
+                        onClick={() =>
+                          void mark(
+                            picked.map((r) => r.id),
+                            'send',
+                          )
+                        }
+                      >
+                        {t('payouts.markSent')}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
             </Tabs>
-            <p className="muted">{t('payouts.note')}</p>
           </section>
+          <p className="muted">{t('payouts.note')}</p>
         </>
       )}
     </>

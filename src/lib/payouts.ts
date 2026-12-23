@@ -11,6 +11,7 @@ export type PayoutStatus = 'pending' | 'sent' | 'received'
 export interface PayoutRow {
   id: string
   assignment_id: string
+  agent_id: string
   agent_name: string | null
   brand_name: string
   address: string
@@ -51,6 +52,25 @@ function payoutsError(error: { code?: string; message?: string }): PayoutsError 
   return kind === 'forbidden' || kind === 'network' ? kind : 'server'
 }
 
+export interface PayoutPeriod {
+  id: string
+  starts_on: string
+  ends_on: string
+  /** Сколько выплат периода ещё не отправлено. */
+  pending: number
+}
+
+export async function loadPayoutPeriods(): Promise<Result<PayoutPeriod[]>> {
+  const { data, error } = await getSupabase().rpc('payout_periods')
+  if (error) return { data: null, error: payoutsError(error) }
+  return { data: (data ?? []) as PayoutPeriod[], error: null }
+}
+
+/** Что открыть первым: самый старый период с неотправленными выплатами, иначе самый новый. */
+export function defaultPeriod(periods: readonly PayoutPeriod[]): PayoutPeriod | undefined {
+  return periods.filter((p) => p.pending > 0).at(-1) ?? periods[0]
+}
+
 export async function loadRegister(period: string): Promise<Result<PayoutRow[]>> {
   const { data, error } = await getSupabase().rpc('payouts_register', { period })
   if (error) return { data: null, error: payoutsError(error) }
@@ -88,7 +108,7 @@ export function registerTotals(rows: readonly PayoutRow[]) {
     // «Отправлено» — всё, что ушло агентам, включая подтверждённое.
     sent: {
       amount: sum(rows.filter((r) => r.status !== 'pending')),
-      unconfirmed: new Set(sent.map((r) => r.agent_name)).size,
+      unconfirmed: new Set(sent.map((r) => r.agent_id)).size,
     },
     over: { amount: over.reduce((s, r) => s + overLimitOf(r), 0), count: over.length },
     receipts: rows.reduce((s, r) => s + (r.receipt_amount ?? 0), 0),
@@ -112,7 +132,8 @@ export function registerCsv(
   cell: (row: PayoutRow) => readonly (string | number)[],
 ): string {
   const quote = (v: string | number) => {
-    const text = String(v)
+    // Текст, начинающийся с = + - @, Excel принял бы за формулу: ставим апостроф.
+    const text = typeof v === 'string' && /^[=+\-@]/.test(v) ? `'${v}` : String(v)
     return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
   }
   const lines = [head, ...rows.map(cell)].map((line) => line.map(quote).join(';'))

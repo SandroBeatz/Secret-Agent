@@ -1091,10 +1091,15 @@ export type Database = {
         Args: { action: string; payouts: string[] }
         Returns: number
       }
+      payout_periods: {
+        Args: never
+        Returns: { ends_on: string; id: string; pending: number; starts_on: string }[]
+      }
       payouts_register: {
         Args: { period: string }
         Returns: {
           address: string
+          agent_id: string
           agent_name: string | null
           amount: number
           assignment_id: string

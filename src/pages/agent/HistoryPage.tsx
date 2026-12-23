@@ -36,6 +36,7 @@ export function HistoryPage() {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
 
   const reload = useCallback(async () => {
     const result = await loadHistory()
@@ -55,6 +56,7 @@ export function HistoryPage() {
     if (!visit.payout_id) return
     setBusy(visit.payout_id)
     setError(null)
+    setDone(false)
     const result = await markPayouts([visit.payout_id], 'receive')
     setBusy(null)
     if (result.error)
@@ -62,6 +64,7 @@ export function HistoryPage() {
         t(result.error === 'network' ? 'history.errors.network' : 'history.errors.save'),
       )
     await reload()
+    setDone(true)
   }
 
   const visits = load.state === 'ready' ? load.visits : []
@@ -113,6 +116,9 @@ export function HistoryPage() {
               {error}
             </p>
           )}
+          <p className={done ? 'auth-notice auth-notice-info' : 'visually-hidden'} role="status">
+            {done ? t('history.confirmed') : ''}
+          </p>
 
           {sent.map((v) => (
             <section
@@ -137,12 +143,12 @@ export function HistoryPage() {
             </section>
           ))}
 
-          <ul className="history-list" aria-label={t('history.list')}>
+          <ul className="card history-list" aria-label={t('history.list')}>
             {visits.map((v) => {
               const key = payKey(v)
               const percent = percentOf(v)
               return (
-                <li key={v.id} className="card history-item">
+                <li key={v.id} className="history-item">
                   <div className="history-item-main">
                     <strong>
                       {v.brand_name} · {v.address}

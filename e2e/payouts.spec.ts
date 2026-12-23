@@ -24,6 +24,7 @@ function fakePayouts(page: Page) {
       {
         ...base,
         id: 'p1',
+        agent_id: 'd1',
         agent_name: 'Данияр К.',
         receipt_amount: 1450,
         amount: 1450,
@@ -32,6 +33,7 @@ function fakePayouts(page: Page) {
       {
         ...base,
         id: 'p2',
+        agent_id: 'd2',
         agent_name: 'Бекзат Т.',
         receipt_amount: 2340,
         amount: 2000,
@@ -40,6 +42,7 @@ function fakePayouts(page: Page) {
       {
         ...base,
         id: 'p3',
+        agent_id: 'd3',
         agent_name: 'Айжан Б.',
         receipt_amount: 1700,
         amount: 1700,
@@ -51,14 +54,13 @@ function fakePayouts(page: Page) {
   void page.route('**/rest/v1/rpc/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace('/rest/v1/rpc/', '')
     const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>
-    if (path === 'board_periods')
+    if (path === 'payout_periods')
       return json(route, [
         {
           id: 'per1',
           starts_on: '2026-02-01',
           ends_on: '2026-02-15',
-          deadline: '2026-02-17T18:00:00Z',
-          overdue: 0,
+          pending: 2,
         },
       ])
     if (path === 'payouts_register') return json(route, state.rows)
@@ -140,7 +142,7 @@ test.describe('выплаты', () => {
     fakePayouts(page)
     await page.goto('/admin/payouts')
     const download = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Excel' }).click()
+    await page.getByRole('button', { name: 'Выгрузить в Excel' }).click()
     expect((await download).suggestedFilename()).toBe('payouts-2026-02-01.csv')
   })
 

@@ -8,6 +8,7 @@
 create function public.payouts_register(period uuid) returns table (
   id uuid,
   assignment_id uuid,
+  agent_id uuid,
   agent_name text,
   brand_name text,
   address text,
@@ -26,7 +27,7 @@ begin
     raise exception 'Нет права вести выплаты' using errcode = '42501';
   end if;
   return query
-  select pay.id, a.id, ag.full_name, b.name, l.address, c.name,
+  select pay.id, a.id, pay.agent_id, ag.full_name, b.name, l.address, c.name,
     coalesce(rep.visit_started_at, rep.submitted_at), rep.receipt_amount, a.check_limit,
     pay.amount, pay.status, pay.sent_at, pay.received_at
   from public.payouts pay
@@ -44,6 +45,38 @@ revoke execute on function public.payouts_register(uuid) from public, anon;
 grant execute on function public.payouts_register(uuid) to authenticated;
 
 
+-- Периоды реестра: текущий и все, где есть выплаты. Новые сверху; pending — сколько ещё
+-- не отправлено (по нему экран выбирает, что открыть первым).
+create function public.payout_periods() returns table (
+  id uuid,
+  starts_on date,
+  ends_on date,
+  pending integer
+)
+language plpgsql security definer set search_path = '' as $$
+declare
+  current_period public.periods;
+begin
+  if not public.has_permission('payouts.manage') then
+    raise exception 'Нет права вести выплаты' using errcode = '42501';
+  end if;
+  current_period := public.ensure_period((now() at time zone 'Asia/Bishkek')::date);
+  return query
+  select p.id, p.starts_on, p.ends_on,
+    (select count(*)::integer from public.payouts pay
+     join public.assignments a on a.id = pay.assignment_id
+     where a.period_id = p.id and pay.status = 'pending')
+  from public.periods p
+  where p.id = current_period.id
+     or exists (select 1 from public.payouts pay
+                join public.assignments a on a.id = pay.assignment_id where a.period_id = p.id)
+  order by p.starts_on desc;
+end $$;
+
+revoke execute on function public.payout_periods() from public, anon;
+grant execute on function public.payout_periods() to authenticated;
+
+
 -- Отметки выплат. send: «К выплате → Отправлено» (админ, пачкой); unsend: отмена ошибочной
 -- отметки «Отправлено → К выплате» (админ); receive: «Отправлено → Получено» (агент, только
 -- свои). Выплаты в другом статусе пропускаются. Возвращает, сколько выплат изменилось.
@@ -52,14 +85,14 @@ language plpgsql security definer set search_path = '' as $$
 declare
   changed integer;
 begin
+  if action is null or action not in ('send', 'unsend', 'receive') then
+    raise exception 'Неизвестное действие с выплатой' using errcode = '23514', hint = 'invalid_action';
+  end if;
   if action in ('send', 'unsend') and not public.has_permission('payouts.manage') then
     raise exception 'Нет права вести выплаты' using errcode = '42501';
   end if;
   if action = 'receive' and not public.has_permission('reports.fill') then
     raise exception 'Подтвердить получение может только агент' using errcode = '42501';
-  end if;
-  if action not in ('send', 'unsend', 'receive') then
-    raise exception 'Неизвестное действие с выплатой' using errcode = '23514', hint = 'invalid_action';
   end if;
 
   update public.payouts p set
