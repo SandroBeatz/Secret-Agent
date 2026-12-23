@@ -93,7 +93,8 @@ beforeAll(() => {
   }
 })
 
-describe('PDF отчёта заведению', () => {
+// Встраивание шрифтов и десятков фото на медленной машине CI занимает больше 5 секунд.
+describe('PDF отчёта заведению', { timeout: 30_000 }, () => {
   it('свойства файла: заведение и месяц, без агента и без pdf-lib', async () => {
     const bytes = await buildVenuePdf(t, report(), assets)
     const doc = await PDFDocument.load(bytes, { updateMetadata: false })

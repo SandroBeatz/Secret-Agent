@@ -379,9 +379,10 @@ reset role;
 create temp view public_tables as
   select c.oid, c.relname from pg_class c
   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r';
--- Таблицы только для сервера (приглашения агентов): клиенту закрыты целиком.
+-- Таблицы только для сервера (приглашения агентов, расход ИИ): клиенту закрыты целиком.
 create temp view server_only_tables as
-  select oid, relname from public_tables where relname in ('agent_invites', 'invite_attempts');
+  select oid, relname from public_tables
+  where relname in ('agent_invites', 'invite_attempts', 'ai_usage');
 select pg_temp.ok(not exists (
   select 1 from public_tables where not has_table_privilege('authenticated', oid, 'select')
     and oid not in (select oid from server_only_tables)
