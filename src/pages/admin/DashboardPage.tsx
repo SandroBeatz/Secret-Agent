@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { SelectField } from '../../components/Field'
@@ -11,7 +11,7 @@ import {
   defaultAnalyticsPeriod,
   delta,
   fewData,
-  LOW_PERCENT,
+  percentTone,
   MIN_REPORTS,
   loadAnalyticsPeriods,
   loadFilterOptions,
@@ -28,14 +28,9 @@ import {
   type QuestionScore,
   type TrendPoint,
 } from '../../lib/analytics'
-import {
-  formatDelta,
-  formatNumber,
-  formatPercent,
-  formatPeriodYear,
-  formatPeriodShort,
-} from '../../lib/format'
+import { formatDelta, formatNumber, formatPercent, formatPeriodYear } from '../../lib/format'
 import { usePhone } from '../../lib/media'
+import { Problems, Trend } from './analyticsParts'
 
 interface Data {
   overview: Overview
@@ -57,7 +52,6 @@ interface Options {
 }
 
 /** Сколько худших вопросов показать в «Где проседает сеть». */
-const PROBLEMS = 5
 
 /** Дашборд сети (#32): сводка периода, рейтинг локаций, системы, проблемные места, динамика. */
 export function DashboardPage() {
@@ -219,6 +213,7 @@ export function DashboardPage() {
             // Новые фильтры — свёрнутый заново рейтинг.
             key={`${period}|${city}|${brand}`}
             data={load.data}
+            period={period!}
             filtered={filtered}
             view={params.get('view') === 'categories' ? 'categories' : 'total'}
             onView={(v) => setFilter('view', v === 'total' ? '' : v)}
@@ -233,11 +228,13 @@ type View = 'total' | 'categories'
 
 function Dashboard({
   data,
+  period,
   filtered,
   view,
   onView,
 }: {
   data: Data
+  period: string
   filtered: boolean
   view: View
   onView: (view: View) => void
@@ -258,6 +255,7 @@ function Dashboard({
           <div className="dashboard-row">
             <Rating
               locations={data.locations}
+              period={period}
               categories={overview.categories}
               view={view}
               onView={onView}
@@ -265,8 +263,12 @@ function Dashboard({
             <Categories categories={overview.categories} />
           </div>
           <div className="dashboard-row">
-            <Problems questions={data.questions} />
-            <Trend points={data.trend} />
+            <Problems
+              questions={data.questions}
+              title={t('dashboard.problems')}
+              lead={t('dashboard.problemsLead')}
+            />
+            <Trend points={data.trend} title={t('dashboard.trend')} />
           </div>
         </>
       )}
@@ -406,21 +408,18 @@ function Averages({ overview }: { overview: Overview }) {
   )
 }
 
-function percentTone(value: number | null, best: boolean) {
-  if (value !== null && value < LOW_PERCENT) return 'danger'
-  return best ? 'teal' : 'neutral'
-}
-
 /** Сколько строк рейтинга видно сразу; остальные — по кнопке. */
 const RATING_ROWS = 10
 
 function Rating({
   locations,
   categories,
+  period,
   view,
   onView,
 }: {
   locations: LocationScore[]
+  period: string
   categories: CategoryAverage[]
   view: View
   onView: (view: View) => void
@@ -437,6 +436,7 @@ function Rating({
   }, [all])
   const reveal = (i: number) => (all && i === limit ? { ref: firstNew, tabIndex: -1 } : {})
   const name = (l: LocationScore) => `${l.brand_name} · ${l.address}`
+  const href = (l: LocationScore) => `/admin/locations/${l.location_id}?period=${period}`
   // Категория, по которой в периоде нет данных, дала бы колонку из одних прочерков.
   const shownCategories = categories.filter((c) => c.percent !== null)
   const total = (l: LocationScore) => (
@@ -467,7 +467,9 @@ function Rating({
                 {l.place}
               </span>
               <span className="dashboard-list-text">
-                <strong>{name(l)}</strong>
+                <strong>
+                  <Link to={href(l)}>{name(l)}</Link>
+                </strong>
                 <span className="muted small">{l.city_name}</span>
               </span>
               {total(l)}
@@ -506,7 +508,9 @@ function Rating({
                 return (
                   <tr key={l.location_id} {...reveal(i)}>
                     <td className="num">{l.place}</td>
-                    <th scope="row">{name(l)}</th>
+                    <th scope="row">
+                      <Link to={href(l)}>{name(l)}</Link>
+                    </th>
                     <td className="muted">{l.city_name}</td>
                     {view === 'categories' &&
                       shownCategories.map((c) => (
@@ -592,104 +596,6 @@ function Categories({ categories }: { categories: CategoryAverage[] }) {
           {weakest.low > 0 && t('dashboard.lowIn', { low: weakest.low, count: weakest.locations })}
         </p>
       )}
-    </section>
-  )
-}
-
-function Problems({ questions }: { questions: QuestionScore[] }) {
-  const { t } = useTranslation()
-  // Вопросы, где кто-то недобрал: на 100% проседать нечему.
-  const worst = questions.filter((q) => q.percent !== null && q.percent < 100).slice(0, PROBLEMS)
-  if (worst.length === 0) return null
-  return (
-    <section className="card dashboard-card" aria-labelledby="problems-title">
-      <h2 id="problems-title">{t('dashboard.problems')}</h2>
-      <p className="muted small">{t('dashboard.problemsLead')}</p>
-      <ul className="dashboard-problems" role="list">
-        {worst.map((q) => (
-          <li key={q.lineage_id} className="dashboard-problem">
-            <Badge>{q.category_code}</Badge>
-            <span className="dashboard-problem-text">
-              {q.question_text}
-              {q.low_locations > 0 && (
-                <span className="muted small">
-                  {t('dashboard.problemLow', { low: q.low_locations, count: q.locations })}
-                </span>
-              )}
-              {fewData(q.answers) && (
-                <span className="muted small">
-                  {t('dashboard.fewData', { count: q.answers, min: MIN_REPORTS })}
-                </span>
-              )}
-            </span>
-            <span
-              className={
-                q.percent !== null && q.percent < LOW_PERCENT
-                  ? 'dashboard-problem-value is-low'
-                  : 'dashboard-problem-value'
-              }
-            >
-              {formatPercent(q.percent)}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-function Trend({ points }: { points: TrendPoint[] }) {
-  const { t } = useTranslation()
-  // Одна точка ничего не говорит о динамике.
-  if (points.filter((p) => p.percent !== null).length < 2) return null
-  const last = points.at(-1)!
-  return (
-    <section className="card dashboard-card" aria-labelledby="trend-title">
-      <div className="dashboard-card-head">
-        <h2 id="trend-title">{t('dashboard.trend')}</h2>
-        <span className="muted small">{t('dashboard.trendLead')}</span>
-      </div>
-      <ul className="dashboard-bars dashboard-trend" role="list">
-        {points.map((p) => {
-          const label = formatPeriodShort(p.starts_on)
-          const isLast = p === last
-          return (
-            <li
-              key={p.period_id}
-              className="dashboard-bar"
-              aria-label={
-                p.percent === null
-                  ? t('dashboard.trendEmpty', { period: formatPeriodYear(p.starts_on, p.ends_on) })
-                  : t('dashboard.trendPoint', {
-                      period: formatPeriodYear(p.starts_on, p.ends_on),
-                      percent: formatPercent(p.percent),
-                    })
-              }
-            >
-              <span
-                className={isLast ? 'dashboard-bar-value strong-badge' : 'dashboard-bar-value'}
-                aria-hidden="true"
-              >
-                {formatPercent(p.percent)}
-              </span>
-              <span
-                className={[
-                  'dashboard-bar-fill',
-                  isLast && 'is-best',
-                  p.percent === null && 'is-empty',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                style={{ height: `${Math.max(4, p.percent ?? 0)}%` }}
-                aria-hidden="true"
-              />
-              <span className={isLast ? 'small strong' : 'muted small'} aria-hidden="true">
-                {label}
-              </span>
-            </li>
-          )
-        })}
-      </ul>
     </section>
   )
 }

@@ -1257,6 +1257,10 @@ export type Database = {
         Args: { period: string; city?: string; brand?: string }
         Returns: Json
       }
+      analytics_location: {
+        Args: { location: string; period: string; size?: number }
+        Returns: Json
+      }
       analytics_locations: {
         Args: { period: string; city?: string; brand?: string }
         Returns: {

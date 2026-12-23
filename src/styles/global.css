@@ -3179,3 +3179,140 @@ button.text-link {
 .dashboard-venue {
   gap: 8px;
 }
+
+/* ─── Карточка локации (#33) ─────────────────────────────────────────────── */
+
+.location-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.location-card.is-refreshing {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+
+.location-card .dashboard-card {
+  flex: none;
+}
+
+.location-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.location-card-main,
+.location-card-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .location-card {
+    grid-template-columns: minmax(0, 1.8fr) minmax(320px, 1fr);
+  }
+}
+
+.location-card-place {
+  margin: 0;
+  align-self: center;
+}
+
+.location-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.location-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+
+.location-bar-label {
+  overflow-wrap: anywhere;
+}
+
+.location-bar .is-low {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.location-bar-track {
+  grid-column: 1 / -1;
+  height: 8px;
+  border-radius: var(--radius-badge);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.location-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--teal);
+}
+
+.location-bar-fill.is-low {
+  background: var(--danger-ink);
+}
+
+.location-note,
+.location-report {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.location-note:last-child,
+.location-report:last-child {
+  border-bottom: none;
+}
+
+.location-note p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.location-note a {
+  color: inherit;
+}
+
+.location-report {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.location-report a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  justify-content: center;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.location-report a:hover .strong {
+  text-decoration: underline;
+}
+
+.location-report.is-current .strong {
+  color: var(--teal-ink);
+}
