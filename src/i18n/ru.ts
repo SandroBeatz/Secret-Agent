@@ -1227,6 +1227,7 @@ export const ru = {
     rating: 'Рейтинг локаций',
     ratingView: 'Вид рейтинга',
     showAll: 'Показать все {{count}}',
+    toPrevious: 'к прошлому периоду',
     currency: 'сом',
     byCity: 'Средний балл по городам',
     byBrand: 'Средний балл по брендам',

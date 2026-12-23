@@ -389,7 +389,12 @@ function Averages({ overview }: { overview: Overview }) {
                       </span>
                     )}
                   </span>
-                  {change !== null && <span className="muted small">{formatDelta(change)}</span>}
+                  {change !== null && (
+                    <span className="muted small">
+                      {formatDelta(change)}
+                      <span className="visually-hidden"> {t('dashboard.toPrevious')}</span>
+                    </span>
+                  )}
                   <Badge tone={percentTone(i.percent, false)}>{formatPercent(i.percent)}</Badge>
                 </li>
               )
@@ -423,7 +428,14 @@ function Rating({
   const { t } = useTranslation()
   const phone = usePhone()
   const [all, setAll] = useState(false)
-  const rows = all ? locations : locations.slice(0, phone ? 5 : RATING_ROWS)
+  const limit = phone ? 5 : RATING_ROWS
+  const rows = all ? locations : locations.slice(0, limit)
+  // После «Показать все» фокус встаёт на первую раскрытую строку, а не теряется вместе с кнопкой.
+  const firstNew = useRef<HTMLLIElement & HTMLTableRowElement>(null)
+  useEffect(() => {
+    if (all) firstNew.current?.focus()
+  }, [all])
+  const reveal = (i: number) => (all && i === limit ? { ref: firstNew, tabIndex: -1 } : {})
   const name = (l: LocationScore) => `${l.brand_name} · ${l.address}`
   // Категория, по которой в периоде нет данных, дала бы колонку из одних прочерков.
   const shownCategories = categories.filter((c) => c.percent !== null)
@@ -448,8 +460,8 @@ function Rating({
       </div>
       {phone ? (
         <ol className="list dashboard-list">
-          {rows.map((l) => (
-            <li key={l.location_id} className="dashboard-list-item">
+          {rows.map((l, i) => (
+            <li key={l.location_id} className="dashboard-list-item" {...reveal(i)}>
               <span className="dashboard-place">
                 <span className="visually-hidden">{t('dashboard.place')} </span>
                 {l.place}
@@ -489,10 +501,10 @@ function Rating({
               </tr>
             </thead>
             <tbody>
-              {rows.map((l) => {
+              {rows.map((l, i) => {
                 const change = delta(l.percent, l.previous)
                 return (
-                  <tr key={l.location_id}>
+                  <tr key={l.location_id} {...reveal(i)}>
                     <td className="num">{l.place}</td>
                     <th scope="row">{name(l)}</th>
                     <td className="muted">{l.city_name}</td>
