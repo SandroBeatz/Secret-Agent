@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
@@ -66,6 +66,7 @@ function FormShell({
   const [initial] = useState(() => JSON.stringify(values))
   const [leaving, setLeaving] = useState(false)
   const dirty = JSON.stringify(values) !== initial
+  const formRef = useRef<HTMLFormElement>(null)
 
   function message(error: CatalogError) {
     if (error === 'in_use' || error === 'duplicate' || error === 'invalid') {
@@ -74,10 +75,20 @@ function FormShell({
     return t(`catalog.errors.${error}`)
   }
 
-  /** Esc, фон или «Отмена»: с изменёнными полями сначала спрашиваем. */
+  /**
+   * Esc, фон или «Отмена»: с изменёнными полями сначала спрашиваем. Пока вопрос на экране,
+   * повторный Esc или клик по фону ничего не делают: закрыть можно только явной кнопкой.
+   */
   function requestClose() {
-    if (dirty && !leaving) setLeaving(true)
-    else onClose()
+    if (!dirty) return onClose()
+    if (leaving) return
+    setLeaving(true)
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('.leave-stay')?.focus())
+  }
+
+  function stay() {
+    setLeaving(false)
+    formRef.current?.querySelector<HTMLElement>('input, select, textarea')?.focus()
   }
 
   async function run(kind: 'save' | 'delete', form?: HTMLFormElement) {
@@ -111,7 +122,7 @@ function FormShell({
       onClose={requestClose}
       title={name ? `${title}: ${name}` : t(`catalog.add.${table}`)}
     >
-      <form className="stack" onSubmit={submit} noValidate>
+      <form ref={formRef} className="stack" onSubmit={submit} noValidate>
         {children}
         {name && deleteBlocked && <p className="field-hint">{deleteBlocked}</p>}
         {confirm && name && (
@@ -131,7 +142,7 @@ function FormShell({
               <Button variant="danger" size="sm" onClick={onClose}>
                 {t('catalog.leaveSure')}
               </Button>
-              <Button variant="light" size="sm" onClick={() => setLeaving(false)}>
+              <Button variant="light" size="sm" className="leave-stay" onClick={stay}>
                 {t('catalog.leaveStay')}
               </Button>
             </div>

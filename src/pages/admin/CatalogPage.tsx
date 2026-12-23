@@ -379,8 +379,9 @@ function BrandsTable({ catalog, onEdit }: TableProps) {
           id: b.id,
           title: b.name,
           lines: [
-            `${questionnaireOf(b)} · ${formatMoney(b.check_limit)}`,
-            requirements(b),
+            t('catalog.cardQuestionnaire', { name: questionnaireOf(b) }),
+            t('catalog.cardLimit', { sum: formatMoney(b.check_limit) }),
+            t('catalog.cardRequirements', { list: requirements(b) }),
             t('catalog.locationsCount', { count: locations(b) }),
           ],
         }))}

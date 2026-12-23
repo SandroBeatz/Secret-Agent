@@ -341,6 +341,21 @@ html:has(.dialog[open]) {
   width: min(640px, calc(100% - 32px));
 }
 
+/* Длинная форма прокручивается внутри окна, а кнопки остаются внизу на виду. */
+.dialog {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.dialog form > .dialog-actions {
+  position: sticky;
+  bottom: -24px;
+  margin-bottom: -24px;
+  /* 24px уходят под нижний отступ окна, видимый зазор под кнопками — 16px. */
+  padding: 12px 0 40px;
+  background: var(--card);
+}
+
 .dialog::backdrop {
   background: var(--scrim);
 }
