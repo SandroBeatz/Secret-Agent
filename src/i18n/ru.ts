@@ -1312,16 +1312,10 @@ export const ru = {
         text: '{{agent}} так и не принял приглашение. Отправьте новую ссылку',
       },
       task_assigned: { title: 'Новое задание', text: '{{place}} · до {{deadline}}' },
-      deadline_soon_one: {
-        title: 'До дедлайна {{count}} день',
-        text: 'Сдайте отчёт по {{place}} до {{deadline}}',
-      },
-      deadline_soon_few: {
-        title: 'До дедлайна {{count}} дня',
-        text: 'Сдайте отчёт по {{place}} до {{deadline}}',
-      },
-      deadline_soon_many: {
-        title: 'До дедлайна {{count}} дней',
+      deadline_soon: {
+        title_one: 'До дедлайна {{count}} день',
+        title_few: 'До дедлайна {{count}} дня',
+        title_many: 'До дедлайна {{count}} дней',
         text: 'Сдайте отчёт по {{place}} до {{deadline}}',
       },
       report_returned: { title: 'Отчёт возвращён', text: '{{place}}: {{comment}}' },

@@ -3,17 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { sectionHref, type Role } from '../../app/nav'
 import { Button } from '../../components/Button'
+import { Icon } from '../../components/Icon'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { plain } from '../../i18n'
-import {
-  bishkekDay,
-  formatDay,
-  formatDayShort,
-  formatMoney,
-  formatPeriod,
-  formatTime,
-} from '../../lib/format'
+import { lastDay } from '../../lib/agentTasks'
+import { bishkekDay, formatDayShort, formatMoney, formatPeriod, formatTime } from '../../lib/format'
 import {
   contentKey,
   loadNotifications,
@@ -95,7 +90,8 @@ export function NotificationsPage({ role }: { role: Role }) {
       agent: p.agentName ?? t('notifications.noAgent'),
       reason: p.reason || t('notifications.noReason'),
       comment: p.comment ?? '',
-      deadline: p.deadline ? formatDay(bishkekDay(p.deadline)) : '—',
+      // Дедлайн хранится как полночь после последнего дня: показываем сам последний день.
+      deadline: p.deadline ? lastDay(p.deadline) : '—',
       period: p.startsOn && p.endsOn ? formatPeriod(p.startsOn, p.endsOn) : '',
       sum: p.amount === undefined ? '' : formatMoney(p.amount),
       score:
@@ -115,6 +111,12 @@ export function NotificationsPage({ role }: { role: Role }) {
     <>
       <title>{`${title} · ${t('app.name')}`}</title>
       <header className="page-header">
+        {/* На телефоне колокольчик открывается сверху, вкладки у него нет: нужен путь назад. */}
+        {role !== 'agent' && (
+          <Link className="round-link" to={sectionHref(role, '')} aria-label={t('nav.back')}>
+            <Icon name="back" />
+          </Link>
+        )}
         <div className="page-title">
           <p className="muted">{t(`roles.${role}`)}</p>
           <h1>{title}</h1>

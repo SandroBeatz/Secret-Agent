@@ -69,7 +69,9 @@ begin
 
   -- Агенту: новое задание (и когда задание передали ему от другого агента).
   if new.status = 'assigned' and new.agent_id is not null
-     and (old.status <> 'assigned' or old.agent_id is distinct from new.agent_id) then
+     and (old.status <> 'assigned' or old.agent_id is distinct from new.agent_id)
+     -- «Разрешить сдать» после просрочки — то же задание тому же агенту, не новое.
+     and not (old.status = 'overdue' and old.agent_id is not distinct from new.agent_id) then
     perform public.notify(new.agent_id, 'task_assigned', ctx);
   end if;
 
@@ -163,11 +165,15 @@ begin
   insert into public.notifications (user_id, type, payload, dedupe)
   select a.agent_id, 'deadline_soon',
     public.notify_context(a) || jsonb_build_object('days', d.days),
-    'deadline:' || a.id || ':' || d.days
+    -- В ключе и сам срок: после продления напоминание придёт снова.
+    'deadline:' || a.id || ':' || d.days || ':'
+      || ((coalesce(a.late_until, p.deadline) - interval '1 microsecond') at time zone 'Asia/Bishkek')::date
   from public.assignments a
   join public.periods p on p.id = a.period_id
   cross join lateral (
-    select ((coalesce(a.late_until, p.deadline) at time zone 'Asia/Bishkek')::date - today) as days
+    -- Дедлайн периода — полночь после последнего дня: считаем от последнего дня сдачи.
+    select (((coalesce(a.late_until, p.deadline) - interval '1 microsecond')
+      at time zone 'Asia/Bishkek')::date - today) as days
   ) d
   where a.status in ('assigned', 'accepted', 'in_progress')
     and a.agent_id is not null

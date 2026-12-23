@@ -121,6 +121,11 @@
   resize: vertical;
 }
 
+.input[readonly] {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
 .input::placeholder {
   color: var(--faint);
 }
@@ -586,7 +591,7 @@ html:has(.dialog[open]) {
   width: 44px;
   height: 26px;
   border-radius: 13px;
-  background: var(--border);
+  background: var(--faint);
   transition: background 0.15s;
 }
 
@@ -603,7 +608,11 @@ html:has(.dialog[open]) {
 }
 
 .check-toggle input:checked {
-  background: var(--teal);
+  background: var(--teal-ink);
+}
+
+.check-toggle input:disabled {
+  opacity: 0.4;
 }
 
 .check-toggle input:checked::after {

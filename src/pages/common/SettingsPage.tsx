@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Role } from '../../app/nav'
+import { Link } from 'react-router'
+import { sectionHref, type Role } from '../../app/nav'
 import { Button } from '../../components/Button'
+import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
 import { SignOutButton } from '../../components/SignOutButton'
 import { ErrorState, LoadingState } from '../../components/States'
@@ -50,6 +52,12 @@ export function SettingsPage({ role }: { role: Role }) {
     <>
       <title>{`${title} · ${t('app.name')}`}</title>
       <header className="page-header">
+        {/* У админа настройки открываются из «Ещё». */}
+        {role === 'admin' && (
+          <Link className="round-link" to={sectionHref(role, 'more')} aria-label={t('nav.back')}>
+            <Icon name="back" />
+          </Link>
+        )}
         <div className="page-title">
           <p className="muted">{t(`roles.${role}`)}</p>
           <h1>{title}</h1>
@@ -74,9 +82,11 @@ export function SettingsPage({ role }: { role: Role }) {
             />
           </section>
         )}
-        {load.state === 'ready' && <ProfileCard role={role} profile={load.profile} />}
         <div className="settings-col">
+          {load.state === 'ready' && <ProfileCard role={role} profile={load.profile} />}
           <PasswordCard />
+        </div>
+        <div className="settings-col">
           {load.state === 'ready' && <NotifyCard role={role} profile={load.profile} />}
           {/* Тема и выход работают и без связи с сервером. */}
           <section className="card stack-tight">
@@ -127,7 +137,8 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
 
   return (
     <section className="card stack-tight settings-profile">
-      <h2>{t('settings.profile')}</h2>
+      {/* У агента экран и так называется «Профиль». */}
+      <h2 className={agent ? 'visually-hidden' : undefined}>{t('settings.profile')}</h2>
       <div className="settings-who">
         <span className="avatar avatar-lg" aria-hidden="true">
           {initialsOf(shown)}
@@ -172,7 +183,7 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
             label={t('settings.email')}
             value={profile.email}
             readOnly
-            hint={t('settings.emailHint')}
+            hint={role === 'admin' ? undefined : t('settings.emailHint')}
           />
         )}
         {agent && profile.curator_name && (

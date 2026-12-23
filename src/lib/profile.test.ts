@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { eventOn, initialsOf, profileError, pushOn, withEvent } from './profile'
+import { eventOn, initialsOf, profileError, PUSH_EVENTS, pushOn, withEvent } from './profile'
 
 describe('настройки пушей', () => {
   it('нет ключа — включено', () => {
@@ -36,5 +36,40 @@ describe('инициалы', () => {
     expect(initialsOf('Арсен Маматов')).toBe('АМ')
     expect(initialsOf('  айгерим  ')).toBe('А')
     expect(initialsOf('Анна Мария Иванова')).toBe('АМ')
+  })
+})
+
+describe('переключатели пушей по ролям (#27, #29)', () => {
+  // События ролей из #27: каждому — переключатели только его событий.
+  const ROLE_EVENTS: Record<string, string[]> = {
+    curator: [
+      'plan_sent',
+      'report_submitted',
+      'agent_declined',
+      'task_overdue',
+      'admin_decision',
+      'invite_expired',
+    ],
+    agent: ['task_assigned', 'deadline_soon', 'report_returned', 'report_approved', 'payout_sent'],
+    admin: ['curator_approved', 'payout_received'],
+  }
+
+  it('у роли нет переключателей чужих событий', () => {
+    for (const role of ['admin', 'curator', 'agent'] as const) {
+      for (const kind of PUSH_EVENTS[role]) expect(ROLE_EVENTS[role]).toContain(kind)
+    }
+  })
+
+  it('главный выключатель не трогает события, событие — главный', () => {
+    const prefs = withEvent({ push: false }, 'task_assigned', true)
+    expect(pushOn(prefs)).toBe(false)
+    expect(eventOn(prefs, 'task_assigned')).toBe(true)
+    expect(pushOn(withEvent({}, 'task_assigned', false))).toBe(true)
+  })
+
+  it('неверные настройки от базы — общая ошибка, а не «телефон»', () => {
+    expect(
+      profileError({ code: '23514', hint: 'invalid_prefs', message: 'Неверные настройки' }),
+    ).toBe('server')
   })
 })

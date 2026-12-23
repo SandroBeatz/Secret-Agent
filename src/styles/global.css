@@ -2828,3 +2828,14 @@ button.text-link {
   color: var(--teal-ink);
   font-size: 13px;
 }
+
+.nav-link {
+  text-decoration: none;
+}
+
+/* Поле в фокусе не прячется под нижней панелью телефона. */
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+}

@@ -107,8 +107,11 @@ export async function markRead(ids?: string[]): Promise<NotificationsError | nul
 export function notificationHref(role: Role, n: AppNotification): string {
   const task = n.payload.assignmentId
   switch (n.type) {
-    case 'report_submitted':
     case 'admin_decision':
+      // Принятый отчёт куратору в очереди проверки уже не виден: ведём на доску.
+      if (n.payload.decision === 'approved') return `/${role}`
+      return task ? `/${role}/review/${task}` : `/${role}/review`
+    case 'report_submitted':
     case 'curator_approved':
       return task ? `/${role}/review/${task}` : `/${role}/review`
     case 'task_assigned':

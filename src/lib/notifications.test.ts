@@ -90,3 +90,64 @@ describe('сегодня и вчера по Бишкеку', () => {
     expect(recentDay('2026-12-19T12:00:00Z', now)).toBeNull()
   })
 })
+
+describe('куда ведёт уведомление: остальные события (#27)', () => {
+  it('админ вернул — к отчёту на проверке у куратора', () => {
+    expect(
+      notificationHref(
+        'curator',
+        note('admin_decision', { assignmentId: 't', decision: 'returned' }),
+      ),
+    ).toBe('/curator/review/t')
+  })
+
+  // Принятый отчёт уходит из очереди проверки (review_queue: у куратора, у админа, на доработке):
+  // ссылка на экран проверки открыла бы «не найдено».
+  it('админ принял — не на экран проверки', () => {
+    expect(
+      notificationHref(
+        'curator',
+        note('admin_decision', { assignmentId: 't', decision: 'approved' }),
+      ),
+    ).not.toMatch(/\/review\//)
+  })
+
+  it('агенту: отчёт принят — история визитов', () => {
+    expect(notificationHref('agent', note('report_approved', { assignmentId: 't' }))).toBe(
+      '/agent/history',
+    )
+  })
+
+  it('напоминание о дедлайне — к заданию', () => {
+    expect(notificationHref('agent', note('deadline_soon', { assignmentId: 't', days: 1 }))).toBe(
+      '/agent/tasks/t',
+    )
+  })
+
+  it('ссылка истекла — к агентам куратора', () => {
+    expect(notificationHref('curator', note('invite_expired', { agentId: 'a' }))).toBe(
+      '/curator/agents',
+    )
+  })
+
+  it('события куратора не уводят в разделы чужой роли', () => {
+    for (const kind of ['agent_declined', 'task_overdue', 'plan_sent', 'invite_expired']) {
+      expect(notificationHref('curator', note(kind, { assignmentId: 't' }))).toMatch(/^\/curator/)
+    }
+  })
+})
+
+describe('сегодня и вчера: полночь по Бишкеку', () => {
+  // 2026-12-20T18:00:00Z — ровно полночь 21 декабря в Бишкеке.
+  const midnight = new Date('2026-12-20T18:00:00Z')
+  it('секунда до полуночи — вчера, полночь — сегодня', () => {
+    expect(recentDay('2026-12-20T17:59:59Z', midnight)).toBe('yesterday')
+    expect(recentDay('2026-12-20T18:00:00Z', midnight)).toBe('today')
+  })
+
+  it('первое марта: вчера — 28 февраля', () => {
+    const march = new Date('2027-03-01T03:00:00Z') // 1 марта, 09:00 в Бишкеке
+    expect(recentDay('2027-02-28T17:00:00Z', march)).toBe('yesterday') // 28 фев., 23:00
+    expect(recentDay('2027-02-27T17:00:00Z', march)).toBeNull()
+  })
+})

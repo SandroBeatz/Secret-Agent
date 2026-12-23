@@ -89,22 +89,41 @@ test.describe('уведомления', () => {
 
   test('агент: счётчик на вкладке и переход к заданию', async ({ page }) => {
     await signInAs(page, 'agent')
-    serverVisits(page).notes.push({
-      id: 'a1',
-      user_id: AGENT,
-      type: 'report_returned',
-      payload: {
-        assignmentId: 'g1',
-        brandName: 'Нават',
-        address: 'Ахунбаева 129',
-        comment: 'уточните подачу напитков',
+    serverVisits(page).notes.push(
+      {
+        id: 'a1',
+        user_id: AGENT,
+        type: 'report_returned',
+        payload: {
+          assignmentId: 'g1',
+          brandName: 'Нават',
+          address: 'Ахунбаева 129',
+          comment: 'уточните подачу напитков',
+        },
+        read_at: null,
+        created_at: minutesAgo(3),
       },
-      read_at: null,
-      created_at: minutesAgo(3),
-    })
+      {
+        id: 'a2',
+        user_id: AGENT,
+        type: 'deadline_soon',
+        payload: {
+          assignmentId: 'g1',
+          brandName: 'Нават',
+          address: 'Ахунбаева 129',
+          days: 3,
+          deadline: '2027-01-01T00:00:00+06:00',
+        },
+        read_at: '2026-12-20T00:00:00Z',
+        created_at: minutesAgo(30),
+      },
+    )
     await page.goto('/agent')
     await page.getByRole('link', { name: 'Уведомления: 1 непрочитанное' }).click()
     await expect(page.getByText('Нават, Ахунбаева 129: уточните подачу напитков')).toBeVisible()
+    // Дедлайн — полночь после последнего дня: показываем сам последний день.
+    await expect(page.getByText('До дедлайна 3 дня')).toBeVisible()
+    await expect(page.getByText('Сдайте отчёт по Нават, Ахунбаева 129 до 31 декабря')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Куда присылать' })).toBeHidden()
     await page.getByRole('button', { name: /Отчёт возвращён/ }).click()
     await expect(page).toHaveURL(/\/agent\/tasks\/g1$/)

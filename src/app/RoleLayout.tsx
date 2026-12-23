@@ -38,7 +38,7 @@ export function RoleLayout({ role }: { role: Role }) {
   const bell = sections.find((s) => s.mobile === 'bell')
   const bellHref = bell && sectionHref(role, bell.path)
 
-  const link = (section: Section) => {
+  const link = (section: Section, inSidebar = false) => {
     const isBell = section.key === 'notifications'
     const label = isBell ? bellLabel : t(`nav.${section.key}`)
     return (
@@ -50,7 +50,7 @@ export function RoleLayout({ role }: { role: Role }) {
         aria-label={label}
         title={label}
       >
-        {section.key === 'settings' && initials ? (
+        {inSidebar && section.key === 'settings' && initials ? (
           <span className="avatar nav-avatar" aria-hidden="true">
             {initials}
           </span>
@@ -74,8 +74,10 @@ export function RoleLayout({ role }: { role: Role }) {
           >
             <img src="/navat-mark.svg" alt="" width={40} height={40} />
           </Link>
-          {sections.filter((s) => !s.desktopBottom).map(link)}
-          <div className="sidebar-bottom">{sections.filter((s) => s.desktopBottom).map(link)}</div>
+          {sections.filter((s) => !s.desktopBottom).map((s) => link(s))}
+          <div className="sidebar-bottom">
+            {sections.filter((s) => s.desktopBottom).map((s) => link(s, true))}
+          </div>
         </nav>
       )}
       <main className="content">
@@ -95,7 +97,7 @@ export function RoleLayout({ role }: { role: Role }) {
         <UpdatePrompt />
       </main>
       <nav className="tabbar" aria-label={t('nav.main')}>
-        {sections.filter((s) => s.mobile === 'tab').map(link)}
+        {sections.filter((s) => s.mobile === 'tab').map((s) => link(s))}
         {sections.some((s) => s.mobile === 'more') && (
           <Link
             to={moreHref}
