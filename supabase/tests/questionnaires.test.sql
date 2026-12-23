@@ -1,0 +1,209 @@
+-- Опросники (#13): копия, черновик новой версии, назначение брендам, версии заданий и отчётов.
+-- psql -v ON_ERROR_STOP=1 -f supabase/tests/questionnaires.test.sql (на базе с seed.sql, всё откатывается)
+
+begin;
+
+create function pg_temp.ok(condition boolean, label text) returns void
+language plpgsql as $$
+begin
+  if not coalesce(condition, false) then
+    raise exception 'Не выполнено: %', label;
+  end if;
+end $$;
+
+create function pg_temp.fails(statement text, state text, code text default null) returns void
+language plpgsql as $$
+declare
+  got_hint text;
+begin
+  begin
+    execute statement;
+  exception when others then
+    get stacked diagnostics got_hint = pg_exception_hint;
+    if sqlstate <> state or (code is not null and got_hint is distinct from code) then
+      raise exception 'Ожидался код % %, получен % % («%»): %',
+        state, coalesce(code, ''), sqlstate, coalesce(got_hint, ''), sqlerrm, statement;
+    end if;
+    return;
+  end;
+  raise exception 'Ожидался код %, но запрос прошёл: %', state, statement;
+end $$;
+
+grant execute on function pg_temp.ok(boolean, text), pg_temp.fails(text, text, text)
+to anon, authenticated;
+
+-- Содержимое версии одной строкой: разделы, вопросы, варианты и условия без id.
+create function pg_temp.shape(version uuid) returns text
+language sql as $$
+  select string_agg(line, ' | ' order by line collate "C") from (
+    select s.position || '.' || q.position || ' ' || s.title || ' / ' || q.text || ' [' ||
+      q.category_id || ' ' || q.not_applicable || ' ' || q.photo || ' ' ||
+      coalesce(q.note_required_below::text, '-') || ' ' || array_to_string(q.hints, ';') || '] ' ||
+      (select string_agg(o.points || ':' || o.label, ',' order by o.position)
+       from public.question_options o where o.question_id = q.id) ||
+      coalesce(' if ' || c.text || ' in ' || (
+        select string_agg(o.label, ',' order by o.label collate "C")
+        from public.question_options o where o.id = any (q.show_if_option_ids)), '') as line
+    from public.questions q
+    join public.sections s on s.id = q.section_id
+    left join public.questions c on c.id = q.show_if_question_id
+    where q.version_id = version
+  ) x
+$$;
+grant execute on function pg_temp.shape(uuid) to authenticated;
+
+-- Опубликованная версия seed — v1 опросника «Пример: ресторан», на нём все три бренда.
+
+-- ─── Права ───────────────────────────────────────────────────────────────────
+
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$select public.create_questionnaire('Куратор')$q$, '42501');
+select pg_temp.fails($q$select public.edit_questionnaire('a0000000-0000-0000-0000-000000000001')$q$, '42501');
+select pg_temp.fails($q$select public.assign_questionnaire('a0000000-0000-0000-0000-000000000001',
+  '{b0000000-0000-0000-0000-000000000001}')$q$, '42501');
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$select public.create_questionnaire('Агент')$q$, '42501');
+reset role;
+set local role anon;
+select pg_temp.fails($q$select public.create_questionnaire('Гость')$q$, '42501');
+reset role;
+
+-- ─── Копия ───────────────────────────────────────────────────────────────────
+
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+
+select pg_temp.fails($q$select public.create_questionnaire('  ')$q$, '23514', 'name_required');
+select pg_temp.fails($q$select public.create_questionnaire('Копия', gen_random_uuid())$q$, 'P0002');
+
+select public.create_questionnaire(' Скайберри ', 'a1000000-0000-0000-0000-000000000001',
+  '{b0000000-0000-0000-0000-000000000003}') as copy \gset
+
+select pg_temp.ok((select name = 'Скайберри' and copied_from_id = 'a0000000-0000-0000-0000-000000000001'
+  from public.questionnaires where id = :'copy'), 'копия: название без пробелов и откуда скопирована');
+select id as copy_v1 from public.questionnaire_versions where questionnaire_id = :'copy' \gset
+select pg_temp.ok((select number = 1 and status = 'draft' from public.questionnaire_versions
+  where id = :'copy_v1'), 'копия — черновик версии 1');
+select pg_temp.ok(pg_temp.shape(:'copy_v1') = pg_temp.shape('a1000000-0000-0000-0000-000000000001'),
+  'копия совпадает с исходной версией: разделы, вопросы, подсказки, варианты, условие');
+select pg_temp.ok(not exists (
+  select 1 from public.questions q where q.version_id = :'copy_v1'
+    and (q.show_if_question_id is not null and not exists (
+      select 1 from public.questions c where c.id = q.show_if_question_id and c.version_id = :'copy_v1'))),
+  'условие копии ссылается на вопрос копии, а не исходника');
+select pg_temp.ok(not exists (
+  select 1 from public.questions q, unnest(q.show_if_option_ids) as c (option_id)
+  where q.version_id = :'copy_v1' and not exists (
+    select 1 from public.question_options o where o.id = c.option_id and o.question_id = q.show_if_question_id)),
+  'варианты условия копии — варианты вопроса копии');
+
+-- Бренд копии переходит на неё только после публикации.
+select pg_temp.ok((select questionnaire_id = 'a0000000-0000-0000-0000-000000000001'
+    and next_questionnaire_id = :'copy'
+  from public.brands where id = 'b0000000-0000-0000-0000-000000000003'),
+  'черновик: бренд остаётся на прежнем опроснике и ждёт публикации');
+
+-- Копия правится независимо.
+update public.questions set text = 'Чистота крыльца'
+where version_id = :'copy_v1' and text = 'Чистота входной группы';
+delete from public.question_options o using public.questions q
+where o.question_id = q.id and q.version_id = :'copy_v1' and q.text = 'Подача меню' and o.points = 5;
+select pg_temp.ok(exists (select 1 from public.questions
+  where version_id = 'a1000000-0000-0000-0000-000000000001' and text = 'Чистота входной группы'),
+  'правка копии не трогает исходник');
+select pg_temp.ok((select count(*) from public.question_options
+  where question_id = 'a3000000-0000-0000-0000-000000000003') = 4, 'варианты исходника на месте');
+
+update public.questionnaire_versions set status = 'published' where id = :'copy_v1';
+select pg_temp.ok((select questionnaire_id = :'copy' and next_questionnaire_id is null
+  from public.brands where id = 'b0000000-0000-0000-0000-000000000003'),
+  'после публикации бренд переходит на копию');
+select pg_temp.ok((select questionnaire_id = 'a0000000-0000-0000-0000-000000000001'
+  from public.brands where id = 'b0000000-0000-0000-0000-000000000002'), 'другой бренд не тронут');
+
+-- Пустой опросник.
+select public.create_questionnaire('С нуля') as blank \gset
+select pg_temp.ok((select count(*) = 1 and bool_and(status = 'draft')
+  from public.questionnaire_versions where questionnaire_id = :'blank'), 'новый опросник — пустой черновик');
+select pg_temp.ok(not exists (select 1 from public.sections s join public.questionnaire_versions v
+  on v.id = s.version_id where v.questionnaire_id = :'blank'), 'в новом опроснике нет разделов');
+
+-- ─── Назначение брендам ──────────────────────────────────────────────────────
+
+select pg_temp.fails(format($q$select public.assign_questionnaire(%L, '{b0000000-0000-0000-0000-0000000000ff}')$q$,
+  :'copy'), 'P0002');
+select pg_temp.fails($q$select public.assign_questionnaire(gen_random_uuid(), '{}')$q$, 'P0002');
+select public.assign_questionnaire(:'copy',
+  '{b0000000-0000-0000-0000-000000000001,b0000000-0000-0000-0000-000000000002}');
+select pg_temp.ok((select count(*) from public.brands where questionnaire_id = :'copy') = 3,
+  'опубликованный опросник назначается нескольким брендам сразу');
+select public.assign_questionnaire(:'blank', '{b0000000-0000-0000-0000-000000000001}');
+select pg_temp.ok((select questionnaire_id = :'copy' and next_questionnaire_id = :'blank'
+  from public.brands where id = 'b0000000-0000-0000-0000-000000000001'),
+  'неопубликованный опросник ждёт публикации, бренд пока на прежнем');
+select public.assign_questionnaire('a0000000-0000-0000-0000-000000000001', '{b0000000-0000-0000-0000-000000000001}');
+select pg_temp.ok((select questionnaire_id = 'a0000000-0000-0000-0000-000000000001' and next_questionnaire_id is null
+  from public.brands where id = 'b0000000-0000-0000-0000-000000000001'),
+  'назначение опубликованного отменяет ожидание другого');
+
+-- ─── Правка опубликованного: черновик новой версии ───────────────────────────
+
+select public.edit_questionnaire('a0000000-0000-0000-0000-000000000001') as v2 \gset
+select pg_temp.ok((select number = 2 and status = 'draft' from public.questionnaire_versions where id = :'v2'),
+  'правка опубликованного создаёт черновик версии 2');
+select pg_temp.ok(pg_temp.shape(:'v2') = pg_temp.shape('a1000000-0000-0000-0000-000000000001'),
+  'черновик начинается с содержимого опубликованной версии');
+select pg_temp.ok(public.edit_questionnaire('a0000000-0000-0000-0000-000000000001') = :'v2',
+  'повторная правка открывает тот же черновик');
+select pg_temp.fails(format($q$select public.edit_questionnaire(%L)$q$, gen_random_uuid()), 'P0002');
+select pg_temp.ok(public.edit_questionnaire(:'blank') = (select id from public.questionnaire_versions
+  where questionnaire_id = :'blank'), 'у неопубликованного правится его черновик');
+
+update public.questions set text = 'Чистота зеркал и раковин'
+where version_id = :'v2' and text = 'Чистота зеркал';
+select pg_temp.fails($q$update public.questions set text = 'x'
+  where id = 'a3000000-0000-0000-0000-000000000006'$q$, '23514');
+
+-- ─── Версии заданий и отчётов ────────────────────────────────────────────────
+reset role;
+
+-- Задание текущего периода, созданное после публикации v2, остаётся на v1:
+-- новая версия действует со следующего периода.
+update public.questionnaire_versions set status = 'published' where id = :'v2';
+insert into public.locations (id, city_id, brand_id, address) values
+  ('10c00000-0000-0000-0000-0000000000f1', 'c0000000-0000-0000-0000-000000000002',
+   'b0000000-0000-0000-0000-000000000001', 'ул. Версионная, 2');
+insert into public.assignments (period_id, location_id)
+select id, '10c00000-0000-0000-0000-0000000000f1' from public.periods
+where starts_on <= (now() at time zone 'Asia/Bishkek')::date
+order by starts_on desc limit 1
+returning questionnaire_version_id as current_version \gset
+select pg_temp.ok(:'current_version' = 'a1000000-0000-0000-0000-000000000001',
+  'задание текущего периода берёт версию, действовавшую на его начало');
+
+select (public.ensure_period(((now() at time zone 'Asia/Bishkek') + interval '20 days')::date)).id as next_period \gset
+insert into public.assignments (period_id, location_id)
+values (:'next_period', '10c00000-0000-0000-0000-0000000000f1')
+returning questionnaire_version_id as next_version \gset
+select pg_temp.ok(:'next_version' = :'v2', 'задание следующего периода берёт новую версию');
+
+-- Начатые отчёты остаются на своей версии.
+insert into public.reports (assignment_id) values ((select id from public.assignments
+  where location_id = '10c00000-0000-0000-0000-0000000000f1' and questionnaire_version_id <> :'v2'));
+select pg_temp.ok((select r.questionnaire_version_id = 'a1000000-0000-0000-0000-000000000001'
+  from public.reports r join public.assignments a on a.id = r.assignment_id
+  where a.location_id = '10c00000-0000-0000-0000-0000000000f1'),
+  'отчёт, начатый после публикации v2, заполняется по версии задания (v1)');
+select pg_temp.ok(not exists (
+  select 1 from public.reports r join public.assignments a on a.id = r.assignment_id
+  where r.questionnaire_version_id <> a.questionnaire_version_id), 'отчёты на версии своего задания');
+select pg_temp.fails(format($q$update public.reports set questionnaire_version_id = %L$q$, :'v2'), '23514');
+
+-- Опубликованную версию не удалить.
+select pg_temp.fails($q$delete from public.questionnaire_versions
+  where id = 'a1000000-0000-0000-0000-000000000001'$q$, '23514');
+
+rollback;
+
+\echo questionnaires tests: ok
