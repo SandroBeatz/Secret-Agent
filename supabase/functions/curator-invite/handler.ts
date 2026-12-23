@@ -79,7 +79,12 @@ export function createHandler(admin: Admin) {
       options: { redirectTo },
     })
     if (error) throw error
-    return data.properties.action_link
+    // Не action_link: по нему токен тратится обычным GET, и превью мессенджера «съедает» ссылку.
+    // Своя страница тратит токен только по нажатию кнопки (verifyOtp).
+    const page = new URL(redirectTo)
+    page.searchParams.set('token_hash', data.properties.hashed_token)
+    page.searchParams.set('type', 'recovery')
+    return page.toString()
   }
 
   async function create(body: Body, redirectTo: string) {
@@ -122,7 +127,13 @@ export function createHandler(admin: Admin) {
       if (profileError.code === '23503') return fail(400, 'city_required')
       throw profileError
     }
-    return reply(200, { curator_id: user.user.id, link: await link(email, redirectTo) })
+    try {
+      return reply(200, { curator_id: user.user.id, link: await link(email, redirectTo) })
+    } catch (linkError) {
+      // Куратор уже заведён: повтор дал бы «email занят». Ссылку выпустят из списка.
+      console.error('Куратор создан, ссылка не получена', user.user.id, linkError)
+      return fail(502, 'link_failed')
+    }
   }
 
   async function reissue(body: Body, redirectTo: string) {

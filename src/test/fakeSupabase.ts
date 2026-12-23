@@ -29,6 +29,8 @@ interface Options {
   profileOffline?: boolean
   /** Ответ серверной функции agent-invite: статус и тело, или 'offline' — сети нет. */
   invite?: (body: Record<string, unknown>) => { status: number; body: unknown } | 'offline'
+  /** Ссылки на пароль от админа: token_hash → id пользователя. Каждая работает один раз. */
+  recoveryTokens?: Record<string, string>
 }
 
 type Listener = (event: string, session: { user: { id: string } } | null) => void
@@ -84,6 +86,18 @@ export function fakeSupabase(options: Options = {}) {
           return { data: { user: null, session: null }, error }
         }
         session = { user: { id: account[0] } }
+        emit('SIGNED_IN')
+        return { data: { user: session.user, session }, error: null }
+      },
+      async verifyOtp({ token_hash }: { token_hash: string; type: string }) {
+        if (options.offline) return { data: { user: null, session: null }, error: offline() }
+        const id = options.recoveryTokens?.[token_hash]
+        if (!id) {
+          const error = new AuthApiError('Token has expired or is invalid', 403, 'otp_expired')
+          return { data: { user: null, session: null }, error }
+        }
+        delete options.recoveryTokens![token_hash]
+        session = { user: { id } }
         emit('SIGNED_IN')
         return { data: { user: session.user, session }, error: null }
       },

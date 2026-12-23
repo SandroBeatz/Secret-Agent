@@ -48,6 +48,7 @@ export type TeamError =
   | 'email_taken'
   | 'city_required'
   | 'curator_deactivated'
+  | 'link_failed'
   | 'network'
   | 'server'
 
@@ -140,6 +141,7 @@ async function curatorCall(body: Record<string, unknown>): Promise<Result<{ link
       'email_taken',
       'city_required',
       'curator_deactivated',
+      'link_failed',
     ]
     return { data: null, error: known.includes(code as TeamError) ? (code as TeamError) : 'server' }
   }

@@ -300,7 +300,10 @@ function InviteCuratorDialog({
       city_id: city,
     })
     setPending(false)
-    if (result.error) return setProblem(result.error)
+    if (result.error) {
+      if (result.error === 'link_failed') onCreated()
+      return setProblem(result.error)
+    }
     setLink(result.data.link)
     onCreated()
   }

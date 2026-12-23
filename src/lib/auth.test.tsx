@@ -204,6 +204,31 @@ describe('сброс пароля', () => {
     expect(fake.calls.updates).toEqual(['short-enough'])
   })
 
+  it('ссылка от админа тратится только по кнопке, затем — новый пароль', async () => {
+    const fake = installFakeSupabase({ profiles, recoveryTokens: { h1: CURATOR_ID } })
+    const router = open('/login/new-password?token_hash=h1&type=recovery')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: ru.auth.linkOpen }))
+    const field = await screen.findByLabelText(ru.auth.newPassword)
+    expect(router.state.location.search).toBe('')
+    await user.type(field, 'short-enough')
+    await user.type(screen.getByLabelText(ru.auth.newRepeat), 'short-enough')
+    await user.click(screen.getByRole('button', { name: ru.auth.newSubmit }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/curator'))
+    expect(fake.calls.updates).toEqual(['short-enough'])
+  })
+
+  it('потраченная ссылка от админа: просит новую у администратора', async () => {
+    installFakeSupabase({ profiles, recoveryTokens: {} })
+    open('/login/new-password?token_hash=used&type=recovery')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: ru.auth.linkOpen }))
+    expect(await screen.findByText(ru.auth.linkExpired)).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 1, name: ru.auth.newExpiredTitle }),
+    ).toBeInTheDocument()
+  })
+
   it('устаревшая ссылка: объясняет и предлагает запросить новую', async () => {
     installFakeSupabase({ profiles })
     open('/login/new-password')

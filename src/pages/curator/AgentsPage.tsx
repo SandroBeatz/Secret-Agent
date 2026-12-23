@@ -74,8 +74,10 @@ export function AgentsPage() {
   const needle = search.trim().toLowerCase()
   // «0555 12…» и «+996 555…» ищут одинаково: в базе номер хранится как +996555….
   const digits = needle.replace(/\D/g, '').replace(/^(996|0)/, '')
+  // Последнего отключённого включили — вкладка «Отключены» пропала, возвращаемся ко всем.
+  const tab: Filter = filter === 'off' && counts.off === 0 ? 'all' : filter
   const shown = agents
-    .filter(MATCH[filter])
+    .filter(MATCH[tab])
     .filter(
       (a) =>
         !needle ||
@@ -126,7 +128,7 @@ export function AgentsPage() {
             items={(['all', 'free', 'invited', 'off'] as Filter[])
               .filter((f) => f !== 'off' || counts.off > 0)
               .map((id) => ({ id, label: t(`team.filter.${id}`, { count: counts[id] }) }))}
-            value={filter}
+            value={tab}
             onChange={setFilter}
           >
             {shown.length === 0 ? (

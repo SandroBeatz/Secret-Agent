@@ -19,6 +19,7 @@ function fakeAdmin() {
     curator: { email: 'c@example.test', role: 'curator', status: 'active' } as Row,
     createError: null as { code?: string } | null,
     insertError: null as { code?: string } | null,
+    linkError: null as { message: string } | null,
     from(table: string) {
       const filters: Record<string, unknown> = {}
       const query = {
@@ -63,8 +64,13 @@ function fakeAdmin() {
         generateLink: (attrs: { type: string; email: string; options: { redirectTo: string } }) => {
           log.push(`link:${attrs.type}:${attrs.email}:${attrs.options.redirectTo}`)
           return Promise.resolve({
-            data: { properties: { action_link: 'https://auth.example/verify?token=t' } },
-            error: null,
+            data: {
+              properties: {
+                action_link: 'https://auth.example/verify?token=t',
+                hashed_token: 'h1',
+              },
+            },
+            error: admin.linkError,
           })
         },
       },
@@ -95,7 +101,10 @@ Deno.test('админ заводит куратора и получает ссы
   const admin = fakeAdmin()
   const [status, body] = await call(admin, NEW)
   assertEquals(status, 200)
-  assertEquals(body, { curator_id: CURATOR, link: 'https://auth.example/verify?token=t' })
+  assertEquals(body, {
+    curator_id: CURATOR,
+    link: `${ORIGIN}/login/new-password?token_hash=h1&type=recovery`,
+  })
   assertEquals(admin.log, [
     'createUser:curator@example.test',
     `insert:profiles:${JSON.stringify({ id: CURATOR, role: 'curator', full_name: 'Айгерим', email: 'curator@example.test', city_id: CITY })}`,
@@ -146,7 +155,7 @@ Deno.test('новая ссылка куратору: только активно
   const admin = fakeAdmin()
   const [status, body] = await call(admin, { action: 'link', curator_id: CURATOR, origin: ORIGIN })
   assertEquals(status, 200)
-  assertEquals(body.link, 'https://auth.example/verify?token=t')
+  assertEquals(body.link, `${ORIGIN}/login/new-password?token_hash=h1&type=recovery`)
   admin.curator = { email: 'c@example.test', role: 'curator', status: 'deactivated' }
   assertEquals(await call(admin, { action: 'link', curator_id: CURATOR, origin: ORIGIN }), [
     409,
@@ -162,4 +171,12 @@ Deno.test('страница пароля строится от адреса са
   assertEquals(passwordPage('http://example.com'), null)
   assertEquals(passwordPage('javascript:alert(1)'), null)
   assertEquals(passwordPage(42), null)
+})
+
+Deno.test('ссылка не получилась после создания: куратор остаётся, повтор не нужен', async () => {
+  const admin = fakeAdmin()
+  admin.linkError = { message: 'boom' }
+  const [status, body] = await call(admin, NEW)
+  assertEquals([status, body], [502, { error: 'link_failed' }])
+  assertEquals(admin.log.includes(`deleteUser:${CURATOR}`), false)
 })
