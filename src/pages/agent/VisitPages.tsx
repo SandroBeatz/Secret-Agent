@@ -43,22 +43,25 @@ function VisitHeader({
 }) {
   const { t } = useTranslation()
   return (
-    <header className="page-header visit-header">
-      <Link className="round-link" to={back} aria-label={t('visit.back')}>
-        <Icon name="back" />
-      </Link>
-      <div className="page-title">
-        {visit && (
-          <p className="muted">
-            {t('visit.place', { brand: visit.task.brand_name, address: visit.task.address })}
-          </p>
-        )}
-        <h1 id="visit-title" tabIndex={-1}>
-          {title}
-        </h1>
-      </div>
+    <>
+      <header className="page-header visit-header">
+        <Link className="round-link" to={back} aria-label={t('visit.back')}>
+          <Icon name="back" />
+        </Link>
+        <div className="page-title">
+          {visit && (
+            <p className="muted">
+              {t('visit.place', { brand: visit.task.brand_name, address: visit.task.address })}
+            </p>
+          )}
+          <h1 id="visit-title" tabIndex={-1}>
+            {title}
+          </h1>
+        </div>
+      </header>
+      {/* Статус сохранения — своей строкой: в шапке он сжимает заголовок. */}
       {aside}
-    </header>
+    </>
   )
 }
 
@@ -181,7 +184,8 @@ function VisitStartForm({ visit }: { visit: Visit }) {
           ? t('visit.errors.notEditable')
           : t(`assignment.errors.${result.error as 'server'}`),
       )
-    void navigate(`/agent/tasks/${visit.task.id}/form`)
+    // Начало визита уходит из истории: «назад» с разделов ведёт к заданию.
+    void navigate(`/agent/tasks/${visit.task.id}/form`, { replace: !report })
   }
 
   return (
@@ -224,6 +228,7 @@ function VisitStartForm({ visit }: { visit: Visit }) {
         {guests !== null && guests >= 5 && (
           <TextField
             label={t('visit.start.guestsMore')}
+            hint={t('visit.start.guestsHint')}
             type="number"
             inputMode="numeric"
             min={5}
@@ -264,12 +269,17 @@ function VisitStartForm({ visit }: { visit: Visit }) {
 export function VisitSectionsPage() {
   const { t } = useTranslation()
   const id = useTaskId()
-  const { load, reload } = useVisit(id)
+  const { load, reload, save, retry } = useVisit(id)
   const visit = load.state === 'ready' ? load.visit : null
   return (
     <>
       <title>{`${t('visit.sections.title')} · ${t('app.name')}`}</title>
-      <VisitHeader back={`/agent/tasks/${id}`} visit={visit} title={t('visit.sections.title')} />
+      <VisitHeader
+        back={`/agent/tasks/${id}`}
+        visit={visit}
+        title={t('visit.sections.title')}
+        aside={visit && <SaveStatus save={save} onRetry={retry} />}
+      />
       <VisitGate load={load} reload={reload}>
         {(visit) => <Sections visit={visit} />}
       </VisitGate>
@@ -334,7 +344,7 @@ function Sections({ visit }: { visit: Visit }) {
                 <span className="visit-section-text">
                   <strong>{section.title}</strong>
                   <span className="muted">
-                    {t('visit.sections.answers', { answered: p.answered, total: p.total })}
+                    {t('visit.sections.answers', { answered: p.answered, count: p.total })}
                     {p.notes.length > 0 &&
                       ` · ${t('visit.sections.missingNotes', { count: p.notes.length })}`}
                   </span>

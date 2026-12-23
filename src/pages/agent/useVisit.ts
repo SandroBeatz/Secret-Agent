@@ -58,6 +58,14 @@ export function useVisit(taskId: string) {
     }
   }, [taskId])
 
+  // Пока ответ не ушёл, браузер переспросит перед закрытием или обновлением страницы.
+  useEffect(() => {
+    if (save !== 'saving' && save !== 'failed') return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [save])
+
   const reload = useCallback(async () => {
     current.current = taskId
     setLoad({ state: 'loading' })
@@ -84,7 +92,8 @@ export function useVisit(taskId: string) {
       entry.listeners.forEach((listener) => listener('saving'))
       const previous = entry.queue.get(questionId) ?? Promise.resolve()
       const next: Promise<void> = previous.then(async () => {
-        const error = await saveAnswer(reportId, questionId, answer)
+        // Исключение (а не ошибку в ответе) тоже считаем неудачей: очередь не должна застрять.
+        const error = await saveAnswer(reportId, questionId, answer).catch(() => 'server' as const)
         // Неудачу запоминаем, только если после неё не было нового ответа на этот вопрос.
         if (error && entry.queue.get(questionId) === next) entry.failed.set(questionId, answer)
         entry.pending -= 1

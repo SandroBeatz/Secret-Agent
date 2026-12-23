@@ -1683,15 +1683,22 @@ button.text-link {
 
 /* ─── Заполнение опросника агентом (#20) ─────────────────────────────────── */
 
-.visit-header .visit-save {
-  margin-left: auto;
-  align-self: center;
-  display: inline-flex;
+.visit-header h1 {
+  font-size: 22px;
+}
+
+.visit-save {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 14px;
   color: var(--muted);
-  white-space: nowrap;
+  min-height: 20px;
+}
+
+.visit-save .btn {
+  min-height: 44px;
 }
 
 .visit-save-saved {
@@ -1745,6 +1752,7 @@ button.text-link {
 
 .visit-section-link {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 12px;
   min-height: 56px;
@@ -1874,16 +1882,19 @@ button.text-link {
 
 .visit-option:focus-visible,
 .visit-na:focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--teal-ink);
   outline-offset: 2px;
 }
 
 .visit-note-add {
   justify-self: start;
+  align-self: flex-start;
+  min-height: 44px;
 }
 
 .visit-score {
   display: flex;
+  flex-direction: row;
   justify-content: space-between;
   align-items: baseline;
 }

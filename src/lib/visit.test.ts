@@ -323,6 +323,9 @@ describe('визит через полночь и запись после пол
     expect(visitDay('21:00', null, now)).toBe('2026-12-22')
     expect(visitDay('00:10', null, now)).toBe('2026-12-23')
     expect(visitDay('', null, now)).toBe('2026-12-23')
+    // Приход чуть позже часов (заполняют заранее) — всё равно сегодня.
+    expect(visitDay('13:05', null, new Date('2026-12-23T07:00:00Z'))).toBe('2026-12-23')
+    expect(visitDay('15:30', null, new Date('2026-12-23T07:00:00Z'))).toBe('2026-12-23')
   })
   it('у начатого отчёта день не меняется', () => {
     expect(visitDay('21:00', '2026-12-20T07:00:00Z', new Date('2026-12-22T18:20:00Z'))).toBe(

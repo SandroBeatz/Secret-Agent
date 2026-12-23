@@ -147,14 +147,19 @@ export function checkVisitForm(form: VisitForm): VisitFormProblem | null {
   return null
 }
 
+/** Насколько время прихода может опережать часы: заполнили заранее или часы отстают. */
+const AHEAD_MINUTES = 3 * 60
+
 /**
  * День визита по Бишкеку. У начатого отчёта — день прихода. У нового — сегодня, а если
- * время прихода ещё не наступило (вечерний визит вносят после полуночи) — вчера.
+ * приход больше чем на 3 часа позже текущего времени (вечерний визит вносят после
+ * полуночи) — вчера.
  */
 export function visitDay(startedAt: string, existing: string | null, now: Date): string {
   if (existing) return bishkekDay(existing)
   const today = bishkekDay(now)
-  if (!startedAt || startedAt <= timeOf(now.toISOString())) return today
+  if (!startedAt || minutes(startedAt) - minutes(timeOf(now.toISOString())) <= AHEAD_MINUTES)
+    return today
   const yesterday = new Date(`${today}T12:00:00+06:00`)
   yesterday.setUTCDate(yesterday.getUTCDate() - 1)
   return bishkekDay(yesterday)
