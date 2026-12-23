@@ -274,10 +274,11 @@ function brandHint(
   t: ReturnType<typeof useTranslation>['t'],
 ) {
   const name = (id: string | null) => list.find((q) => q.id === id)?.name
-  if (own && brand.questionnaire_id === own) return t('questionnaires.brandHere')
+  // Ждёт другой опросник — об этом важнее сказать: выбор здесь отменит ожидание.
   if (brand.next_questionnaire_id && brand.next_questionnaire_id !== own) {
     return t('questionnaires.brandWaits', { name: name(brand.next_questionnaire_id) ?? '' })
   }
+  if (own && brand.questionnaire_id === own) return t('questionnaires.brandHere')
   const current = name(brand.questionnaire_id)
   return current ? t('questionnaires.brandNow', { name: current }) : t('questionnaires.brandFree')
 }
@@ -423,8 +424,10 @@ function AssignDialog({
   onSaved: () => void
 }) {
   const { t } = useTranslation()
+  // Уже на этом опроснике (и ничего другого не ждёт) или ждёт его публикации — снять нельзя.
+  // Бренд на этом опроснике, который ждёт другой, можно выбрать: ожидание отменится.
   const mine = (b: BrandRef) =>
-    b.questionnaire_id === questionnaire.id ||
+    (b.questionnaire_id === questionnaire.id && !b.next_questionnaire_id) ||
     (!questionnaire.published && b.next_questionnaire_id === questionnaire.id)
   const [chosen, setChosen] = useState<string[]>([])
   const [problem, setProblem] = useState<QuestionnaireError | null>(null)

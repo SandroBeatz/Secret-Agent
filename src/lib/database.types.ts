@@ -240,6 +240,8 @@ export type Database = {
           id: string
           name: string
           next_questionnaire_id: string | null
+          previous_questionnaire_id: string | null
+          questionnaire_changed_at: string | null
           questionnaire_id: string | null
           visit_requirements: string[]
         }
@@ -250,6 +252,8 @@ export type Database = {
           id?: string
           name: string
           next_questionnaire_id?: string | null
+          previous_questionnaire_id?: string | null
+          questionnaire_changed_at?: string | null
           questionnaire_id?: string | null
           visit_requirements?: string[]
         }
@@ -259,6 +263,8 @@ export type Database = {
           id?: string
           name?: string
           next_questionnaire_id?: string | null
+          previous_questionnaire_id?: string | null
+          questionnaire_changed_at?: string | null
           questionnaire_id?: string | null
           visit_requirements?: string[]
         }

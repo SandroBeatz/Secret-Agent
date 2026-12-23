@@ -52,7 +52,9 @@ export type QuestionnaireError = 'forbidden' | 'not_found' | 'name_required' | '
 export function questionnaireError(error: DbError): QuestionnaireError {
   if (error.code === '23514' && error.hint === 'name_required') return 'name_required'
   if (error.code === '42501') return 'forbidden'
-  if (error.code === 'P0002' || error.code === 'PGRST116') return 'not_found'
+  // 22P02 — в адресе не uuid: для человека это тот же «не найден».
+  if (error.code === 'P0002' || error.code === 'PGRST116' || error.code === '22P02')
+    return 'not_found'
   if (!error.code && /fetch|network|load failed/i.test(error.message ?? '')) return 'network'
   return 'server'
 }

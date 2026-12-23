@@ -195,6 +195,21 @@ describe('список опросников', () => {
     expect(api.loadQuestionnaires).toHaveBeenCalledTimes(2)
   })
 
+  it('бренд на этом опроснике, который ждёт другой, можно выбрать: ожидание отменится', async () => {
+    api.assignBrands.mockResolvedValue(null)
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Бренды: Нават — основной' }))
+    const dialog = await screen.findByRole('dialog', { name: qn.assignTitle })
+    const sky = within(dialog).getByRole('checkbox', { name: 'Скайберри' })
+    expect(sky).not.toBeChecked()
+    expect(sky).toBeEnabled()
+    expect(sky).toHaveAccessibleDescription('ждёт публикации «Скайберри»')
+    await user.click(sky)
+    await user.click(within(dialog).getByRole('button', { name: qn.save }))
+    expect(api.assignBrands).toHaveBeenCalledWith('q1', ['b3'])
+  })
+
   it('ошибка загрузки и пустой список', async () => {
     api.loadQuestionnaires.mockResolvedValueOnce({ data: null, error: 'server' })
     open()
@@ -363,6 +378,15 @@ describe('просмотр опросника', () => {
     api.loadQuestionnaire.mockResolvedValue({ data: null, error: 'not_found' })
     open('/admin/questionnaires/zz')
     expect(await screen.findByText(qn.detail.notFound)).toBeInTheDocument()
+  })
+
+  it('«Повторить» после сбоя загрузки версии загружает её снова', async () => {
+    api.loadVersionContent.mockResolvedValueOnce({ data: null, error: 'network' })
+    open('/admin/questionnaires/q1?v=v3')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: ru.ui.retry }))
+    expect(await screen.findByText('Максимум: 8')).toBeInTheDocument()
+    expect(api.loadVersionContent).toHaveBeenCalledTimes(2)
   })
 
   it('пустая версия', async () => {

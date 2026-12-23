@@ -33,6 +33,8 @@ export function QuestionnairePage() {
   const [content, setContent] = useState<Load<FullSection[]>>({ state: 'loading' })
   const [editing, setEditing] = useState(false)
   const [problem, setProblem] = useState<QuestionnaireError | null>(null)
+  // «Повторить» после сбоя загрузки содержимого перезапускает загрузку той же версии.
+  const [attempt, setAttempt] = useState(0)
 
   const reload = useCallback(async () => {
     const result = await loadQuestionnaire(id)
@@ -73,7 +75,7 @@ export function QuestionnairePage() {
     return () => {
       current = false
     }
-  }, [versionId])
+  }, [versionId, attempt])
 
   async function edit() {
     setEditing(true)
@@ -184,7 +186,7 @@ export function QuestionnairePage() {
 
         {!version ? (
           <section className="card">
-            <EmptyState title={t('questionnaires.nothingToCopy')} />
+            <EmptyState title={t('questionnaires.detail.noVersions')} />
           </section>
         ) : content.state === 'loading' ? (
           <LoadingState />
@@ -192,7 +194,7 @@ export function QuestionnairePage() {
           <section className="card">
             <ErrorState
               text={t('questionnaires.errors.load')}
-              onRetry={() => setParams({ v: version.id }, { replace: true })}
+              onRetry={() => setAttempt((n) => n + 1)}
             />
           </section>
         ) : (
