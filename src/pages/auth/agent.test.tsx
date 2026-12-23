@@ -52,6 +52,9 @@ describe('вход агента', () => {
     await user.click(screen.getByRole('button', { name: ru.agentAuth.submit }))
     expect(screen.getByText(ru.agentAuth.phoneInvalid)).toBeInTheDocument()
     expect(fake.calls.signIn).toBe(0)
+    // Фокус на поле с ошибкой ставится в следующем кадре: ждём его, иначе он перескочит
+    // на пароль посреди набора номера.
+    await waitFor(() => expect(screen.getByLabelText(ru.agentAuth.phone)).toHaveFocus())
 
     await user.clear(screen.getByLabelText(ru.agentAuth.phone))
     await user.type(screen.getByLabelText(ru.agentAuth.phone), '+996 555 00 00 02')

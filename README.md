@@ -31,7 +31,9 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/invites.test.sql` | Проверки приглашений агентов |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/catalog.test.sql` | Проверки справочников: удаление, повторы, куратор локации |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/lifecycle.test.sql` | Проверки статусов задания и журнала |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/team.test.sql` | Проверки команды: списки, отключение агента и куратора |
 | `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/lifecycle_race.test.sql` | Гонки двух одновременных смен статуса (нужен dblink и суперпользователь, в CI не запускается) |
+| `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/team_race.test.sql` | Гонка отключения агента с началом визита (как выше, в CI не запускается) |
 | `cd supabase/functions && deno test` | Тесты серверных функций (Edge Functions) |
 | `npm run db:types` | Типы TypeScript из схемы проекта Supabase в `src/lib/database.types.ts`. Нужен `supabase link` |
 
@@ -43,7 +45,9 @@ npm run dev
 
 - `agent-invite` — приглашения агентов: куратор заводит агента и выпускает одноразовую ссылку на 7 дней, агент по ней задаёт имя, телефон и пароль. Вход агента — по телефону: в Supabase Auth у него технический email `<цифры телефона>@agent.invalid`, потому что вход по телефону там требует СМС.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt`. Функция сама проверяет, кто её вызывает.
+- `curator-invite` — приглашения кураторов: админ заводит куратора (имя, email, город) и получает ссылку, по которой тот задаёт пароль. Письмо не отправляется, ссылку админ передаёт сам.
+
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 

@@ -211,6 +211,19 @@ export async function requestPasswordReset(email: string): Promise<AuthProblem |
 
 export const MIN_PASSWORD_LENGTH = 8
 
+/**
+ * Ссылка на пароль, которую админ передал куратору: токен тратится только здесь, по нажатию.
+ * Вход по ней — восстановление: дальше пускаем только на экран нового пароля.
+ */
+export async function openRecoveryLink(tokenHash: string): Promise<AuthProblem | 'expired' | null> {
+  recovery = true
+  const { error } = await getSupabase().auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' })
+  if (!error) return null
+  recovery = false
+  const problem = authProblem(error)
+  return problem === 'network' || problem === 'rateLimit' ? problem : 'expired'
+}
+
 export async function setNewPassword(password: string): Promise<AuthProblem | null> {
   const { error } = await getSupabase().auth.updateUser({ password })
   if (error) return authProblem(error)

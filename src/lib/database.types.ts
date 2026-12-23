@@ -970,6 +970,10 @@ export type Database = {
         }
         Returns: Database['public']['Enums']['assignment_status']
       }
+      deactivate_curator: {
+        Args: { curator: string; successor?: string }
+        Returns: undefined
+      }
       ensure_period: {
         Args: { day: string }
         Returns: {
@@ -995,6 +999,35 @@ export type Database = {
       report_assignment: { Args: { report: string }; Returns: string }
       storage_assignment: { Args: { name: string }; Returns: string }
       version_is_readable: { Args: { version: string }; Returns: boolean }
+      team_agents: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          city_id: string
+          curator_id: string
+          full_name: string
+          id: string
+          invite_expires_at: string | null
+          joined: boolean
+          phone: string
+          status: Database['public']['Enums']['user_status']
+          task_label: string | null
+          task_status: Database['public']['Enums']['assignment_status'] | null
+          visits: number
+        }[]
+      }
+      team_curators: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          agents: number
+          city_id: string
+          email: string
+          full_name: string
+          id: string
+          joined: boolean
+          open_tasks: number
+          status: Database['public']['Enums']['user_status']
+        }[]
+      }
     }
     Enums: {
       assignment_status:

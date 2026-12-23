@@ -1,0 +1,170 @@
+import { FunctionsHttpError } from '@supabase/supabase-js'
+import type { AssignmentStatus } from './assignments'
+import { getSupabase } from './supabase'
+
+/** Агент в списке команды (#11): из функции базы team_agents. */
+export interface TeamAgent {
+  id: string
+  full_name: string
+  phone: string
+  city_id: string
+  curator_id: string
+  status: 'active' | 'deactivated'
+  /** Вошёл хоть раз по ссылке. Нет — «Приглашён». */
+  joined: boolean
+  /** До какого времени действует непогашенная ссылка; null — действующей нет. */
+  invite_expires_at: string | null
+  /** Текущее задание: «Нават · Ахунбаева, 129». */
+  task_label: string | null
+  task_status: AssignmentStatus | null
+  visits: number
+}
+
+export interface TeamCurator {
+  id: string
+  full_name: string
+  email: string
+  city_id: string
+  status: 'active' | 'deactivated'
+  joined: boolean
+  agents: number
+  /** Открытые задания куратора: с ними, как и с агентами, нужен преемник. */
+  open_tasks: number
+}
+
+export interface City {
+  id: string
+  name: string
+}
+
+/** Ошибка экрана команды. Тексты — в ru.ts, `team.errors`. */
+export type TeamError =
+  | 'forbidden'
+  | 'not_found'
+  | 'agent_busy'
+  | 'successor_required'
+  | 'successor_invalid'
+  | 'already_deactivated'
+  | 'name_required'
+  | 'email_invalid'
+  | 'email_taken'
+  | 'city_required'
+  | 'curator_deactivated'
+  | 'link_failed'
+  | 'curator_inactive'
+  | 'use_deactivate_curator'
+  | 'network'
+  | 'server'
+
+interface DbError {
+  code?: string
+  hint?: string | null
+  message?: string
+}
+
+const HINTS: TeamError[] = [
+  'agent_busy',
+  'curator_inactive',
+  'use_deactivate_curator',
+  'successor_required',
+  'successor_invalid',
+  'already_deactivated',
+]
+
+export function teamError(error: DbError): TeamError {
+  if (error.code === '23514' && HINTS.includes(error.hint as TeamError)) {
+    return error.hint as TeamError
+  }
+  if (error.code === '42501') return 'forbidden'
+  if (error.code === 'P0002') return 'not_found'
+  if (!error.code && /fetch|network|load failed/i.test(error.message ?? '')) return 'network'
+  return 'server'
+}
+
+type Result<T> = { data: T; error: null } | { data: null; error: TeamError }
+
+/** Агенты: админу — все, куратору — свои. Плюс города для подписей и фильтра. */
+export async function loadAgents(): Promise<Result<{ agents: TeamAgent[]; cities: City[] }>> {
+  const db = getSupabase()
+  const [agents, cities] = await Promise.all([
+    db.rpc('team_agents'),
+    db.from('cities').select('id, name').order('name'),
+  ])
+  const failed = agents.error ?? cities.error
+  if (failed) return { data: null, error: teamError(failed) }
+  return {
+    data: { agents: (agents.data ?? []) as TeamAgent[], cities: cities.data ?? [] },
+    error: null,
+  }
+}
+
+/** Кураторы (только админу). */
+export async function loadCurators(): Promise<Result<TeamCurator[]>> {
+  const { data, error } = await getSupabase().rpc('team_curators')
+  if (error) return { data: null, error: teamError(error) }
+  return { data: (data ?? []) as TeamCurator[], error: null }
+}
+
+/**
+ * Отключить или вернуть агента (куратора — только вернуть: отключает deactivateCurator).
+ * Назначенные задания отключённого агента возвращаются в план.
+ */
+export async function setActive(person: string, active: boolean): Promise<TeamError | null> {
+  const { data, error } = await getSupabase()
+    .from('profiles')
+    .update({ status: active ? 'active' : 'deactivated' })
+    .eq('id', person)
+    .select('id')
+  if (error) return teamError(error)
+  return data?.length ? null : 'not_found'
+}
+
+/** Отключить куратора; его агенты, открытые задания и локации переходят к преемнику. */
+export async function deactivateCurator(
+  curator: string,
+  successor: string | null,
+): Promise<TeamError | null> {
+  const { error } = await getSupabase().rpc('deactivate_curator', {
+    curator,
+    successor: successor ?? undefined,
+  })
+  return error ? teamError(error) : null
+}
+
+async function curatorCall(body: Record<string, unknown>): Promise<Result<{ link: string }>> {
+  const { data, error } = await getSupabase().functions.invoke<{ link: string }>('curator-invite', {
+    body: { ...body, origin: window.location.origin },
+  })
+  if (!error) return { data: data as { link: string }, error: null }
+  if (error instanceof FunctionsHttpError) {
+    const answer = await (error.context as Response).json().catch(() => null)
+    const code = (answer as { error?: unknown } | null)?.error
+    const known: TeamError[] = [
+      'forbidden',
+      'not_found',
+      'name_required',
+      'email_invalid',
+      'email_taken',
+      'city_required',
+      'curator_deactivated',
+      'link_failed',
+    ]
+    return { data: null, error: known.includes(code as TeamError) ? (code as TeamError) : 'server' }
+  }
+  return { data: null, error: 'network' }
+}
+
+/** Админ заводит куратора и получает ссылку, по которой тот задаст пароль. */
+export const inviteCurator = (input: { full_name: string; email: string; city_id: string }) =>
+  curatorCall({ action: 'create', ...input })
+
+/** Новая ссылка куратору: не успел войти или забыл пароль. */
+export const curatorLink = (curator: string) => curatorCall({ action: 'link', curator_id: curator })
+
+/** Ссылки «отправить в WhatsApp / Telegram» с текстом приглашения. */
+export function shareLinks(url: string, text: string) {
+  return {
+    whatsapp: `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`,
+    telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
+  }
+}

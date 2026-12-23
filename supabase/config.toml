@@ -419,3 +419,6 @@ enabled = true
 # а create и issue функция проверяет сама по токену пользователя.
 [functions.agent-invite]
 verify_jwt = false
+
+[functions.curator-invite]
+verify_jwt = false

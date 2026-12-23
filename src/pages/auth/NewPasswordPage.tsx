@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { Button, ButtonLink } from '../../components/Button'
 import { TextField } from '../../components/Field'
 import { ErrorState, LoadingState } from '../../components/States'
 import {
   homeOf,
   MIN_PASSWORD_LENGTH,
+  openRecoveryLink,
   retryAuth,
   setNewPassword,
   useAuth,
@@ -25,12 +26,26 @@ export function NewPasswordPage() {
   const [pending, setPending] = useState(false)
   const [done, setDone] = useState(false)
   const min = MIN_PASSWORD_LENGTH
+  const [params, setParams] = useSearchParams()
+  const tokenHash = params.get('type') === 'recovery' ? params.get('token_hash') : null
+  const [linkProblem, setLinkProblem] = useState<AuthProblem | 'expired' | null>(null)
 
   if (done && auth.status === 'signedIn') return <Navigate to={homeOf(auth.account.role)} replace />
+
+  async function openLink() {
+    if (!tokenHash) return
+    setPending(true)
+    setLinkProblem(null)
+    const result = await openRecoveryLink(tokenHash)
+    setPending(false)
+    setLinkProblem(result)
+    if (!result) setParams({}, { replace: true })
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (pending) return
+    if (tokenHash) return void openLink()
     const tooShort = password.length < min
     const next = {
       password: tooShort ? t('auth.newTooShort', { min }) : undefined,
@@ -53,6 +68,19 @@ export function NewPasswordPage() {
     body = <ErrorState onRetry={() => void retryAuth()} />
   } else if (auth.status === 'unavailable') {
     body = <AuthNotice tone="error">{t('auth.unavailable')}</AuthNotice>
+  } else if (tokenHash && linkProblem !== 'expired') {
+    // Ссылку от админа открывает кнопка: превью в мессенджере не должно её потратить.
+    body = (
+      <div className="stack">
+        <p className="muted auth-lead">{t('auth.linkLead')}</p>
+        {linkProblem && <AuthNotice tone="error">{t(`auth.problems.${linkProblem}`)}</AuthNotice>}
+        <Button type="submit" size="lg" block loading={pending}>
+          {t('auth.linkOpen')}
+        </Button>
+      </div>
+    )
+  } else if (tokenHash) {
+    body = <AuthNotice tone="error">{t('auth.linkExpired')}</AuthNotice>
   } else if (auth.status === 'signedOut') {
     body = (
       <div className="stack">
@@ -98,7 +126,11 @@ export function NewPasswordPage() {
   return (
     <AuthLayout title={t('auth.newTitle')}>
       <form className="auth-card" onSubmit={submit} noValidate>
-        <h1>{auth.status === 'signedOut' ? t('auth.newExpiredTitle') : t('auth.newTitle')}</h1>
+        <h1>
+          {linkProblem === 'expired' || (!tokenHash && auth.status === 'signedOut')
+            ? t('auth.newExpiredTitle')
+            : t('auth.newTitle')}
+        </h1>
         {body}
         <Link className="auth-link auth-link-start" to="/login">
           {t('auth.backToLogin')}
