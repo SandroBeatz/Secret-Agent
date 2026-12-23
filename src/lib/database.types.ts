@@ -104,7 +104,9 @@ export type Database = {
           created_at: string
           curator_id: string
           id: string
-          late_allowed: boolean
+          late_until: string | null
+          overdue_from: Database['public']['Enums']['assignment_status'] | null
+          return_comment: string | null
           location_id: string
           period_id: string
           questionnaire_version_id: string
@@ -119,7 +121,9 @@ export type Database = {
           created_at?: string
           curator_id: string
           id?: string
-          late_allowed?: boolean
+          late_until?: string | null
+          overdue_from?: Database['public']['Enums']['assignment_status'] | null
+          return_comment?: string | null
           location_id: string
           period_id: string
           questionnaire_version_id: string
@@ -133,7 +137,9 @@ export type Database = {
           created_at?: string
           curator_id?: string
           id?: string
-          late_allowed?: boolean
+          late_until?: string | null
+          overdue_from?: Database['public']['Enums']['assignment_status'] | null
+          return_comment?: string | null
           location_id?: string
           period_id?: string
           questionnaire_version_id?: string

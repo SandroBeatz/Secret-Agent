@@ -60,6 +60,89 @@ grant select on t to authenticated, service_role;
 insert into public.reports (assignment_id, questionnaire_version_id)
 select t3, questionnaire_version_id from t join public.assignments a on a.id = t3;
 
+-- ─── Матрица: каждое действие × каждая роль × каждый статус ──────────────────
+-- Задание 1 (куратор 20…01, агент 30…01) ставится в нужный статус, от имени роли
+-- выполняется действие, и всё откатывается. С отчётом, с комментарием, дедлайн впереди.
+-- Ожидание — по таблице переходов (SPEC, разделы 5 и 6; роли — из задачи #16):
+-- чужая роль получает 42501, своя роль из неподходящего статуса — invalid_transition.
+
+create function pg_temp.attempt(task uuid, st text, actor uuid, act text) returns text
+language plpgsql as $$
+declare
+  outcome text;
+  h text;
+begin
+  begin
+    update public.assignments set
+      status = st::public.assignment_status,
+      agent_id = case when st = 'planned' then null else '30000000-0000-0000-0000-000000000001'::uuid end,
+      reason = case when st in ('declined', 'cancelled') then 'причина' end
+    where id = task;
+    insert into public.reports (assignment_id, questionnaire_version_id)
+    select id, questionnaire_version_id from public.assignments where id = task;
+    perform set_config('request.jwt.claim.sub', actor::text, true);
+    perform set_config('role', 'authenticated', true);
+    begin
+      outcome := public.change_assignment(task, act, 'причина', '30000000-0000-0000-0000-000000000002')::text;
+    exception when others then
+      get stacked diagnostics h = pg_exception_hint;
+      outcome := sqlstate || coalesce(' ' || nullif(h, ''), '');
+    end;
+    raise exception using errcode = 'TZ001', message = outcome;
+  exception when sqlstate 'TZ001' then
+    return sqlerrm;
+  end;
+end $$;
+
+create temp table matrix_rules (act text, from_statuses text[], roles text[], target text);
+insert into matrix_rules values
+  ('assign', '{planned,assigned,accepted,declined}', '{admin,curator}', 'assigned'),
+  ('unassign', '{assigned,accepted,declined}', '{admin,curator}', 'planned'),
+  ('accept', '{assigned}', '{agent}', 'accepted'),
+  ('decline', '{assigned,accepted}', '{agent}', 'declined'),
+  ('start', '{accepted}', '{agent}', 'in_progress'),
+  ('submit', '{in_progress,returned}', '{agent}', 'curator_review'),
+  ('curator_approve', '{curator_review}', '{admin,curator}', 'admin_review'),
+  ('curator_return', '{curator_review}', '{admin,curator}', 'returned'),
+  ('admin_approve', '{admin_review}', '{admin}', 'approved'),
+  ('admin_return', '{admin_review}', '{admin}', 'curator_review'),
+  -- Отчёт уже начат — агент продолжает работу.
+  ('reopen', '{overdue}', '{admin,curator}', 'in_progress'),
+  -- Сданный отчёт (на проверке, на доработке) не отменяется: куратор должен его видеть.
+  ('cancel', '{planned,assigned,accepted,in_progress,declined,overdue}', '{admin}', 'cancelled');
+
+create temp table matrix_actors (label text, id uuid);
+insert into matrix_actors values
+  ('admin', '10000000-0000-0000-0000-000000000001'),
+  ('curator', '20000000-0000-0000-0000-000000000001'),
+  ('curator_same_city', '20000000-0000-0000-0000-000000000002'),
+  ('curator_other_city', '20000000-0000-0000-0000-000000000003'),
+  ('agent', '30000000-0000-0000-0000-000000000001'),
+  ('agent_same_curator', '30000000-0000-0000-0000-000000000002'),
+  ('agent_other_curator', '30000000-0000-0000-0000-000000000003'),
+  ('agent_other_city', '30000000-0000-0000-0000-000000000004');
+
+create temp table matrix as
+select s.st, a.label, r.act,
+  case
+    -- У задания в плане агента нет: «свой агент» — никто.
+    when not (a.label = any (r.roles)) or (a.label = 'agent' and s.st = 'planned') then '42501'
+    when not (s.st = any (r.from_statuses)) then '23514 invalid_transition'
+    else r.target
+  end as expected,
+  pg_temp.attempt((select t1 from t), s.st, a.id, r.act) as got
+from (select unnest(enum_range(null::public.assignment_status))::text as st) s
+cross join matrix_actors a
+cross join matrix_rules r;
+
+select pg_temp.ok((select count(*) from matrix) = 11 * 8 * 12, 'матрица перебрала все сочетания');
+-- Расхождения матрицы проверяются в конце файла, чтобы не заслонять остальные проверки.
+select pg_temp.ok((select count(*) from matrix where expected = got and expected !~ '^[0-9]') = 34,
+  'все 34 разрешённых сочетаний статус × действие × роль прошли');
+select pg_temp.ok(pg_temp.status(1) = 'assigned', 'матрица ничего не оставила после себя');
+select pg_temp.ok(not exists (select 1 from public.reports where assignment_id = (select t1 from t)),
+  'и отчёта по заданию 1 нет');
+
 set local role authenticated;
 
 -- ─── Полный путь: назначение → принятие → работа → проверка → принят ────────────
@@ -215,6 +298,314 @@ set local role anon;
 select pg_temp.fails($q$select public.change_assignment(gen_random_uuid(), 'accept')$q$, '42501');
 
 reset role;
+
+-- ─── Повтор запроса: назначение, другой агент, двойное нажатие ───────────────
+
+reset role;
+update public.periods set deadline = now() + interval '7 days'
+where id = (select period_id from public.assignments where id = (select t2 from t));
+-- Новое задание на локацию 1 (старое отменено): в журнале — «создано» и кто создал.
+set local role authenticated;
+select pg_temp.as_user('10000000-0000-0000-0000-000000000001');
+insert into public.assignments (period_id, location_id)
+select period_id, location_id from public.assignments where id = (select t1 from t);
+reset role;
+alter table t add column t5 uuid;
+update t set t5 = (select id from public.assignments
+  where location_id = '10c00000-0000-0000-0000-000000000001' and status = 'planned');
+select pg_temp.ok((select actor_id = '10000000-0000-0000-0000-000000000001' and to_value = 'planned'
+  from public.audit_log where entity_id = (select t5 from t) and action = 'created'),
+  'создание задания в журнале с автором');
+
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select pg_temp.ok(public.change_assignment((select t2 from t), 'assign', null,
+  '30000000-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000001') = 'assigned', 'назначение с id запроса');
+-- Повтор того же запроса с другим агентом (ответ потерялся, клиент шлёт то же самое).
+select pg_temp.ok(public.change_assignment((select t2 from t), 'assign', null,
+  '30000000-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000001') = 'assigned', 'повтор назначения без ошибки');
+-- Тот же id запроса на другом задании — это другой запрос, он выполняется.
+select pg_temp.ok(public.change_assignment((select t5 from t), 'assign', null,
+  '30000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001') = 'assigned',
+  'тот же id запроса на другом задании выполняется');
+reset role;
+select pg_temp.ok((select count(*) from public.audit_log where entity_id = (select t2 from t)
+  and request_id = 'bbbbbbbb-0000-0000-0000-000000000001') = 2,
+  'повтор назначения: в журнале одна смена статуса и одна смена агента');
+select pg_temp.ok((select count(*) from public.audit_log where entity_id = (select t5 from t)
+  and action = 'agent_changed') = 1, 'назначение другого задания в журнале');
+
+-- Двойное нажатие без id запроса: второй вызов отклоняется, запись одна.
+set local role authenticated;
+select pg_temp.as_user('30000000-0000-0000-0000-000000000002');
+select pg_temp.ok(public.change_assignment((select t2 from t), 'accept') = 'accepted', 'агент принял');
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'accept')$q$, '23514', 'invalid_transition');
+-- Отказ с причиной, повтор с тем же id: причина та же, запись одна.
+select pg_temp.ok(public.change_assignment((select t2 from t), 'decline', 'Не успеваю', null,
+  'bbbbbbbb-0000-0000-0000-000000000002') = 'declined', 'отказ с id запроса');
+select pg_temp.ok(public.change_assignment((select t2 from t), 'decline', 'Не успеваю', null,
+  'bbbbbbbb-0000-0000-0000-000000000002') = 'declined', 'повтор отказа без ошибки');
+reset role;
+select pg_temp.ok((select count(*) from public.audit_log where entity_id = (select t2 from t)
+  and to_value = 'accepted') = 1, 'двойное нажатие: «принято» в журнале один раз');
+select pg_temp.ok((select count(*) from public.audit_log where entity_id = (select t2 from t)
+  and to_value = 'declined') = 1, 'повтор отказа: «отказ» в журнале один раз');
+select pg_temp.ok((select comment from public.audit_log where entity_id = (select t2 from t)
+  and to_value = 'declined') = 'Не успеваю', 'причина отказа в журнале');
+
+-- Неудачный переход в журнал не попадает.
+create temp table log_before as select count(*) as n from public.audit_log;
+set local role authenticated;
+select pg_temp.as_user('30000000-0000-0000-0000-000000000002');
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'start')$q$, '23514', 'invalid_transition');
+select pg_temp.as_user('20000000-0000-0000-0000-000000000003');
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'unassign')$q$, '42501');
+reset role;
+select pg_temp.ok((select count(*) from public.audit_log) = (select n from log_before), 'отклонённые вызовы журнал не меняют');
+
+-- ─── Права: отключённые, чужие, несуществующее задание ────────────────────────
+
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000002');
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'assign', null, '30000000-0000-0000-0000-000000000002')$q$, '42501');
+select pg_temp.as_user('10000000-0000-0000-0000-000000000001');
+-- Админ назначает только агента куратора задания.
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'assign', null, '30000000-0000-0000-0000-000000000004')$q$, '23514');
+select pg_temp.fails($q$select public.change_assignment(gen_random_uuid(), 'cancel', 'x')$q$, 'P0002');
+reset role;
+update public.profiles set status = 'deactivated' where id = '20000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'assign', null, '30000000-0000-0000-0000-000000000002')$q$, '42501');
+reset role;
+update public.profiles set status = 'active' where id = '20000000-0000-0000-0000-000000000001';
+update public.profiles set status = 'deactivated' where id = '30000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select pg_temp.as_user('30000000-0000-0000-0000-000000000001');
+select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'accept')$q$, '42501');
+reset role;
+update public.profiles set status = 'active' where id = '30000000-0000-0000-0000-000000000001';
+
+-- ─── Просрочка по статусам и граница дедлайна ────────────────────────────────
+-- Задание 5 ставится в статус, дедлайн периода сдвигается, запускается задача
+-- просрочки; всё откатывается. SPEC, раздел 6: «дедлайн прошёл, отчёт не сдан».
+
+create function pg_temp.after_expiry(st text, deadline timestamptz) returns text
+language plpgsql as $$
+declare
+  task uuid := (select t5 from t);
+  outcome text;
+begin
+  begin
+    update public.assignments set
+      status = st::public.assignment_status,
+      agent_id = case when st = 'planned' then null else '30000000-0000-0000-0000-000000000001'::uuid end,
+      reason = case when st in ('declined', 'cancelled') then 'причина' end
+    where id = task;
+    update public.periods p set deadline = after_expiry.deadline
+    from public.assignments a where a.id = task and p.id = a.period_id;
+    perform set_config('role', 'service_role', true);
+    perform public.expire_overdue_assignments();
+    perform set_config('role', 'postgres', true);
+    outcome := (select status::text from public.assignments where id = task);
+    raise exception using errcode = 'TZ001', message = outcome;
+  exception when sqlstate 'TZ001' then
+    return sqlerrm;
+  end;
+end $$;
+
+select pg_temp.ok(
+  (select string_agg(st || '→' || pg_temp.after_expiry(st, now() - interval '1 second'), ' ' order by st)
+   from unnest(enum_range(null::public.assignment_status)) as st0, lateral (select st0::text as st) x)
+  = (select string_agg(st || '→' || case when st in ('assigned', 'accepted', 'in_progress') then 'overdue' else st end,
+       ' ' order by st)
+     from unnest(enum_range(null::public.assignment_status)) as st0, lateral (select st0::text as st) x),
+  'просрочиваются только назначенные, принятые и начатые; сданные, возвращённые, отказы и план — нет');
+select pg_temp.ok(pg_temp.after_expiry('assigned', now()) = 'assigned', 'ровно в дедлайн ещё не просрочено');
+select pg_temp.ok(pg_temp.after_expiry('assigned', now() - interval '1 millisecond') = 'overdue',
+  'через миллисекунду после дедлайна — просрочено');
+select pg_temp.ok(pg_temp.after_expiry('in_progress', now() + interval '1 hour') = 'in_progress',
+  'до дедлайна не просрочено');
+
+-- После дедлайна, но до запуска задачи просрочки агент не принимает, не начинает и не сдаёт;
+-- отказаться может; доработку после возврата сдаёт.
+update public.periods set deadline = now() - interval '1 minute'
+where id = (select period_id from public.assignments where id = (select t5 from t));
+set local role authenticated;
+select pg_temp.as_user('30000000-0000-0000-0000-000000000001');
+select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'accept')$q$, '23514', 'deadline_passed');
+reset role;
+update public.assignments set status = 'in_progress' where id = (select t5 from t);
+insert into public.reports (assignment_id, questionnaire_version_id)
+select id, questionnaire_version_id from public.assignments where id = (select t5 from t);
+set local role authenticated;
+select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'submit')$q$, '23514', 'deadline_passed');
+reset role;
+update public.assignments set status = 'returned' where id = (select t5 from t);
+set local role authenticated;
+select pg_temp.ok(public.change_assignment((select t5 from t), 'submit') = 'curator_review',
+  'доработку после возврата можно сдать и после дедлайна');
+reset role;
+update public.assignments set status = 'accepted' where id = (select t5 from t);
+set local role authenticated;
+select pg_temp.ok(public.change_assignment((select t5 from t), 'decline', 'Не успел') = 'declined',
+  'отказаться после дедлайна можно');
+
+-- Просрочка → reopen → переназначение: новый агент не получает чужое разрешение на опоздание.
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select pg_temp.ok(public.change_assignment((select t5 from t), 'assign', null,
+  '30000000-0000-0000-0000-000000000001') = 'assigned', 'назначили снова');
+reset role;
+-- Задача по расписанию идёт без пользователя.
+select set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+select pg_temp.ok(public.expire_overdue_assignments() >= 1, 'задача просрочки отработала');
+reset role;
+select pg_temp.ok((select status from public.assignments where id = (select t5 from t)) = 'overdue', 'задание 5 просрочено');
+select pg_temp.ok((select actor_id is null and from_value = 'assigned' and created_at is not null
+  from public.audit_log where entity_id = (select t5 from t) and to_value = 'overdue'),
+  'просрочку в журнале ставит система: без автора');
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000002');
+select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'reopen')$q$, '42501');
+select pg_temp.as_user('30000000-0000-0000-0000-000000000001');
+select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'accept')$q$, '23514', 'invalid_transition');
+select pg_temp.as_user('10000000-0000-0000-0000-000000000001');
+-- Агент так и не принял задание: «Разрешить сдать» возвращает «Назначено», а не «Принято».
+select pg_temp.ok(public.change_assignment((select t5 from t), 'reopen', 'Разрешаю до пятницы') = 'assigned',
+  'админ разрешил сдать с опозданием: задание вернулось в статус до просрочки');
+select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'reopen')$q$, '23514', 'invalid_transition');
+reset role;
+select pg_temp.ok((select late_until between now() + interval '47 hours' and now() + interval '49 hours'
+  and overdue_from is null from public.assignments where id = (select t5 from t)),
+  'новый срок — 48 часов, а не навсегда');
+set local role authenticated;
+select pg_temp.as_user('30000000-0000-0000-0000-000000000001');
+select pg_temp.ok(public.change_assignment((select t5 from t), 'accept') = 'accepted', 'агент принял после дедлайна');
+select pg_temp.ok(public.change_assignment((select t5 from t), 'start') = 'in_progress', 'и начал визит');
+reset role;
+insert into public.reports (assignment_id, questionnaire_version_id)
+select id, questionnaire_version_id from public.assignments where id = (select t5 from t);
+set local role authenticated;
+select pg_temp.ok(public.change_assignment((select t5 from t), 'submit') = 'curator_review', 'и агент сдал после дедлайна');
+reset role;
+-- Новый срок тоже кончается: задание снова просрочивается.
+update public.assignments set status = 'in_progress', late_until = now() - interval '1 minute'
+where id = (select t5 from t);
+select set_config('request.jwt.claim.sub', '', true);
+set local role service_role;
+select public.expire_overdue_assignments();
+reset role;
+select pg_temp.ok((select status = 'overdue' and overdue_from = 'in_progress' from public.assignments
+  where id = (select t5 from t)), 'после нового срока задание снова просрочено, прежний статус запомнен');
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select pg_temp.ok(public.change_assignment((select t5 from t), 'reopen') = 'in_progress',
+  'отчёт начат — после разрешения задание «в работе»');
+reset role;
+select pg_temp.ok((select comment from public.audit_log where entity_id = (select t5 from t)
+  and from_value = 'overdue' order by id limit 1) = 'Разрешаю до пятницы', 'разрешение на опоздание в журнале с комментарием');
+
+-- Разрешение на опоздание не переходит к новому агенту.
+update public.assignments set status = 'accepted', late_until = now() + interval '1 day' where id = (select t5 from t);
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select public.change_assignment((select t5 from t), 'assign', null, '30000000-0000-0000-0000-000000000002');
+select pg_temp.as_user('30000000-0000-0000-0000-000000000002');
+select pg_temp.fails($q$select public.change_assignment((select t5 from t), 'accept')$q$, '23514', 'deadline_passed');
+reset role;
+
+-- ─── Журнал выплат ────────────────────────────────────────────────────────────
+
+-- Сумма выплаты считается из чека и лимита (раздел 7): чек 1 200 при лимите 1 500.
+update public.reports set receipt_amount = 1200 where assignment_id = (select t3 from t);
+insert into public.payouts (assignment_id, agent_id, amount)
+values ((select t3 from t), '30000000-0000-0000-0000-000000000003', 0);
+update public.payouts set status = 'sent', sent_at = now() where assignment_id = (select t3 from t);
+-- Чек исправили — сумма пересчитывается.
+update public.reports set receipt_amount = 1000 where assignment_id = (select t3 from t);
+update public.payouts set amount = 0 where assignment_id = (select t3 from t);
+select pg_temp.ok((select string_agg(action || ':' || coalesce(from_value, '') || '→' || to_value, ' ' order by id)
+  from public.audit_log where entity = 'payout'
+    and entity_id = (select id from public.payouts where assignment_id = (select t3 from t)))
+  = 'created:→1200 status_changed:pending→sent amount_changed:1200→1000',
+  'выплата: создание, смена статуса и суммы в журнале');
+
+-- Журнал не видят агент и второй куратор; удалить запись нельзя даже владельцу базы.
+set local role authenticated;
+select pg_temp.as_user('30000000-0000-0000-0000-000000000003');
+select pg_temp.ok((select count(*) from public.audit_log) = 0, 'агент журнал не видит');
+select pg_temp.as_user('20000000-0000-0000-0000-000000000002');
+select pg_temp.ok((select count(*) from public.audit_log) = 0, 'второй куратор журнал не видит');
+select pg_temp.as_user('10000000-0000-0000-0000-000000000001');
+select pg_temp.fails($q$insert into public.audit_log (entity, entity_id, action) values ('x', gen_random_uuid(), 'x')$q$, '42501');
+reset role;
+select pg_temp.fails($q$delete from public.audit_log$q$, '23514');
+
+-- ─── Найденные ошибки (проверяются в конце, чтобы не заслонять остальное) ─────
+
+create temp table failures (label text);
+grant insert on failures to authenticated;
+
+-- Переназначение после того, как прежний агент начал отчёт: новый агент не должен
+-- видеть чужой отчёт (SPEC, раздел 11: «агент физически не может запросить чужой отчёт»).
+update public.assignments set status = 'planned', agent_id = null, reason = null where id = (select t2 from t);
+update public.periods set deadline = now() + interval '7 days'
+where id = (select period_id from public.assignments where id = (select t2 from t));
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select public.change_assignment((select t2 from t), 'assign', null, '30000000-0000-0000-0000-000000000001');
+select pg_temp.as_user('30000000-0000-0000-0000-000000000001');
+select public.change_assignment((select t2 from t), 'accept');
+insert into public.reports (assignment_id, review) values ((select t2 from t), 'Отзыв первого агента');
+select public.change_assignment((select t2 from t), 'decline', 'Заболел');
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select public.change_assignment((select t2 from t), 'assign', null, '30000000-0000-0000-0000-000000000002');
+select pg_temp.as_user('30000000-0000-0000-0000-000000000002');
+insert into failures select 'новый агент после переназначения видит отчёт прежнего агента'
+where exists (select 1 from public.reports where assignment_id = (select t2 from t));
+reset role;
+
+-- Черновик удалён и для владельца базы: ответы и фото прежнего агента не висят в задании.
+select pg_temp.ok(not exists (select 1 from public.reports where assignment_id = (select t2 from t)),
+  'черновик прежнего агента удалён при отказе');
+
+-- Комментарий возврата хранится в задании: его видит агент (а журнал — нет).
+update public.assignments set status = 'curator_review' where id = (select t2 from t);
+insert into public.reports (assignment_id, questionnaire_version_id)
+select id, questionnaire_version_id from public.assignments where id = (select t2 from t);
+set local role authenticated;
+select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+select public.change_assignment((select t2 from t), 'curator_return', 'Нет фото чека', null,
+  'aaaaaaaa-0000-0000-0000-000000000016');
+select pg_temp.as_user('30000000-0000-0000-0000-000000000002');
+select pg_temp.ok((select return_comment from public.assignments where id = (select t2 from t)) = 'Нет фото чека',
+  'агент видит, почему отчёт вернули');
+-- Сданный отчёт админ не отменяет: куратор должен его видеть.
+select pg_temp.as_user('10000000-0000-0000-0000-000000000001');
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'cancel', 'Ошибка плана')$q$,
+  '23514', 'invalid_transition');
+-- Чужой id запроса не даёт ни статуса, ни права: проверка повтора — только для автора.
+select pg_temp.as_user('30000000-0000-0000-0000-000000000004');
+select pg_temp.fails($q$select public.change_assignment((select t2 from t), 'submit', null, null,
+  'aaaaaaaa-0000-0000-0000-000000000016')$q$, '42501');
+reset role;
+
+-- Матрица переходов.
+insert into failures
+select format('матрица %s/%s/%s: ждали %s, получили %s', st, label, act, expected, got)
+from matrix where expected is distinct from got;
+
+do $$
+declare
+  bad text;
+begin
+  select string_agg(label, E'\n') into bad from failures;
+  if bad is not null then
+    raise exception E'Найдены ошибки:\n%', bad;
+  end if;
+end $$;
+
 rollback;
 
 \echo lifecycle tests: ok
