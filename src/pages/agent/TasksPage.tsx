@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
@@ -15,7 +15,7 @@ import {
   type AgentTasksError,
 } from '../../lib/agentTasks'
 import { useAuth } from '../../lib/auth'
-import { pendingCount, prefetchVisits, useOffline } from '../../lib/offline'
+import { pendingCount, prefetchVisits, rejectedTasks, useOffline } from '../../lib/offline'
 import { loadVisit } from '../../lib/visit'
 import { formatMoney, formatPeriod } from '../../lib/format'
 import { DeclineDialog } from './DeclineDialog'
@@ -62,6 +62,7 @@ export function TasksPage() {
 
   const { online } = useOffline()
   const pending = pendingCount()
+  const rejected = rejectedTasks()
   const name = auth.status === 'signedIn' ? auth.account.fullName.split(' ')[0] : ''
   const tasks = load.state === 'ready' ? load.tasks : []
   const groups = groupTasks(tasks)
@@ -103,6 +104,19 @@ export function TasksPage() {
           {(load.offline || !online) && (
             <p className="auth-notice auth-notice-warn" role="status">
               {t('agentTasks.offline')}
+            </p>
+          )}
+          {rejected.length > 0 && (
+            <p className="auth-notice auth-notice-error" role="alert">
+              {t('agentTasks.rejected')}{' '}
+              {rejected.map((id) => {
+                const task = tasks.find((x) => x.id === id)
+                return (
+                  <Link key={id} to={`/agent/tasks/${id}/form`}>
+                    {task ? `${task.brand_name}, ${task.address}` : t('agentTasks.title')}
+                  </Link>
+                )
+              })}
             </p>
           )}
           {pending > 0 && (

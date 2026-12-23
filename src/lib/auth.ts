@@ -84,11 +84,26 @@ export function startAuth() {
     // Внутри обработчика нельзя ждать других вызовов Supabase: клиент держит блокировку.
     setTimeout(() => void resolveSession(session), 0)
   })
+  // Без сети supabase-js долго пытается обновить истёкший токен, прежде чем сообщить о сессии.
+  // Агента, который уже входил на этом телефоне, пускаем сразу.
+  const known = isOffline() ? rememberedAccount(storedSessionUser() ?? '') : null
+  if (known) {
+    waitForNetwork()
+    setState({ status: 'signedIn', account: known })
+  }
 }
 
 async function resolveSession(session: Session | null) {
   const current = ++generation
   if (!session) {
+    // Без сети supabase-js не может обновить истёкший токен и присылает «нет сессии», хотя
+    // сессия в хранилище жива. Агента, который уже входил на этом телефоне, пускаем офлайн:
+    // токен обновится, когда вернётся сеть, а окончательный отказ сервера выведет его.
+    const known = isOffline() ? rememberedAccount(storedSessionUser() ?? '') : null
+    if (known) {
+      waitForNetwork()
+      return setState({ status: 'signedIn', account: known })
+    }
     recovery = false
     setState({ status: 'signedOut', problem: exitProblem, manual: manualExit || undefined })
     return
@@ -100,8 +115,7 @@ async function resolveSession(session: Session | null) {
   }
 
   // Телефон без сети: не ждём повторов запроса профиля, пускаем того, кто уже входил здесь.
-  const offline = typeof navigator !== 'undefined' && !navigator.onLine
-  const known = offline ? rememberedAccount(session.user.id) : null
+  const known = isOffline() ? rememberedAccount(session.user.id) : null
   if (known) return setState({ status: 'signedIn', account: known })
 
   const { data, error } = await getSupabase()
@@ -133,9 +147,52 @@ async function resolveSession(session: Session | null) {
 
 const ACCOUNT_KEY = 'auth-account'
 
+function isOffline() {
+  return typeof navigator !== 'undefined' && !navigator.onLine
+}
+
+/** Чья сессия лежит в хранилище supabase-js (с refresh-токеном), даже если токен доступа истёк. */
+function storedSessionUser(): string | null {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i)
+      if (!name || !/^sb-.+-auth-token$/.test(name)) continue
+      const stored = JSON.parse(localStorage.getItem(name) ?? 'null') as {
+        refresh_token?: string
+        user?: { id?: string }
+      } | null
+      if (stored?.refresh_token && stored.user?.id) return stored.user.id
+    }
+  } catch {
+    // Хранилище закрыто или испорчено: считаем, что сессии нет.
+  }
+  return null
+}
+
+let waiting = false
+
+/** Вернулась сеть — обновляем токен; supabase-js сам сообщит о входе или окончательном выходе. */
+function waitForNetwork() {
+  if (waiting || typeof window === 'undefined') return
+  waiting = true
+  window.addEventListener(
+    'online',
+    () => {
+      waiting = false
+      void getSupabase()
+        .auth.getSession()
+        .then(({ data }) => {
+          if (data.session) void resolveSession(data.session)
+        })
+    },
+    { once: true },
+  )
+}
+
 function rememberAccount(account: Account | null) {
   try {
-    if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account))
+    // Без сети работает только агент (#21): аккаунты куратора и админа не запоминаем.
+    if (account?.role === 'agent') localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account))
     else localStorage.removeItem(ACCOUNT_KEY)
   } catch {
     // Хранилище закрыто: без сети просто не войдём.
@@ -287,5 +344,6 @@ export function resetAuthForTests() {
   exitProblem = undefined
   manualExit = false
   recovery = false
+  waiting = false
   listeners.clear()
 }

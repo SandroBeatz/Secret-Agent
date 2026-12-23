@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   cacheVisit,
   cachedVisit,
+  freshVisit,
   isOffline,
+  loadMark,
   queueAnswer,
   syncState,
   useOffline,
@@ -34,11 +36,13 @@ export function useVisit(taskId: string) {
     // Телефон знает, что сети нет: сразу берём сохранённое, не ждём повторов запроса.
     const saved = isOffline() ? cachedVisit(taskId) : null
     if (saved) return setLoad({ state: 'ready', visit: withDraft(saved), offline: true })
+    const mark = loadMark()
     const result = await loadVisit(taskId)
     if (current.current !== taskId) return
     if (result.data) {
-      cacheVisit(result.data)
-      return setLoad({ state: 'ready', visit: withDraft(result.data), offline: false })
+      const visit = freshVisit(result.data, mark)
+      cacheVisit(visit)
+      return setLoad({ state: 'ready', visit: withDraft(visit), offline: false })
     }
     const cached = result.error === 'network' ? cachedVisit(taskId) : null
     if (cached) return setLoad({ state: 'ready', visit: withDraft(cached), offline: true })

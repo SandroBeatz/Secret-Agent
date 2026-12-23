@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Button } from '../components/Button'
-import { pendingCount, syncAll } from '../lib/offline'
+import { unsentCount, syncAll } from '../lib/offline'
 
 /**
  * Новая версия приложения (#21). Ставится только по кнопке: страница не перезагрузится
@@ -17,7 +17,7 @@ export function UpdatePrompt() {
   if (!needRefresh) return null
   return (
     <div className="update-prompt" role="status">
-      <span>{t(pendingCount() > 0 ? 'app.update.textPending' : 'app.update.text')}</span>
+      <span>{t(unsentCount() > 0 ? 'app.update.textPending' : 'app.update.text')}</span>
       <div className="update-prompt-actions">
         <Button variant="light" size="sm" onClick={() => setNeedRefresh(false)}>
           {t('app.update.later')}

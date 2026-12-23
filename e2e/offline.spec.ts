@@ -17,7 +17,7 @@ test.describe('без интернета', () => {
     const second = page.getByRole('group', { name: 'Меню подали позже 10 минут' })
     await second.getByRole('button', { name: /Нет/ }).click()
     await expect(page.getByText('Нет интернета. Ответы сохраняются на телефоне')).toBeVisible()
-    await expect(page.getByText('Сохранено на телефоне')).toBeVisible()
+    await expect(page.getByText(/^Нет интернета. Ответы сохраняются/)).toBeVisible()
 
     // Без сети можно уйти к разделам: ответ на месте.
     await page.getByRole('link', { name: 'К разделам' }).click()
@@ -52,7 +52,7 @@ test.describe('без интернета', () => {
       .getByRole('group', { name: 'Гостя поприветствовали' })
       .getByRole('button', { name: /Да/ })
       .click()
-    await expect(page.getByText('Сохранено на телефоне')).toBeVisible()
+    await expect(page.getByText(/^Нет интернета. Ответы сохраняются/)).toBeVisible()
     expect(serverVisits(page).reports.some((r) => r.assignment_id === 'g2')).toBe(false)
 
     await setNetwork(page, true)
@@ -87,8 +87,19 @@ test.describe('без интернета', () => {
         .getByRole('group', { name: 'Меню подали позже 10 минут' })
         .getByRole('button', { name: /Да/ })
         .click()
-      await expect(page.getByText('Сохранено на телефоне')).toBeVisible()
+      await expect(page.getByText(/^Нет интернета. Ответы сохраняются/)).toBeVisible()
 
+      // Прошло больше часа: токен доступа истёк, обновить его без сети нельзя.
+      await page.evaluate(() => {
+        for (const name of Object.keys(localStorage)) {
+          if (!/^sb-.+-auth-token$/.test(name)) continue
+          const session = JSON.parse(localStorage.getItem(name)!) as Record<string, unknown>
+          localStorage.setItem(
+            name,
+            JSON.stringify({ ...session, expires_at: Math.floor(Date.now() / 1000) - 60 }),
+          )
+        }
+      })
       // «Закрыли» приложение и открыли снова без сети.
       await page.goto('/agent')
       await expect(

@@ -1688,6 +1688,7 @@ button.text-link {
 }
 
 .visit-save {
+  justify-self: end;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1908,6 +1909,15 @@ button.text-link {
 .visit-status {
   display: grid;
   gap: 8px;
+}
+
+.visit-status:empty {
+  display: none;
+}
+
+.visit-offline {
+  font-size: 13px;
+  padding: 8px 12px;
 }
 
 .visit-save-local {

@@ -2,14 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { AgentTask } from './agentTasks'
 import { changeAssignment } from './assignments'
 import { getSupabase } from './supabase'
-import {
-  saveAnswer,
-  type Answer,
-  type AnswerMap,
-  type Visit,
-  type VisitError,
-  type VisitReport,
-} from './visit'
+import { type Answer, type AnswerMap, type Visit, type VisitError, type VisitReport } from './visit'
 
 // Работа агента без интернета (#21).
 //
@@ -55,10 +48,16 @@ function key(...parts: string[]) {
   return `${PREFIX}${user}:${parts.join(':')}`
 }
 
+/**
+ * Что не поместилось в хранилище (место кончилось, хранилище закрыто): держим в памяти,
+ * чтобы ответ всё равно ушёл на сервер, пока приложение открыто.
+ */
+const memory = new Map<string, string>()
+
 function read<T>(name: string): T | null {
   if (!user) return null
   try {
-    const raw = localStorage.getItem(name)
+    const raw = memory.get(name) ?? localStorage.getItem(name)
     return raw ? (JSON.parse(raw) as T) : null
   } catch {
     return null
@@ -67,11 +66,20 @@ function read<T>(name: string): T | null {
 
 function write(name: string, value: unknown) {
   if (!user) return
+  memory.delete(name)
+  if (value === null) {
+    try {
+      localStorage.removeItem(name)
+    } catch {
+      // Хранилище закрыто: в памяти уже удалили.
+    }
+    return
+  }
+  const raw = JSON.stringify(value)
   try {
-    if (value === null) localStorage.removeItem(name)
-    else localStorage.setItem(name, JSON.stringify(value))
+    localStorage.setItem(name, raw)
   } catch {
-    // Место кончилось или хранилище закрыто: работаем как без офлайна.
+    memory.set(name, raw)
   }
 }
 
@@ -106,16 +114,41 @@ function saveDraft(taskId: string, draft: Draft) {
 export function pendingTasks(): string[] {
   if (!user) return []
   const prefix = key('draft', '')
-  const result: string[] = []
-  for (let i = 0; i < localStorage.length; i++) {
-    const name = localStorage.key(i)
-    if (name?.startsWith(prefix)) result.push(name.slice(prefix.length))
-  }
-  return result
+  const result = new Set<string>()
+  for (const name of storedNames())
+    if (name.startsWith(prefix)) result.add(name.slice(prefix.length))
+  return [...result]
 }
 
-/** Сколько изменений не ушло: ответы и начала визитов. */
+function storedNames(): string[] {
+  const names = [...memory.keys()]
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i)
+      if (name) names.push(name)
+    }
+  } catch {
+    // Хранилище закрыто: есть только память.
+  }
+  return names
+}
+
+/** Сколько изменений ждёт сети: ответы и начала визитов, от которых сервер не отказался. */
 export function pendingCount(): number {
+  return pendingTasks().reduce((sum, id) => {
+    const draft = draftOf(id)
+    if (draft.rejected) return sum
+    return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0)
+  }, 0)
+}
+
+/** Задания, черновик которых сервер не принял: сами они не уйдут. */
+export function rejectedTasks(): string[] {
+  return pendingTasks().filter((id) => draftOf(id).rejected)
+}
+
+/** Сколько изменений не ушло вообще, включая отклонённые (для предупреждения при выходе). */
+export function unsentCount(): number {
   return pendingTasks().reduce((sum, id) => {
     const draft = draftOf(id)
     return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0)
@@ -126,12 +159,15 @@ export function pendingCount(): number {
 export function clearOffline() {
   if (!user) return
   const prefix = `${PREFIX}${user}:`
-  const names: string[] = []
-  for (let i = 0; i < localStorage.length; i++) {
-    const name = localStorage.key(i)
-    if (name?.startsWith(prefix)) names.push(name)
+  for (const name of storedNames()) {
+    if (!name.startsWith(prefix)) continue
+    memory.delete(name)
+    try {
+      localStorage.removeItem(name)
+    } catch {
+      // Хранилище закрыто.
+    }
   }
-  names.forEach((name) => localStorage.removeItem(name))
   notify()
 }
 
@@ -202,14 +238,19 @@ export function isOffline() {
   return typeof navigator !== 'undefined' && !navigator.onLine
 }
 
-function isNetwork(error: { code?: string; message?: string }) {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
-  return !error.code && /fetch|network|load failed/i.test(error.message ?? '')
-}
+/**
+ * Отказ базы, который повтор не исправит: нет прав, нарушено правило, нет строки.
+ * Всё остальное (обрыв, 5xx шлюза, истёкший токен, таймаут) — повторяем позже.
+ */
+const FINAL = new Set(['42501', '23514', '23505', '23503', 'P0002', '22P02'])
 
-function rejection(error: { code?: string; message?: string }): VisitError {
+function finalReason(error: { code?: string }): VisitError | null {
+  if (!error.code || !FINAL.has(error.code)) return null
   return error.code === '42501' ? 'forbidden' : 'server'
 }
+
+/** Отказы change_assignment, которые повтор не исправит. */
+const FINAL_START = new Set(['deadline_passed', 'forbidden', 'not_found', 'conflict', 'invalid'])
 
 /** Отправить черновик задания. Повторный вызов во время отправки дождётся её и запустит новую. */
 export function sync(taskId: string): Promise<void> {
@@ -235,19 +276,19 @@ async function send(taskId: string) {
     const pending = draft.visit
     if (pending.start) {
       const started = await changeAssignment(taskId, 'start', { request: pending.request })
-      if (started.error === 'network') return
       // Задание уже «в работе» (начали на другом устройстве) — это не ошибка.
-      if (started.error && started.error !== 'invalid_transition')
-        return reject(taskId, started.error === 'forbidden' ? 'forbidden' : started.error)
+      if (started.error && FINAL_START.has(started.error)) return reject(taskId, started.error)
+      if (started.error && started.error !== 'invalid_transition') return
     }
     const { data, error } = await db
       .from('reports')
       .upsert({ assignment_id: taskId, ...pending.row }, { onConflict: 'assignment_id' })
       .select('id')
       .single()
-    if (error) return isNetwork(error) ? undefined : reject(taskId, rejection(error))
+    if (error) return failed(taskId, error)
     reportId = data.id
     rememberReport(taskId, data.id, pending.row)
+    rememberStarted(taskId)
     draft = draftOf(taskId)
     // Пока шла запись, начало визита могли поправить: тогда отправим ещё раз.
     if (draft.visit?.at === pending.at) delete draft.visit
@@ -261,16 +302,15 @@ async function send(taskId: string) {
       .select('id')
       .eq('assignment_id', taskId)
       .maybeSingle()
-    if (error) return isNetwork(error) ? undefined : reject(taskId, rejection(error))
+    if (error) return failed(taskId, error)
     // Отчёта нет: ответы ждут начала визита.
     if (!data) return
     reportId = data.id
   }
 
   for (const [questionId, entry] of Object.entries(draftOf(taskId).answers)) {
-    const error = await saveAnswer(reportId, questionId, entry.answer)
-    if (error === 'network') return
-    if (error) return reject(taskId, error)
+    const error = await sendAnswer(reportId, questionId, entry.answer)
+    if (error) return failed(taskId, error)
     draft = draftOf(taskId)
     if (draft.answers[questionId]?.at === entry.at) {
       delete draft.answers[questionId]
@@ -281,6 +321,36 @@ async function send(taskId: string) {
   saved.add(taskId)
 }
 
+/** Ошибка запроса: окончательный отказ запоминаем, остальное повторим. */
+function failed(taskId: string, error: { code?: string }) {
+  const reason = finalReason(error)
+  if (reason) reject(taskId, reason)
+}
+
+async function sendAnswer(reportId: string, questionId: string, answer: Answer) {
+  const db = getSupabase()
+  const note = answer.note?.trim() ? answer.note : null
+  if (!answer.option_id && !answer.not_applicable && !note) {
+    const { error } = await db
+      .from('answers')
+      .delete()
+      .eq('report_id', reportId)
+      .eq('question_id', questionId)
+    return error
+  }
+  const { error } = await db.from('answers').upsert(
+    {
+      report_id: reportId,
+      question_id: questionId,
+      option_id: answer.option_id,
+      not_applicable: answer.not_applicable,
+      note,
+    },
+    { onConflict: 'report_id,question_id' },
+  )
+  return error
+}
+
 function reject(taskId: string, reason: VisitError) {
   const draft = draftOf(taskId)
   draft.rejected = reason
@@ -289,9 +359,11 @@ function reject(taskId: string, reason: VisitError) {
 
 /** Отправленное переносим в кеш: после обновления без сети оно не пропадёт. */
 function rememberReport(taskId: string, id: string, row: VisitRow) {
+  const report: VisitReport = { id, ...row }
+  tick += 1
+  sentReports.set(taskId, { report, tick })
   const visit = cachedVisit(taskId)
   if (!visit) return
-  const report: VisitReport = { id, ...row }
   const task =
     visit.task.status === 'accepted'
       ? { ...visit.task, status: 'in_progress' as const }
@@ -299,7 +371,51 @@ function rememberReport(taskId: string, id: string, row: VisitRow) {
   cacheVisit({ ...visit, task, report })
 }
 
+/** Визит начат на сервере: и в сохранённом списке задание уже «в работе». */
+function rememberStarted(taskId: string) {
+  const tasks = cachedTasks()
+  if (!tasks) return
+  cacheTasks(
+    tasks.map((t) =>
+      t.id === taskId && t.status === 'accepted' ? { ...t, status: 'in_progress' as const } : t,
+    ),
+  )
+}
+
+// Ответ, отправленный, пока шла загрузка с сервера, в снимок мог не попасть: снимок
+// сделан раньше записи. Помним отправленное с отметкой, чтобы наложить его на снимок.
+let tick = 0
+const sent = new Map<string, Map<string, { answer: Answer; tick: number }>>()
+
+/** Отметка начала загрузки: всё отправленное после неё накладывается на её результат. */
+export function loadMark(): number {
+  return tick
+}
+
+/** Снимок с сервера плюс ответы, отправленные после начала его загрузки. */
+export function freshVisit(visit: Visit, mark: number): Visit {
+  const recent = sent.get(visit.task.id)
+  const started = sentReports.get(visit.task.id)
+  let result = visit
+  if (started && started.tick > mark) {
+    const task =
+      visit.task.status === 'accepted'
+        ? { ...visit.task, status: 'in_progress' as const }
+        : visit.task
+    result = { ...result, task, report: started.report }
+  }
+  if (!recent) return result
+  const answers = { ...result.answers }
+  for (const [id, entry] of recent) if (entry.tick > mark) answers[id] = entry.answer
+  return { ...result, answers }
+}
+
+const sentReports = new Map<string, { report: VisitReport; tick: number }>()
+
 function rememberAnswer(taskId: string, questionId: string, answer: Answer) {
+  tick += 1
+  if (!sent.has(taskId)) sent.set(taskId, new Map())
+  sent.get(taskId)!.set(questionId, { answer, tick })
   const visit = cachedVisit(taskId)
   if (!visit) return
   cacheVisit({ ...visit, answers: { ...visit.answers, [questionId]: answer } })
@@ -384,8 +500,9 @@ export async function prefetchVisits(
   for (const task of tasks) {
     if (!['accepted', 'in_progress', 'returned'].includes(task.status)) continue
     // Не вышло — не беда: опросник закешируется, когда агент его откроет.
+    const mark = loadMark()
     const { data } = await load(task.id).catch(() => ({ data: null }))
-    if (data) cacheVisit(data)
+    if (data) cacheVisit(freshVisit(data, mark))
   }
 }
 
@@ -393,6 +510,9 @@ export async function prefetchVisits(
 export function resetOfflineForTests() {
   running.clear()
   saved.clear()
+  sent.clear()
+  sentReports.clear()
+  memory.clear()
   user = null
   listeners.clear()
 }

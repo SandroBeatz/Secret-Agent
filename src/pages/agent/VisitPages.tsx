@@ -126,9 +126,12 @@ function SaveStatus({
           {t('visit.save.offline')}
         </p>
       )}
-      <span className={`visit-save visit-save-${save}`} role="status">
-        {save !== 'idle' && save !== 'rejected' && t(`visit.save.${save}`)}
-      </span>
+      {/* Без сети плашка уже говорит, что ответы на телефоне: строку статуса не дублируем. */}
+      {online && save !== 'idle' && save !== 'rejected' && (
+        <span className={`visit-save visit-save-${save}`} role="status">
+          {t(`visit.save.${save}`)}
+        </span>
+      )}
       {save === 'rejected' && (
         <div className="auth-notice auth-notice-error visit-rejected" role="alert">
           <span>
@@ -136,7 +139,9 @@ function SaveStatus({
               reason:
                 reason === 'forbidden' || !reason
                   ? t('visit.errors.notEditable')
-                  : t(`assignment.errors.${reason as 'server'}`),
+                  : reason === 'server'
+                    ? t('visit.save.serverReason')
+                    : t(`assignment.errors.${reason as 'deadline_passed'}`),
             })}
           </span>
           <Button variant="ghost" size="sm" onClick={() => retryRejected(taskId)}>
