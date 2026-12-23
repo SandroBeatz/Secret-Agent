@@ -234,11 +234,19 @@ select pg_temp.ok(pg_temp.rows($q$update assignment_requirements set is_done = t
 select pg_temp.throws($q$update assignment_requirements set text = 'Не платить'$q$,
   'Агент отмечает только выполнение');
 select pg_temp.ok(pg_temp.rows($q$insert into photos (report_id, storage_path)
-  select (select id from reports), task3 || '/q1.jpg' from ids$q$) = 1, 'агент прикладывает фото');
+  select (select id from reports), task3 || '/30000000-0000-0000-0000-000000000003/q1.jpg' from ids$q$) = 1, 'агент прикладывает фото');
+-- Фото из папки другого агента того же задания не приложить.
+select pg_temp.throws($q$insert into photos (report_id, storage_path)
+  select (select id from reports), task3 || '/30000000-0000-0000-0000-000000000001/q2.jpg' from ids$q$, 'row-level security');
 select pg_temp.throws($q$insert into photos (report_id, storage_path)
   select (select id from reports), task1 || '/q1.jpg' from ids$q$, 'row-level security');
 select pg_temp.ok(pg_temp.rows($q$insert into storage.objects (bucket_id, name)
-  select 'reports', task3 || '/q1.jpg' from ids$q$) = 1, 'агент загружает файл в своё задание');
+  select 'reports', task3 || '/30000000-0000-0000-0000-000000000003/q1.jpg' from ids$q$) = 1,
+  'агент загружает файл в свою папку задания');
+select pg_temp.throws($q$insert into storage.objects (bucket_id, name)
+  select 'reports', task3 || '/q1.jpg' from ids$q$, 'row-level security');
+select pg_temp.throws($q$insert into storage.objects (bucket_id, name)
+  select 'reports', task3 || '/30000000-0000-0000-0000-000000000001/x.jpg' from ids$q$, 'row-level security');
 select pg_temp.throws($q$insert into storage.objects (bucket_id, name)
   select 'reports', task1 || '/x.jpg' from ids$q$, 'row-level security');
 select pg_temp.throws($q$insert into storage.objects (bucket_id, name)
@@ -462,10 +470,10 @@ select pg_temp.ok(pg_temp.rows($q$insert into answers (report_id, question_id, o
 select pg_temp.ok((select option_id from answers) = 'a4000000-0000-0000-0000-000000000013',
   'в ответе последний вариант');
 select pg_temp.ok(pg_temp.rows($q$insert into photos (report_id, storage_path)
-  select (select id from reports), task1 || '/q1.jpg' from ids returning id$q$) = 1,
+  select (select id from reports), task1 || '/' || current_setting('request.jwt.claim.sub') || '/q1.jpg' from ids returning id$q$) = 1,
   'агент прикладывает фото и сразу читает его');
 select pg_temp.ok(pg_temp.rows($q$insert into storage.objects (bucket_id, name)
-  select 'reports', task1 || '/q1.jpg' from ids returning id, name$q$) = 1,
+  select 'reports', task1 || '/' || current_setting('request.jwt.claim.sub') || '/q1.jpg' from ids returning id, name$q$) = 1,
   'агент загружает файл и сразу читает его');
 select pg_temp.ok(pg_temp.rows($q$insert into push_subscriptions (user_id, endpoint, p256dh, auth)
   select ag1, 'https://push.example.test/r', 'k', 'a' from ids returning id$q$) = 1,
@@ -827,7 +835,7 @@ set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000004';
 select pg_temp.throws($q$insert into reports (assignment_id, receipt_path)
   select task4, task1 || '/receipt.jpg' from ids$q$, 'row-level security');
 select pg_temp.ok(pg_temp.rows($q$insert into reports (assignment_id, receipt_path)
-  select task4, task4 || '/receipt.jpg' from ids$q$) = 1, 'чек в своей папке принимается');
+  select task4, task4 || '/' || current_setting('request.jwt.claim.sub') || '/receipt.jpg' from ids$q$) = 1, 'чек в своей папке принимается');
 select pg_temp.throws($q$update reports set receipt_path = (select task3 from ids) || '/r.jpg'
   where assignment_id = (select task4 from ids)$q$, 'row-level security');
 reset role;

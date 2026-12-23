@@ -104,6 +104,9 @@ export type Database = {
           created_at: string
           curator_id: string
           id: string
+          late_until: string | null
+          overdue_from: Database['public']['Enums']['assignment_status'] | null
+          return_comment: string | null
           location_id: string
           period_id: string
           questionnaire_version_id: string
@@ -118,6 +121,9 @@ export type Database = {
           created_at?: string
           curator_id: string
           id?: string
+          late_until?: string | null
+          overdue_from?: Database['public']['Enums']['assignment_status'] | null
+          return_comment?: string | null
           location_id: string
           period_id: string
           questionnaire_version_id: string
@@ -131,6 +137,9 @@ export type Database = {
           created_at?: string
           curator_id?: string
           id?: string
+          late_until?: string | null
+          overdue_from?: Database['public']['Enums']['assignment_status'] | null
+          return_comment?: string | null
           location_id?: string
           period_id?: string
           questionnaire_version_id?: string
@@ -186,6 +195,7 @@ export type Database = {
           entity_id: string
           from_value: string | null
           id: number
+          request_id: string | null
           to_value: string | null
         }
         ComputedFields: never
@@ -198,6 +208,7 @@ export type Database = {
           entity_id: string
           from_value?: string | null
           id?: never
+          request_id?: string | null
           to_value?: string | null
         }
         Update: {
@@ -209,6 +220,7 @@ export type Database = {
           entity_id?: string
           from_value?: string | null
           id?: never
+          request_id?: string | null
           to_value?: string | null
         }
         Relationships: [
@@ -948,6 +960,16 @@ export type Database = {
       can_see_location: { Args: { location: string }; Returns: boolean }
       can_see_profile: { Args: { profile: string }; Returns: boolean }
       can_see_report: { Args: { assignment: string }; Returns: boolean }
+      change_assignment: {
+        Args: {
+          action: string
+          agent?: string
+          assignment: string
+          comment?: string
+          request?: string
+        }
+        Returns: Database['public']['Enums']['assignment_status']
+      }
       ensure_period: {
         Args: { day: string }
         Returns: {
