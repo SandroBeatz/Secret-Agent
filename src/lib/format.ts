@@ -88,3 +88,24 @@ const time = new Intl.DateTimeFormat(LOCALE, {
 export function formatTime(value: Date | string): string {
   return time.format(new Date(value))
 }
+
+const monthShort = new Intl.DateTimeFormat(LOCALE, { timeZone: TIME_ZONE, month: 'short' })
+
+/** Подпись периода на графике: «дек 1» — первая половина декабря, «дек 2» — вторая. */
+export function formatPeriodShort(startsOn: string): string {
+  const month = monthShort.format(new Date(`${startsOn}T12:00:00+06:00`)).replace(/\.$/, '')
+  return `${month} ${Number(startsOn.slice(8)) <= 15 ? 1 : 2}`
+}
+
+/** Процент для показа: «78%», без данных — прочерк. Округляется только здесь. */
+export function formatPercent(value: number | null): string {
+  return value === null || Number.isNaN(value) ? '—' : `${Math.round(value)}%`
+}
+
+/** Изменение в процентных пунктах: «+4%», «−6%», «0%». */
+export function formatDelta(value: number): string {
+  const rounded = Math.round(value)
+  if (rounded > 0) return `+${rounded}%`
+  if (rounded < 0) return `−${Math.abs(rounded)}%`
+  return '0%'
+}

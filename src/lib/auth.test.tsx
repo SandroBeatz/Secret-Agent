@@ -148,7 +148,7 @@ describe('вход', () => {
     fake.setOffline(false)
     await userEvent.setup().click(retry)
     expect(
-      await screen.findByRole('heading', { level: 1, name: ru.nav.analytics }),
+      await screen.findByRole('heading', { level: 1, name: ru.dashboard.title }),
     ).toBeInTheDocument()
   })
 
@@ -272,7 +272,7 @@ describe('afterSignIn: не уводит на чужую роль и наруж�
       render(<RouterProvider router={router} />)
       await logIn('admin@navat.test', 'admin-pass')
       expect(
-        await screen.findByRole('heading', { level: 1, name: ru.nav.analytics }),
+        await screen.findByRole('heading', { level: 1, name: ru.dashboard.title }),
       ).toBeInTheDocument()
       expect(router.state.location.pathname).toBe('/admin')
     },
@@ -385,7 +385,7 @@ describe('загрузка профиля и смена пользователя
     const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, signedInAs: ADMIN_ID })
     const router = open('/admin')
     expect(
-      await screen.findByRole('heading', { level: 1, name: ru.nav.analytics }),
+      await screen.findByRole('heading', { level: 1, name: ru.dashboard.title }),
     ).toBeInTheDocument()
     await act(() =>
       fake.auth.signInWithPassword({ email: 'curator@navat.test', password: 'curator-pass' }),

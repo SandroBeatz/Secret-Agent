@@ -1,4 +1,5 @@
 import { PayoutsPage } from '../pages/admin/PayoutsPage'
+import { DashboardPage } from '../pages/admin/DashboardPage'
 import { HistoryPage } from '../pages/agent/HistoryPage'
 import { NotificationsPage } from '../pages/common/NotificationsPage'
 import { SettingsPage } from '../pages/common/SettingsPage'
@@ -35,6 +36,7 @@ import { RoleLayout } from './RoleLayout'
 /** Готовые экраны разделов. Остальные пока показывают заглушку SectionPage. */
 const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
   admin: {
+    '': <DashboardPage />,
     locations: <CatalogPage />,
     team: <TeamPage />,
     questionnaires: <QuestionnairesPage />,

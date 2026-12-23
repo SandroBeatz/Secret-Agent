@@ -2888,3 +2888,228 @@ button.text-link {
 .install-details[open] summary {
   margin-bottom: 8px;
 }
+
+/* ─── Дашборд сети (#32) ─────────────────────────────────────────────────── */
+
+.dashboard-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dashboard-filters .field {
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+
+.dashboard-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.dashboard-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dashboard-kpi h2,
+.dashboard-kpi p {
+  margin: 0;
+}
+
+.dashboard-kpi h2 {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dashboard-kpi-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dashboard-unit {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 0.55em;
+}
+
+.dashboard-progress {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.dashboard-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--teal);
+}
+
+.dashboard-alert {
+  margin: 0;
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.dashboard-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.dashboard-card {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.dashboard-card h2,
+.dashboard-card p {
+  margin: 0;
+}
+
+.dashboard-wide {
+  flex: 2 1 560px;
+}
+
+.dashboard-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dashboard-bars {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  height: 220px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-trend {
+  height: 190px;
+}
+
+.dashboard-bar {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  min-width: 0;
+}
+
+.dashboard-bar-value {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dashboard-bar-value.strong-badge {
+  padding: 3px 8px;
+  border-radius: 10px;
+  background: var(--teal);
+  color: var(--on-teal);
+}
+
+.dashboard-bar-fill {
+  width: 100%;
+  max-height: calc(100% - 56px);
+  border-radius: var(--radius-inner);
+  background: var(--surface);
+}
+
+.dashboard-bar-fill.is-best {
+  background: var(--teal);
+}
+
+.dashboard-bar-fill.is-weak {
+  background: repeating-linear-gradient(135deg, var(--border) 0 6px, var(--surface) 6px 12px);
+}
+
+.dashboard-bar-fill.is-empty {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.dashboard-problems {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-problem {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--surface-soft);
+}
+
+.dashboard-problem-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.dashboard-problem-value {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dashboard-problem-value.is-low {
+  color: var(--danger-ink);
+}
+
+.dashboard-list {
+  margin: 0;
+  padding: 0;
+}
+
+.dashboard-list-item {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+}
+
+.dashboard-list-item + .dashboard-list-item {
+  border-top: 1px solid var(--line);
+}
+
+.dashboard-list-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dashboard-place {
+  width: 24px;
+  color: var(--faint);
+  font-weight: 700;
+  text-align: center;
+}
+
+.dashboard-venue {
+  gap: 8px;
+}

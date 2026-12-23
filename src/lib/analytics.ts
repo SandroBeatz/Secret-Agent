@@ -229,3 +229,31 @@ export function fewData(reports: number): boolean {
 export function roundPercent(value: number | null): number | null {
   return value === null || Number.isNaN(value) ? null : Math.round(value)
 }
+
+export interface FilterOption {
+  id: string
+  name: string
+}
+
+/** Города и бренды для фильтров. Читает справочники напрямую: их видит любой сотрудник. */
+export async function loadFilterOptions(): Promise<
+  Result<{ cities: FilterOption[]; brands: FilterOption[] }>
+> {
+  try {
+    const db = getSupabase()
+    const [cities, brands] = await Promise.all([
+      db.from('cities').select('id, name').order('name'),
+      db.from('brands').select('id, name').order('name'),
+    ])
+    const failed = cities.error ?? brands.error
+    if (failed) return { data: null, error: analyticsError(failed) }
+    return { data: { cities: cities.data ?? [], brands: brands.data ?? [] }, error: null }
+  } catch {
+    return { data: null, error: 'network' }
+  }
+}
+
+/** Период, который открыть первым: последний с принятыми отчётами, иначе текущий. */
+export function defaultAnalyticsPeriod(periods: readonly AnalyticsPeriod[]) {
+  return periods.find((p) => p.reports > 0) ?? periods[0]
+}

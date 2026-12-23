@@ -133,18 +133,20 @@ export function fakeSupabase(options: Options = {}) {
         return { data: answer.body, error: null }
       },
     },
-    // Функции базы в этой подделке не описаны: доска куратора получает пустой период
+    // Функции базы в этой подделке не описаны: доска куратора и дашборд получают пустой период
     // (без сообщения об ошибке, которое мешало бы проверкам входа), остальные — ошибку.
     async rpc(name: string) {
       if (name.startsWith('board_')) return { data: [], error: null }
+      // Дашборд админа: периодов нет, экран показывает «Пока нечего показать».
+      if (name === 'analytics_periods') return { data: [], error: null }
       return {
         data: null,
         error: { code: 'PGRST202', message: `Функция ${name} в подделке не описана` },
       }
     },
     from(table: string) {
-      // Колокольчик (#27): уведомлений нет, любой запрос к ним отдаёт пустой список.
-      if (table === 'notifications') {
+      // Колокольчик (#27) и фильтры аналитики (#32): данных нет, любой запрос отдаёт пустой список.
+      if (table === 'notifications' || table === 'cities' || table === 'brands') {
         const empty: Record<string, unknown> = {
           then: (resolve: (value: unknown) => unknown) =>
             Promise.resolve({ data: [], count: 0, error: null }).then(resolve),

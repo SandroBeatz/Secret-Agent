@@ -33,7 +33,12 @@ function open(path: string) {
 
 describe('маршруты', () => {
   const pages = ROLES.flatMap((role) =>
-    SECTIONS[role].map((s) => ({ role, href: sectionHref(role, s.path), title: ru.nav[s.key] })),
+    SECTIONS[role].map((s) => ({
+      role,
+      href: sectionHref(role, s.path),
+      // У дашборда сети свой заголовок, не как пункт меню.
+      title: role === 'admin' && s.key === 'analytics' ? ru.dashboard.title : ru.nav[s.key],
+    })),
   )
 
   beforeEach(() => resetAuthForTests())

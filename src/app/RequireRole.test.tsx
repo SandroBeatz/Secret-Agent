@@ -12,7 +12,7 @@ vi.mock('../lib/supabase', () => import('../test/supabaseMock').then((m) => m.su
 
 const USERS: Record<Role, string> = { admin: ADMIN_ID, curator: CURATOR_ID, agent: AGENT_ID }
 const HOME_TITLE: Record<Role, string> = {
-  admin: ru.nav.analytics,
+  admin: ru.dashboard.title,
   curator: ru.nav.board,
   agent: ru.nav.tasks,
 }
