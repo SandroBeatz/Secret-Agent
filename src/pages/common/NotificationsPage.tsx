@@ -8,7 +8,14 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { plain } from '../../i18n'
 import { lastDay } from '../../lib/agentTasks'
-import { bishkekDay, formatDayShort, formatMoney, formatPeriod, formatTime } from '../../lib/format'
+import {
+  bishkekDay,
+  formatDayShort,
+  formatMoney,
+  formatMonth,
+  formatPeriod,
+  formatTime,
+} from '../../lib/format'
 import {
   contentKey,
   loadNotifications,
@@ -94,6 +101,7 @@ export function NotificationsPage({ role }: { role: Role }) {
       deadline: p.deadline ? lastDay(p.deadline) : '—',
       period: p.startsOn && p.endsOn ? formatPeriod(p.startsOn, p.endsOn) : '',
       sum: p.amount === undefined ? '' : formatMoney(p.amount),
+      month: p.month ? formatMonth(p.month) : '',
       score:
         p.scorePoints != null && p.scoreMax
           ? `${percentOf({ score_points: p.scorePoints, score_max: p.scoreMax })}%`

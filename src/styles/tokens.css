@@ -42,6 +42,17 @@
   --badge: #b8401a;
   --on-badge: #ffffff;
 
+  /* Отчёт заведению — бумага: в обеих темах светлая, как будущий PDF. */
+  --paper: #ffffff;
+  --paper-ink: #141414;
+  --paper-muted: #5e5a52;
+  --paper-line: #e8e5de;
+  --paper-soft: #f7f6f3;
+  --paper-track: #f2f0eb;
+  --paper-teal: #1b3e3d;
+  --paper-low: #8a2a0a;
+  --paper-desk: #e7e3db;
+
   --shadow-float: 0 6px 20px rgb(20 20 20 / 8%);
   --scrim: rgb(20 20 20 / 35%);
 
@@ -92,6 +103,16 @@
     --badge: #ff8a5c;
     --on-badge: #1e1f21;
 
+    --paper: #ffffff;
+    --paper-ink: #141414;
+    --paper-muted: #5e5a52;
+    --paper-line: #e8e5de;
+    --paper-soft: #f7f6f3;
+    --paper-track: #f2f0eb;
+    --paper-teal: #1b3e3d;
+    --paper-low: #8a2a0a;
+    --paper-desk: #18191b;
+
     --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
     --scrim: rgb(0 0 0 / 55%);
     --show-light: none;
@@ -132,6 +153,17 @@
   --alert: #ff8a5c;
   --badge: #ff8a5c;
   --on-badge: #1e1f21;
+
+  /* Отчёт заведению — бумага: в обеих темах светлая, как будущий PDF. */
+  --paper: #ffffff;
+  --paper-ink: #141414;
+  --paper-muted: #5e5a52;
+  --paper-line: #e8e5de;
+  --paper-soft: #f7f6f3;
+  --paper-track: #f2f0eb;
+  --paper-teal: #1b3e3d;
+  --paper-low: #8a2a0a;
+  --paper-desk: #18191b;
 
   --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
   --scrim: rgb(0 0 0 / 55%);

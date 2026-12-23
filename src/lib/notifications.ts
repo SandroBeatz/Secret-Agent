@@ -21,6 +21,7 @@ export type NotificationKind =
   | 'payout_sent'
   | 'curator_approved'
   | 'payout_received'
+  | 'venue_month_ready'
 
 export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
   'plan_sent',
@@ -36,6 +37,7 @@ export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
   'payout_sent',
   'curator_approved',
   'payout_received',
+  'venue_month_ready',
 ]
 
 /** Данные события. Какие поля есть, зависит от типа. */
@@ -58,6 +60,8 @@ export interface NotificationPayload {
   scoreMax?: number | null
   amount?: number
   days?: number
+  /** Первое число месяца: «2026-02-01». */
+  month?: string
 }
 
 export interface AppNotification {

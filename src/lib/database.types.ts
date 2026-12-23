@@ -1052,6 +1052,66 @@ export type Database = {
           },
         ]
       }
+      venue_reports: {
+        Row: {
+          id: string
+          location_id: string
+          month: string
+          period_ids: string[]
+          status: string
+          hidden_notes: string[]
+          hidden_photos: string[]
+          summary: string | null
+          recommendations: string | null
+          reviewed: boolean
+          show_time: boolean
+          manager_email: string | null
+          snapshot: Json | null
+          sent_at: string | null
+          sent_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          location_id: string
+          month: string
+          period_ids?: string[]
+          status?: string
+          hidden_notes?: string[]
+          hidden_photos?: string[]
+          summary?: string | null
+          recommendations?: string | null
+          reviewed?: boolean
+          show_time?: boolean
+          manager_email?: string | null
+          snapshot?: Json | null
+          sent_at?: string | null
+          sent_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          location_id?: string
+          month?: string
+          period_ids?: string[]
+          status?: string
+          hidden_notes?: string[]
+          hidden_photos?: string[]
+          summary?: string | null
+          recommendations?: string | null
+          reviewed?: boolean
+          show_time?: boolean
+          manager_email?: string | null
+          snapshot?: Json | null
+          sent_at?: string | null
+          sent_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -1291,6 +1351,33 @@ export type Database = {
           visited_at: string
         }[]
       }
+      venue_months: {
+        Args: never
+        Returns: { month: string; periods: number }[]
+      }
+      venue_month: {
+        Args: { month: string }
+        Returns: {
+          location_id: string
+          brand_name: string
+          address: string
+          city_name: string
+          visits: number
+          planned: number
+          percent: number | null
+          report_id: string | null
+          state: string
+          reviewed: boolean
+          manager_email: string | null
+          sent_at: string | null
+        }[]
+      }
+      venue_reports_generate: {
+        Args: { month: string; location?: string }
+        Returns: number
+      }
+      venue_report: { Args: { report: string }; Returns: Json }
+      venue_report_mark_sent: { Args: { report: string }; Returns: Json }
       analytics_location: {
         Args: { location: string; period: string; size?: number }
         Returns: Json

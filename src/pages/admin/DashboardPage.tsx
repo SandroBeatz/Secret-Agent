@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { SelectField } from '../../components/Field'
@@ -128,12 +128,14 @@ export function DashboardPage() {
   const current = options?.periods.find((p) => p.id === period)
   const [exporting, setExporting] = useState(false)
   const [exportFailed, setExportFailed] = useState(false)
+  const [exportDone, setExportDone] = useState(false)
 
   // Книга Excel за период с текущими фильтрами (#35).
   async function download() {
     if (!period || load.state !== 'ready') return
     setExporting(true)
     setExportFailed(false)
+    setExportDone(false)
     const r = await exportAnalytics(t, { period, city, brand }, load.data.overview.categories)
     setExporting(false)
     if (r.error) return setExportFailed(true)
@@ -145,6 +147,7 @@ export function DashboardPage() {
     )
     link.download = `analytics-${current?.starts_on ?? 'period'}.xlsx`
     link.click()
+    setExportDone(true)
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
   const retry = () => {
@@ -211,8 +214,10 @@ export function DashboardPage() {
             <Button
               variant="secondary"
               className="dashboard-export"
-              disabled={exporting}
-              onClick={() => void download()}
+              // Не disabled: иначе фокус уходит со скрытой кнопки на страницу.
+              aria-disabled={exporting || undefined}
+              aria-busy={exporting || undefined}
+              onClick={() => !exporting && void download()}
             >
               <Icon name="file" size={18} />
               {t(exporting ? 'analyticsExport.working' : 'analyticsExport.button')}
@@ -220,6 +225,9 @@ export function DashboardPage() {
           )}
         </section>
       )}
+      <p className="visually-hidden" aria-live="polite">
+        {exporting ? t('analyticsExport.working') : exportDone ? t('analyticsExport.done') : ''}
+      </p>
       {exportFailed && (
         <p className="auth-notice auth-notice-error" role="alert">
           {t('analyticsExport.failed')}
@@ -472,7 +480,13 @@ function Rating({
   }, [all])
   const reveal = (i: number) => (all && i === limit ? { ref: firstNew, tabIndex: -1 } : {})
   const name = (l: LocationScore) => `${l.brand_name} · ${l.address}`
-  const href = (l: LocationScore) => `/admin/locations/${l.location_id}?period=${period}`
+  // Фильтры дашборда едут в карточку и обратно, чтобы «К аналитике» их не сбрасывал.
+  const { search } = useLocation()
+  const href = (l: LocationScore) => {
+    const query = new URLSearchParams(search)
+    query.set('period', period)
+    return `/admin/locations/${l.location_id}?${query}`
+  }
   // Категория, по которой в периоде нет данных, дала бы колонку из одних прочерков.
   const shownCategories = categories.filter((c) => c.percent !== null)
   const total = (l: LocationScore) => (

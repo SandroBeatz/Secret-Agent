@@ -126,3 +126,14 @@ export function excelDate(value: Date | string): number {
   const ms = new Date(value).getTime() + 6 * 3600 * 1000
   return ms / 86_400_000 + 25569
 }
+
+const monthYear = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  month: 'long',
+  year: 'numeric',
+})
+
+/** Месяц по первому числу «2026-02-01»: «февраль 2026». */
+export function formatMonth(month: string): string {
+  return monthYear.format(new Date(`${month.slice(0, 10)}T12:00:00+06:00`)).replace(/\s*г\.$/, '')
+}

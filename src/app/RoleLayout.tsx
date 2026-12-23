@@ -43,6 +43,8 @@ export function RoleLayout({ role }: { role: Role }) {
   const bell = sections.find((s) => s.mobile === 'bell')
   const bellHref = bell && sectionHref(role, bell.path)
 
+  const inHome = role === 'admin' && pathname.startsWith('/admin/locations/')
+
   const link = (section: Section, inSidebar = false) => {
     const isBell = section.key === 'notifications'
     const label = isBell ? bellLabel : t(`nav.${section.key}`)
@@ -50,7 +52,8 @@ export function RoleLayout({ role }: { role: Role }) {
       <NavLink
         key={section.key}
         to={sectionHref(role, section.path)}
-        end={section.path === ''}
+        // Карточка локации открывается из аналитики: подсвечиваем «Аналитику», а не справочник.
+        end={section.path === '' ? !inHome : section.path === 'locations' && inHome}
         className="nav-link"
         aria-label={label}
         title={label}

@@ -46,6 +46,32 @@ function usePhotoUrl(photo: Shown): string | null {
   return url
 }
 
+/** Фото из хранилища по пути: превью в отчёте заведению. Пока ссылки нет — пустая рамка. */
+export function StoredImage({
+  path,
+  alt,
+  className,
+}: {
+  path: string
+  alt: string
+  className?: string
+}) {
+  const url = usePhotoUrl({
+    id: path,
+    local: null,
+    uploaded: { id: path, question_id: null, storage_path: path },
+  })
+  return url ? (
+    <img className={className} src={url} alt={alt} loading="lazy" />
+  ) : (
+    <span
+      className={[className, 'stored-image-empty'].filter(Boolean).join(' ')}
+      role="img"
+      aria-label={alt}
+    />
+  )
+}
+
 export function QuestionPhotos({
   taskId,
   questionId,

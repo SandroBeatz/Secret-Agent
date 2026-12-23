@@ -42,7 +42,7 @@ export function shouldPush(role: PushRole, prefs: NotifyPrefs | null, type: stri
 /** Куда ведёт нажатие: отчёт, задание, выплата или раздел. */
 export function notificationHref(
   role: PushRole,
-  n: { type: string; payload: { assignmentId?: string; decision?: string } },
+  n: { type: string; payload: { assignmentId?: string; decision?: string; month?: string } },
 ): string {
   const task = n.payload.assignmentId
   switch (n.type) {
@@ -62,6 +62,10 @@ export function notificationHref(
       return '/agent/history'
     case 'payout_received':
       return '/admin/payouts?status=received'
+    case 'venue_month_ready':
+      return n.payload.month
+        ? `/admin/venue-reports?month=${n.payload.month}`
+        : '/admin/venue-reports'
     case 'invite_expired':
       return '/curator/agents'
     default:
