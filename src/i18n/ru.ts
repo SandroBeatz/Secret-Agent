@@ -1383,6 +1383,26 @@ export const ru = {
     sentText: '{{date}} · {{email}}. Отчёт сохранён таким, каким ушёл.',
     preview: 'Предпросмотр отчёта',
   },
+  venuePdf: {
+    open: 'Открыть PDF',
+    download: 'Скачать PDF',
+    working: 'Готовим PDF…',
+    opened: 'PDF открыт в новой вкладке',
+    downloaded: 'PDF скачан',
+    missed_one:
+      'PDF готов, но {{count}} фото не загрузилось: проверьте интернет и соберите PDF ещё раз',
+    missed_few:
+      'PDF готов, но {{count}} фото не загрузились: проверьте интернет и соберите PDF ещё раз',
+    missed_many:
+      'PDF готов, но {{count}} фото не загрузились: проверьте интернет и соберите PDF ещё раз',
+    fileName: 'Отчёт {{brand}} {{address}} {{month}}',
+    title: 'Отчёт «Тайный гость» · {{place}} · {{month}}',
+    page: 'Стр. {{page}} из {{total}}',
+    errors: {
+      network: 'Не удалось собрать PDF: нет связи с сервером. Попробуйте ещё раз.',
+      server: 'Не удалось собрать PDF. Попробуйте ещё раз.',
+    },
+  },
   venuePreview: {
     label: 'Отчёт для заведения',
     kicker: 'Отчёт «Тайный гость» · {{month}}',
