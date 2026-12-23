@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react'
 import type { Role } from '../app/nav'
 import { clearOffline, setOfflineUser } from './offline'
 import { agentLoginEmail } from './phone'
+import { forgetPush } from './push'
 import { getSupabase } from './supabase'
 
 /** Почему пользователь не вошёл или вход не удался. Текст для каждого — в ru.ts, `auth.problems`. */
@@ -279,6 +280,8 @@ export async function signOut() {
   // Выход по кнопке: забываем всё, что хранилось на телефоне для работы без сети.
   clearOffline()
   rememberAccount(null)
+  // Пуши этого устройства больше не для него (#28). Пока ещё есть сессия, удаляем подписку.
+  await forgetPush()
   await getSupabase().auth.signOut({ scope: 'local' })
 }
 

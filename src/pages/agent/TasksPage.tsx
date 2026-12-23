@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { PushPrompt } from '../common/PushPrompt'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
@@ -80,6 +81,8 @@ export function TasksPage() {
           </h1>
         </div>
       </header>
+
+      <PushPrompt />
 
       {load.state === 'loading' && <LoadingState />}
       {load.state === 'error' && (

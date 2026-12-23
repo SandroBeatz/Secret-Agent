@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { useUnread } from '../lib/notifications'
 import { initialsOf } from '../lib/profile'
 import { startSync } from '../lib/offline'
+import { syncPush } from '../lib/push'
 import { UpdatePrompt } from './UpdatePrompt'
 import { SECTIONS, sectionHref, type Role, type Section } from './nav'
 
@@ -18,6 +19,10 @@ export function RoleLayout({ role }: { role: Role }) {
   useEffect(() => {
     if (role === 'agent') startSync()
   }, [role])
+  // Подписка на пуши этого устройства закрепляется за тем, кто вошёл (#28).
+  useEffect(() => {
+    void syncPush()
+  }, [])
   const moreHref = sectionHref(role, 'more')
   // Раздел из списка «Ещё» своей кнопки в нижней панели не имеет, поэтому подсвечиваем «Ещё».
   const inMore =
