@@ -897,7 +897,8 @@ export type Database = {
           created_at?: string
           guests?: number | null
           id?: string
-          questionnaire_version_id: string
+          // Версию ставит триггер reports_fill_version из задания.
+          questionnaire_version_id?: string
           receipt_amount?: number | null
           receipt_path?: string | null
           review?: string | null

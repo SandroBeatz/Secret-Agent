@@ -1,0 +1,617 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useParams } from 'react-router'
+import { Badge } from '../../components/Badge'
+import { Button, ButtonLink } from '../../components/Button'
+import { TextAreaField, TextField } from '../../components/Field'
+import { Icon } from '../../components/Icon'
+import { Segmented } from '../../components/Segmented'
+import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import {
+  checkVisitForm,
+  continueSection,
+  lastSection,
+  needsNote,
+  progress,
+  rememberSection,
+  saveVisit,
+  timeOf,
+  type Answer,
+  type Visit,
+} from '../../lib/visit'
+import type { FullQuestion } from '../../lib/questionnaires'
+import { EDITABLE, useVisit, type SaveState } from './useVisit'
+
+// Заполнение опросника агентом (#20): начало визита, разделы с прогрессом, вопросы раздела.
+
+function useTaskId() {
+  const { id = '' } = useParams()
+  return id
+}
+
+/** Шапка экранов визита: назад, место и заголовок. */
+function VisitHeader({
+  back,
+  visit,
+  title,
+  aside,
+}: {
+  back: string
+  visit: Visit | null
+  title: string
+  aside?: ReactNode
+}) {
+  const { t } = useTranslation()
+  return (
+    <header className="page-header visit-header">
+      <Link className="round-link" to={back} aria-label={t('visit.back')}>
+        <Icon name="back" />
+      </Link>
+      <div className="page-title">
+        {visit && (
+          <p className="muted">
+            {t('visit.place', { brand: visit.task.brand_name, address: visit.task.address })}
+          </p>
+        )}
+        <h1 id="visit-title" tabIndex={-1}>
+          {title}
+        </h1>
+      </div>
+      {aside}
+    </header>
+  )
+}
+
+/** Загрузка, ошибка и «нельзя заполнять» — общее у всех экранов визита. */
+function VisitGate({
+  load,
+  reload,
+  children,
+}: {
+  load: ReturnType<typeof useVisit>['load']
+  reload: () => Promise<void>
+  children: (visit: Visit) => ReactNode
+}) {
+  const { t } = useTranslation()
+  if (load.state === 'loading') return <LoadingState />
+  if (load.state === 'error') {
+    if (load.error === 'not_found')
+      return (
+        <section className="card">
+          <EmptyState
+            icon="pin"
+            title={t('agentTasks.detail.notFound')}
+            text={t('agentTasks.detail.notFoundText')}
+          />
+        </section>
+      )
+    return (
+      <section className="card">
+        <ErrorState
+          text={t(`visit.errors.${load.error === 'network' ? 'network' : 'load'}`)}
+          onRetry={() => void reload()}
+        />
+      </section>
+    )
+  }
+  if (!(EDITABLE as readonly string[]).includes(load.visit.task.status))
+    return (
+      <p className="auth-notice auth-notice-warn" role="status">
+        {t('visit.errors.notEditable')}
+      </p>
+    )
+  return <>{children(load.visit)}</>
+}
+
+function SaveStatus({ save, onRetry }: { save: SaveState; onRetry: () => void }) {
+  const { t } = useTranslation()
+  if (save === 'idle') return <span className="visit-save" role="status" />
+  return (
+    <span className={`visit-save visit-save-${save}`} role="status">
+      {save === 'failed' ? (
+        <>
+          {t('visit.save.failed')}
+          <Button variant="ghost" size="sm" onClick={onRetry}>
+            {t('visit.save.retry')}
+          </Button>
+        </>
+      ) : (
+        t(`visit.save.${save}`)
+      )}
+    </span>
+  )
+}
+
+// ─── Начало визита ────────────────────────────────────────────────────────────
+
+const GUESTS = ['1', '2', '3', '4', '5+'] as const
+
+export function VisitStartPage() {
+  const { t } = useTranslation()
+  const id = useTaskId()
+  const { load, reload } = useVisit(id)
+  const visit = load.state === 'ready' ? load.visit : null
+  return (
+    <>
+      <title>{`${t('visit.start.title')} · ${t('app.name')}`}</title>
+      <VisitHeader
+        back={visit?.report ? `/agent/tasks/${id}/form` : `/agent/tasks/${id}`}
+        visit={visit}
+        title={t(visit?.report ? 'visit.start.edit' : 'visit.start.title')}
+      />
+      <VisitGate load={load} reload={reload}>
+        {(visit) => <VisitStartForm key={visit.report?.id ?? 'new'} visit={visit} />}
+      </VisitGate>
+    </>
+  )
+}
+
+function VisitStartForm({ visit }: { visit: Visit }) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const report = visit.report
+  const [waiterName, setWaiterName] = useState(report?.waiter_name ?? '')
+  const [startedAt, setStartedAt] = useState(timeOf(report?.visit_started_at ?? null))
+  const [endedAt, setEndedAt] = useState(timeOf(report?.visit_ended_at ?? null))
+  const [guests, setGuests] = useState<number | null>(report?.guests ?? null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const request = useRef(crypto.randomUUID())
+  const sections = visit.sections.length
+  const questions = visit.sections.reduce((sum, s) => sum + s.questions.length, 0)
+  const guestChoice = guests === null ? '' : guests >= 5 ? '5+' : String(guests)
+  const problem = checkVisitForm({ waiterName, startedAt, endedAt, guests })
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (problem) return
+    setBusy(true)
+    setError(null)
+    const result = await saveVisit(
+      visit,
+      { waiterName, startedAt, endedAt, guests },
+      request.current,
+    )
+    setBusy(false)
+    if (result.error)
+      return setError(
+        t(
+          result.error === 'network'
+            ? 'visit.errors.network'
+            : result.error === 'forbidden'
+              ? 'visit.errors.notEditable'
+              : 'visit.errors.load',
+        ),
+      )
+    void navigate(`/agent/tasks/${visit.task.id}/form`)
+  }
+
+  return (
+    <form className="stack-section visit-start" onSubmit={(event) => void submit(event)} noValidate>
+      <section className="card stack">
+        <TextField
+          label={t('visit.start.waiter')}
+          hint={t('visit.start.waiterHint')}
+          value={waiterName}
+          autoComplete="off"
+          maxLength={200}
+          onChange={(event) => setWaiterName(event.target.value)}
+        />
+        <div className="visit-times">
+          <TextField
+            label={t('visit.start.startedAt')}
+            type="time"
+            value={startedAt}
+            onChange={(event) => setStartedAt(event.target.value)}
+          />
+          <TextField
+            label={t('visit.start.endedAt')}
+            type="time"
+            value={endedAt}
+            error={problem === 'time_order' ? t('visit.start.timeOrder') : undefined}
+            onChange={(event) => setEndedAt(event.target.value)}
+          />
+        </div>
+        <Segmented
+          label={t('visit.start.guests')}
+          value={guestChoice}
+          block
+          options={GUESTS.map((value) => ({ value, label: value }))}
+          onChange={(value) => setGuests(value === '5+' ? Math.max(guests ?? 0, 5) : Number(value))}
+        />
+        {guests !== null && guests >= 5 && (
+          <TextField
+            label={t('visit.start.guestsMore')}
+            type="number"
+            inputMode="numeric"
+            min={5}
+            max={100}
+            value={guests}
+            onChange={(event) => {
+              const value = Math.round(Number(event.target.value))
+              setGuests(Number.isFinite(value) && value >= 5 ? Math.min(value, 100) : 5)
+            }}
+          />
+        )}
+      </section>
+      <section className="card stack-tight">
+        <p className="visit-summary">
+          {t('visit.start.summary', {
+            count: questions,
+            sections: t('visit.start.sections', { count: sections }),
+          })}
+        </p>
+        <p className="muted">{t('visit.start.note')}</p>
+      </section>
+      {error && (
+        <p className="auth-notice auth-notice-error" role="alert">
+          {error}
+        </p>
+      )}
+      <Button type="submit" block loading={busy} disabled={busy}>
+        {t(report ? 'visit.start.save' : 'visit.start.begin')}
+      </Button>
+    </form>
+  )
+}
+
+// ─── Разделы ──────────────────────────────────────────────────────────────────
+
+export function VisitSectionsPage() {
+  const { t } = useTranslation()
+  const id = useTaskId()
+  const { load, reload } = useVisit(id)
+  const visit = load.state === 'ready' ? load.visit : null
+  return (
+    <>
+      <title>{`${t('visit.sections.title')} · ${t('app.name')}`}</title>
+      <VisitHeader back={`/agent/tasks/${id}`} visit={visit} title={t('visit.sections.title')} />
+      <VisitGate load={load} reload={reload}>
+        {(visit) => <Sections visit={visit} />}
+      </VisitGate>
+    </>
+  )
+}
+
+function Sections({ visit }: { visit: Visit }) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const report = visit.report
+  useEffect(() => {
+    if (!report) void navigate(`/agent/tasks/${visit.task.id}/visit`, { replace: true })
+  }, [report, navigate, visit.task.id])
+  const { bySection, total, answered } = useMemo(
+    () => progress(visit.sections, visit.answers),
+    [visit.sections, visit.answers],
+  )
+  if (!report) return null
+  const next = continueSection(visit.sections, bySection, lastSection(visit.task.id))
+  const all = [...bySection.values()]
+  const missing = {
+    answers: all.reduce((sum, s) => sum + s.unanswered.length, 0),
+    notes: all.reduce((sum, s) => sum + s.notes.length, 0),
+    photos: all.reduce((sum, s) => sum + s.photos.length, 0),
+  }
+  const visitMissing =
+    !report.waiter_name || !report.visit_started_at || !report.visit_ended_at || !report.guests
+  const base = `/agent/tasks/${visit.task.id}`
+
+  return (
+    <div className="stack-section visit-sections">
+      <section className="card visit-total">
+        <strong aria-hidden="true">{t('visit.sections.progress', { answered, total })}</strong>
+        <span className="visually-hidden">
+          {t('visit.sections.progressLabel', { answered, total })}
+        </span>
+        <div className="visit-bar" aria-hidden="true">
+          <span style={{ width: `${total ? Math.round((answered / total) * 100) : 0}%` }} />
+        </div>
+      </section>
+
+      {visit.task.status === 'returned' && visit.task.return_comment && (
+        <p className="auth-notice auth-notice-warn">
+          {t('agentTasks.returned', { comment: visit.task.return_comment })}
+        </p>
+      )}
+
+      <ol className="visit-section-list">
+        {visit.sections.map((section, index) => {
+          const p = bySection.get(section.id)!
+          const complete = p.unanswered.length === 0 && p.notes.length === 0
+          return (
+            <li key={section.id}>
+              <Link className="card visit-section-link" to={`${base}/form/${section.id}`}>
+                <span
+                  className={`visit-section-mark${complete ? ' visit-section-done' : ''}`}
+                  aria-hidden="true"
+                >
+                  {complete ? '✓' : index + 1}
+                </span>
+                <span className="visit-section-text">
+                  <strong>{section.title}</strong>
+                  <span className="muted">
+                    {t('visit.sections.answers', { answered: p.answered, total: p.total })}
+                    {p.notes.length > 0 &&
+                      ` · ${t('visit.sections.missingNotes', { count: p.notes.length })}`}
+                  </span>
+                </span>
+                <Icon name="forward" size={16} />
+              </Link>
+            </li>
+          )
+        })}
+      </ol>
+
+      {(missing.answers > 0 || missing.notes > 0 || missing.photos > 0 || visitMissing) && (
+        <section className="card stack-tight" aria-labelledby="visit-missing">
+          <h2 id="visit-missing" className="agent-label">
+            {t('visit.sections.missingTitle')}
+          </h2>
+          <ul className="agent-requirements">
+            {missing.answers > 0 && (
+              <li>{t('visit.sections.missingAnswers', { count: missing.answers })}</li>
+            )}
+            {missing.notes > 0 && (
+              <li>{t('visit.sections.missingNotes', { count: missing.notes })}</li>
+            )}
+            {missing.photos > 0 && (
+              <li>{t('visit.sections.missingPhotos', { count: missing.photos })}</li>
+            )}
+            {visitMissing && (
+              <li>
+                <Link to={`${base}/visit`}>{t('visit.sections.missingVisit')}</Link>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+
+      <p className="muted">{t('visit.sections.sendSoon')}</p>
+
+      <div className="visit-actions">
+        <ButtonLink variant="light" to={`${base}/visit`}>
+          {t('visit.start.edit')}
+        </ButtonLink>
+        {next ? (
+          <ButtonLink to={`${base}/form/${next.id}`}>
+            {t('visit.sections.continue', { section: next.title })}
+          </ButtonLink>
+        ) : (
+          <p className="visit-done">{t('visit.sections.done')}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─── Вопросы раздела ──────────────────────────────────────────────────────────
+
+export function VisitFormPage() {
+  const { t } = useTranslation()
+  const id = useTaskId()
+  const { section: sectionId = '' } = useParams()
+  const { load, reload, save, setAnswer, persist, retry } = useVisit(id)
+  const visit = load.state === 'ready' ? load.visit : null
+  const section = visit?.sections.find((s) => s.id === sectionId) ?? null
+  useEffect(() => {
+    if (section) rememberSection(id, section.id)
+  }, [id, section])
+  return (
+    <>
+      <title>{`${section?.title ?? t('visit.sections.title')} · ${t('app.name')}`}</title>
+      <VisitHeader
+        back={`/agent/tasks/${id}/form`}
+        visit={visit}
+        title={section?.title ?? t('visit.sections.title')}
+        aside={visit && <SaveStatus save={save} onRetry={retry} />}
+      />
+      <VisitGate load={load} reload={reload}>
+        {(visit) =>
+          !section ? (
+            <p className="auth-notice auth-notice-warn">{t('visit.errors.sectionNotFound')}</p>
+          ) : (
+            <SectionForm
+              key={section.id}
+              visit={visit}
+              sectionId={section.id}
+              save={save}
+              setAnswer={setAnswer}
+              persist={persist}
+            />
+          )
+        }
+      </VisitGate>
+    </>
+  )
+}
+
+function SectionForm({
+  visit,
+  sectionId,
+  save,
+  setAnswer,
+  persist,
+}: {
+  visit: Visit
+  sectionId: string
+  save: SaveState
+  setAnswer: ReturnType<typeof useVisit>['setAnswer']
+  persist: ReturnType<typeof useVisit>['persist']
+}) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const report = visit.report
+  useEffect(() => {
+    if (!report) void navigate(`/agent/tasks/${visit.task.id}/visit`, { replace: true })
+  }, [report, navigate, visit.task.id])
+  const { result } = useMemo(
+    () => progress(visit.sections, visit.answers),
+    [visit.sections, visit.answers],
+  )
+  const index = visit.sections.findIndex((s) => s.id === sectionId)
+  const section = visit.sections[index]
+  const next = visit.sections[index + 1] ?? null
+  const hidden = new Set(result.hidden)
+  const codes = new Map(visit.categories.map((c) => [c.id, c.code]))
+  // Номер вопроса — сквозной по опроснику, как в конструкторе.
+  const offset = visit.sections.slice(0, index).reduce((sum, s) => sum + s.questions.length, 0)
+  const score = result.bySection[sectionId] ?? { points: 0, max: 0 }
+  const base = `/agent/tasks/${visit.task.id}`
+  if (!report || !section) return null
+
+  return (
+    <div className="stack-section visit-form">
+      {save === 'failed' && (
+        <p className="auth-notice auth-notice-error" role="alert">
+          {t('visit.save.error')}
+        </p>
+      )}
+      {section.questions.map((question, i) =>
+        hidden.has(question.id) ? null : (
+          <QuestionCard
+            key={question.id}
+            question={question}
+            number={offset + i + 1}
+            code={codes.get(question.category_id) ?? ''}
+            answer={visit.answers[question.id]}
+            onChange={(answer, options) => setAnswer(question.id, answer, options)}
+            onNoteDone={() => persist(question.id)}
+          />
+        ),
+      )}
+      <section className="card visit-score">
+        <span>{t('visit.form.sectionScore')}</span>
+        <span>
+          <strong>{score.points}</strong> <span className="muted">/ {score.max}</span>
+        </span>
+      </section>
+      <div className="visit-actions">
+        <ButtonLink variant="light" to={`${base}/form`}>
+          {t('visit.form.toSections')}
+        </ButtonLink>
+        {next && <ButtonLink to={`${base}/form/${next.id}`}>{t('visit.form.next')}</ButtonLink>}
+      </div>
+    </div>
+  )
+}
+
+function QuestionCard({
+  question,
+  number,
+  code,
+  answer,
+  onChange,
+  onNoteDone,
+}: {
+  question: FullQuestion
+  number: number
+  code: string
+  answer: Answer | undefined
+  onChange: (answer: Answer, options?: { persist?: boolean }) => void
+  onNoteDone: () => void
+}) {
+  const { t } = useTranslation()
+  const titleId = `q-${question.id}`
+  const current: Answer = answer ?? { option_id: null, not_applicable: false, note: null }
+  const noteMissing = needsNote(question, answer)
+  const [noteOpen, setNoteOpen] = useState(!!current.note)
+  const options = [...question.question_options].sort((a, b) => a.position - b.position)
+  const withLabels = options.some((o) => o.label)
+
+  return (
+    <section className="card stack-tight visit-question" aria-labelledby={titleId}>
+      <div className="visit-question-head">
+        {code && <Badge tone="sand">{code}</Badge>}
+        <span className="muted">
+          {t('visit.form.question', { number })}
+          {question.photo !== 'none' &&
+            ` · ${t(question.photo === 'required' ? 'visit.form.photoRequired' : 'visit.form.photoOptional')}`}
+        </span>
+        {question.not_applicable !== 'forbidden' && (
+          <button
+            type="button"
+            className={`visit-na${current.not_applicable ? ' visit-na-on' : ''}`}
+            aria-pressed={current.not_applicable}
+            onClick={() =>
+              onChange({
+                ...current,
+                option_id: null,
+                not_applicable: !current.not_applicable,
+              })
+            }
+          >
+            {t('visit.form.notApplicable')}
+          </button>
+        )}
+      </div>
+      <h2 id={titleId} className="visit-question-text">
+        {question.text}
+      </h2>
+      {question.hints.length > 0 && (
+        <p className="field-hint">
+          {t('visit.form.standard')}: {question.hints.join(' · ')}
+        </p>
+      )}
+      <div
+        role="group"
+        aria-labelledby={titleId}
+        className={`visit-options${withLabels ? ' visit-options-list' : ''}`}
+      >
+        {options.map((option) => {
+          const checked = current.option_id === option.id
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={checked}
+              className={`visit-option${checked ? ' visit-option-on' : ''}`}
+              onClick={() =>
+                onChange({
+                  ...current,
+                  not_applicable: false,
+                  option_id: checked ? null : option.id,
+                })
+              }
+            >
+              {withLabels ? (
+                <>
+                  <span>{option.label || t('visit.form.points', { points: option.points })}</span>
+                  <span className="visit-option-points">{option.points}</span>
+                </>
+              ) : (
+                option.points
+              )}
+            </button>
+          )
+        })}
+      </div>
+      {question.photo !== 'none' && <p className="muted">{t('visit.form.photoSoon')}</p>}
+      {noteOpen || noteMissing ? (
+        <TextAreaField
+          label={t('visit.form.note')}
+          rows={2}
+          value={current.note ?? ''}
+          hint={
+            question.note_required_below !== null
+              ? t('visit.form.noteRequired', { points: question.note_required_below })
+              : undefined
+          }
+          error={noteMissing ? t('visit.form.noteMissing') : undefined}
+          onChange={(event) =>
+            onChange({ ...current, note: event.target.value }, { persist: false })
+          }
+          onBlur={onNoteDone}
+        />
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="visit-note-add"
+          onClick={() => setNoteOpen(true)}
+        >
+          + {t('visit.form.note')}
+        </Button>
+      )}
+    </section>
+  )
+}

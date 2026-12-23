@@ -1,0 +1,289 @@
+import { loadAgentTask, type AgentTask } from './agentTasks'
+import { changeAssignment, type AssignmentError } from './assignments'
+import { bishkekDay } from './format'
+import {
+  loadVersionContent,
+  toScoreQuestion,
+  type CategoryRef,
+  type FullQuestion,
+  type FullSection,
+} from './questionnaires'
+import { scoreReport, type ScoreAnswer, type ScoreQuestion, type ScoreResult } from './scoring'
+import { getSupabase } from './supabase'
+
+// Заполнение опросника агентом (#20): начало визита, разделы, ответы с автосохранением.
+// Права проверяет база: писать отчёт может только агент задания, пока оно принято,
+// в работе или на доработке (agent_can_edit).
+
+export interface VisitReport {
+  id: string
+  waiter_name: string | null
+  visit_started_at: string | null
+  visit_ended_at: string | null
+  guests: number | null
+}
+
+export interface Answer {
+  option_id: string | null
+  not_applicable: boolean
+  note: string | null
+}
+
+export type AnswerMap = Record<string, Answer>
+
+export interface Visit {
+  task: AgentTask
+  report: VisitReport | null
+  sections: FullSection[]
+  categories: CategoryRef[]
+  answers: AnswerMap
+}
+
+export type VisitError = 'not_found' | 'forbidden' | 'network' | 'server' | AssignmentError
+
+interface DbError {
+  code?: string
+  message?: string
+}
+
+export function visitError(error: DbError): VisitError {
+  if (error.code === '42501') return 'forbidden'
+  if (!error.code && /fetch|network|load failed/i.test(error.message ?? '')) return 'network'
+  return 'server'
+}
+
+type Result<T> = { data: T; error: null } | { data: null; error: VisitError }
+
+/** Задание, отчёт, опросник, категории и ответы — всё для экранов визита. */
+export async function loadVisit(taskId: string): Promise<Result<Visit>> {
+  const task = await loadAgentTask(taskId)
+  if (task.error) return { data: null, error: task.error }
+  if (!task.data) return { data: null, error: 'not_found' }
+  const db = getSupabase()
+  const [report, content, categories] = await Promise.all([
+    db
+      .from('reports')
+      .select('id, waiter_name, visit_started_at, visit_ended_at, guests')
+      .eq('assignment_id', taskId)
+      .maybeSingle(),
+    loadVersionContent(task.data.questionnaire_version_id),
+    db.from('categories').select('id, code, name'),
+  ])
+  if (report.error) return { data: null, error: visitError(report.error) }
+  if (content.error)
+    return { data: null, error: content.error === 'network' ? 'network' : 'server' }
+  if (categories.error) return { data: null, error: visitError(categories.error) }
+  let answers: AnswerMap = {}
+  if (report.data) {
+    const rows = await db
+      .from('answers')
+      .select('question_id, option_id, not_applicable, note')
+      .eq('report_id', report.data.id)
+    if (rows.error) return { data: null, error: visitError(rows.error) }
+    answers = Object.fromEntries(
+      (rows.data ?? []).map((r) => [
+        r.question_id,
+        { option_id: r.option_id, not_applicable: r.not_applicable, note: r.note },
+      ]),
+    )
+  }
+  return {
+    data: {
+      task: task.data,
+      report: report.data as VisitReport | null,
+      sections: content.data,
+      categories: (categories.data ?? []) as CategoryRef[],
+      answers,
+    },
+    error: null,
+  }
+}
+
+export interface VisitForm {
+  waiterName: string
+  /** «13:05» по Бишкеку. */
+  startedAt: string
+  endedAt: string
+  guests: number | null
+}
+
+export type VisitFormProblem = 'time_order'
+
+/** Время «13:05» сегодняшнего (или указанного) дня по Бишкеку. */
+export function bishkekTime(day: string, time: string): string | null {
+  if (!/^\d{2}:\d{2}$/.test(time)) return null
+  return new Date(`${day}T${time}:00+06:00`).toISOString()
+}
+
+/** «13:05» из момента, по Бишкеку. */
+export function timeOf(value: string | null): string {
+  if (!value) return ''
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Bishkek',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(value))
+}
+
+export function checkVisitForm(form: VisitForm): VisitFormProblem | null {
+  if (form.startedAt && form.endedAt && form.endedAt < form.startedAt) return 'time_order'
+  return null
+}
+
+/**
+ * Начать визит или поправить его данные: принятое задание переходит «в работу»,
+ * отчёт создаётся (или обновляется). День визита — день прихода по Бишкеку, если отчёт
+ * уже есть, иначе сегодняшний.
+ */
+export async function saveVisit(
+  visit: Pick<Visit, 'task' | 'report'>,
+  form: VisitForm,
+  request: string,
+): Promise<{ error: VisitError | null }> {
+  if (visit.task.status === 'accepted') {
+    const started = await changeAssignment(visit.task.id, 'start', { request })
+    if (started.error) return { error: started.error }
+  }
+  const day = visit.report?.visit_started_at
+    ? bishkekDay(visit.report.visit_started_at)
+    : bishkekDay(new Date())
+  const { error } = await getSupabase()
+    .from('reports')
+    .upsert(
+      {
+        assignment_id: visit.task.id,
+        waiter_name: form.waiterName.trim() || null,
+        visit_started_at: form.startedAt ? bishkekTime(day, form.startedAt) : null,
+        visit_ended_at: form.endedAt ? bishkekTime(day, form.endedAt) : null,
+        guests: form.guests,
+      },
+      { onConflict: 'assignment_id' },
+    )
+  return { error: error ? visitError(error) : null }
+}
+
+/** Сохранить ответ на вопрос. Пустой ответ (без варианта, «Неприменимо» и примечания) удаляется. */
+export async function saveAnswer(
+  reportId: string,
+  questionId: string,
+  answer: Answer,
+): Promise<VisitError | null> {
+  const db = getSupabase()
+  const note = answer.note?.trim() ? answer.note : null
+  if (!answer.option_id && !answer.not_applicable && !note) {
+    const { error } = await db
+      .from('answers')
+      .delete()
+      .eq('report_id', reportId)
+      .eq('question_id', questionId)
+    return error ? visitError(error) : null
+  }
+  const { error } = await db.from('answers').upsert(
+    {
+      report_id: reportId,
+      question_id: questionId,
+      option_id: answer.option_id,
+      not_applicable: answer.not_applicable,
+      note,
+    },
+    { onConflict: 'report_id,question_id' },
+  )
+  return error ? visitError(error) : null
+}
+
+// ─── Расчёты для экранов ──────────────────────────────────────────────────────
+
+export function scoreQuestions(sections: readonly FullSection[]): ScoreQuestion[] {
+  return sections.flatMap((s) => s.questions.map(toScoreQuestion))
+}
+
+export function scoreAnswers(answers: AnswerMap): Record<string, ScoreAnswer> {
+  const result: Record<string, ScoreAnswer> = {}
+  for (const [id, a] of Object.entries(answers)) {
+    if (a.option_id) result[id] = { optionId: a.option_id }
+    else if (a.not_applicable) result[id] = { notApplicable: true }
+  }
+  return result
+}
+
+export function score(sections: readonly FullSection[], answers: AnswerMap): ScoreResult {
+  return scoreReport(scoreQuestions(sections), scoreAnswers(answers))
+}
+
+/** Вопросу нужно примечание: выбран вариант ниже порога, а примечания нет. */
+export function needsNote(question: FullQuestion, answer: Answer | undefined): boolean {
+  if (question.note_required_below === null || !answer?.option_id) return false
+  const option = question.question_options.find((o) => o.id === answer.option_id)
+  return !!option && option.points < question.note_required_below && !answer.note?.trim()
+}
+
+export interface SectionProgress {
+  /** Видимые вопросы раздела. */
+  total: number
+  answered: number
+  /** Видимые вопросы без ответа, без нужного примечания и с обязательным фото. */
+  unanswered: string[]
+  notes: string[]
+  photos: string[]
+}
+
+/** Прогресс по разделам и в целом: считаются только видимые вопросы. */
+export function progress(sections: readonly FullSection[], answers: AnswerMap) {
+  const result = score(sections, answers)
+  const hidden = new Set(result.hidden)
+  const unanswered = new Set(result.unanswered)
+  const bySection = new Map<string, SectionProgress>()
+  for (const section of sections) {
+    const shown = section.questions.filter((q) => !hidden.has(q.id))
+    bySection.set(section.id, {
+      total: shown.length,
+      answered: shown.filter((q) => !unanswered.has(q.id)).length,
+      unanswered: shown.filter((q) => unanswered.has(q.id)).map((q) => q.id),
+      notes: shown.filter((q) => needsNote(q, answers[q.id])).map((q) => q.id),
+      // Фото прикрепляются в #22: пока обязательное фото всегда «нужно».
+      photos: shown.filter((q) => q.photo === 'required').map((q) => q.id),
+    })
+  }
+  const all = [...bySection.values()]
+  return {
+    result,
+    bySection,
+    total: all.reduce((sum, s) => sum + s.total, 0),
+    answered: all.reduce((sum, s) => sum + s.answered, 0),
+  }
+}
+
+/** Раздел, с которого продолжить: последний открытый, если в нём есть что заполнить, иначе первый незаполненный. */
+export function continueSection(
+  sections: readonly FullSection[],
+  bySection: ReadonlyMap<string, SectionProgress>,
+  last: string | null,
+): FullSection | null {
+  const open = (s: FullSection) => {
+    const p = bySection.get(s.id)
+    return !!p && (p.unanswered.length > 0 || p.notes.length > 0)
+  }
+  const remembered = sections.find((s) => s.id === last)
+  if (remembered && open(remembered)) return remembered
+  return sections.find(open) ?? null
+}
+
+const LAST_KEY = 'visit-last-section:'
+
+/** Где агент остановился: раздел запоминается на телефоне, чтобы вернуться на то же место. */
+export function rememberSection(taskId: string, sectionId: string) {
+  try {
+    localStorage.setItem(LAST_KEY + taskId, sectionId)
+  } catch {
+    // Хранилище недоступно (приватный режим): просто не запоминаем.
+  }
+}
+
+export function lastSection(taskId: string): string | null {
+  try {
+    return localStorage.getItem(LAST_KEY + taskId)
+  } catch {
+    return null
+  }
+}
