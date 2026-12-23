@@ -15,6 +15,7 @@ import { AgentsPage } from '../pages/curator/AgentsPage'
 import { BoardPage } from '../pages/curator/BoardPage'
 import { TaskPage } from '../pages/agent/TaskPage'
 import { TasksPage } from '../pages/agent/TasksPage'
+import { VisitCheckPage, VisitSubmittedPage } from '../pages/agent/VisitCheckPage'
 import { VisitFormPage, VisitSectionsPage, VisitStartPage } from '../pages/agent/VisitPages'
 import { AgentInvitePage } from '../pages/auth/AgentInvitePage'
 import { AgentLoginPage } from '../pages/auth/AgentLoginPage'
@@ -48,6 +49,8 @@ const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
     { path: 'tasks/:id/visit', element: <VisitStartPage /> },
     { path: 'tasks/:id/form', element: <VisitSectionsPage /> },
     { path: 'tasks/:id/form/:section', element: <VisitFormPage /> },
+    { path: 'tasks/:id/check', element: <VisitCheckPage /> },
+    { path: 'tasks/:id/submitted', element: <VisitSubmittedPage /> },
   ],
 }
 

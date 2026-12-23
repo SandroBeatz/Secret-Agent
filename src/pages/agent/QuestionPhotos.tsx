@@ -52,6 +52,7 @@ export function QuestionPhotos({
   uploaded,
   required,
   disabled,
+  single,
 }: {
   taskId: string
   questionId: string
@@ -59,6 +60,8 @@ export function QuestionPhotos({
   required: boolean
   /** Отчёта ещё нет (визит не начат): фото некуда прикладывать. */
   disabled?: boolean
+  /** Одно фото (чек, #23): новое заменяет прежнее, удаления нет. */
+  single?: boolean
 }) {
   const { t } = useTranslation()
   useOffline()
@@ -80,12 +83,15 @@ export function QuestionPhotos({
     })
   }
   const pending = localPhotosOf(taskId).filter((p) => p.questionId === questionId)
-  const shown: Shown[] = [
+  const all: Shown[] = [
     ...uploaded
       .filter((p) => p.question_id === questionId)
       .map((p) => ({ id: p.id, local: null, uploaded: p })),
     ...pending.map((p) => ({ id: p.id, local: p, uploaded: null })),
   ]
+  // У чека виден последний снимок: ещё не отправленный заменяет отправленный.
+  const shown = single ? all.slice(-1) : all
+  const addLabel = single ? (shown.length > 0 ? 'receipt.replace' : 'receipt.add') : 'photos.add'
 
   async function add(files: FileList | null) {
     if (!files?.length) return
@@ -101,13 +107,17 @@ export function QuestionPhotos({
 
   return (
     <div className="question-photos">
-      <ul ref={strip} className="photo-strip" aria-label={t('photos.list')}>
+      <ul
+        ref={strip}
+        className="photo-strip"
+        aria-label={t(single ? 'receipt.title' : 'photos.list')}
+      >
         {shown.map((photo, index) => (
           <li key={photo.id}>
             <PhotoThumb
               photo={photo}
               id={photo.id}
-              label={t('photos.open', { number: index + 1 })}
+              label={single ? t('receipt.open') : t('photos.open', { number: index + 1 })}
               onOpen={() => setOpen(photo)}
             />
           </li>
@@ -118,14 +128,19 @@ export function QuestionPhotos({
               ref={input}
               type="file"
               accept="image/*"
-              multiple
+              multiple={!single}
               disabled={busy || disabled}
               aria-describedby={required && shown.length === 0 ? hintId : undefined}
               className="visually-hidden"
               onChange={(event) => void add(event.target.files)}
             />
             {busy ? <Spinner size={20} /> : <Icon name="camera" size={22} />}
-            <span className="visually-hidden">{t(busy ? 'photos.adding' : 'photos.add')}</span>
+            {single && shown.length > 0 && !busy && (
+              <span className="photo-add-text" aria-hidden="true">
+                {t('receipt.replaceShort')}
+              </span>
+            )}
+            <span className="visually-hidden">{t(busy ? 'photos.adding' : addLabel)}</span>
           </label>
         </li>
       </ul>
@@ -143,12 +158,16 @@ export function QuestionPhotos({
         <PhotoDialog
           photo={open}
           onClose={() => closeView(open.id)}
-          onDelete={() => {
-            void removePhoto(taskId, open.id)
-            const index = shown.findIndex((p) => p.id === open.id)
-            const next = shown[index + 1] ?? shown[index - 1]
-            closeView(next?.id ?? null)
-          }}
+          onDelete={
+            single
+              ? undefined
+              : () => {
+                  void removePhoto(taskId, open.id)
+                  const index = shown.findIndex((p) => p.id === open.id)
+                  const next = shown[index + 1] ?? shown[index - 1]
+                  closeView(next?.id ?? null)
+                }
+          }
         />
       )}
     </div>
@@ -189,7 +208,7 @@ function PhotoDialog({
 }: {
   photo: Shown
   onClose: () => void
-  onDelete: () => void
+  onDelete?: () => void
 }) {
   const { t } = useTranslation()
   const url = usePhotoUrl(photo)
@@ -206,9 +225,11 @@ function PhotoDialog({
           <Button variant="light" onClick={onClose}>
             {t('photos.close')}
           </Button>
-          <Button variant="danger" onClick={onDelete}>
-            {t('photos.delete')}
-          </Button>
+          {onDelete && (
+            <Button variant="danger" onClick={onDelete}>
+              {t('photos.delete')}
+            </Button>
+          )}
         </>
       }
     >

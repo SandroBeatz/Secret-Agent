@@ -7,9 +7,12 @@ import {
   isOffline,
   loadMark,
   queueAnswer,
+  queueDetails,
+  queueRequirement,
   syncState,
   useOffline,
   withDraft,
+  type ReportDetails,
   type SyncState,
 } from '../../lib/offline'
 import { loadVisit, type Answer, type Visit, type VisitError } from '../../lib/visit'
@@ -74,12 +77,67 @@ export function useVisit(taskId: string) {
     [taskId],
   )
 
+  /** Чек и отзыв (#23): экран обновляется сразу, отправка следом. */
+  const setDetails = useCallback(
+    (row: ReportDetails) => {
+      setLoad((load) =>
+        load.state !== 'ready' || !load.visit.report
+          ? load
+          : { ...load, visit: { ...load.visit, report: { ...load.visit.report, ...row } } },
+      )
+      queueDetails(taskId, row)
+    },
+    [taskId],
+  )
+
+  /** Отметка «выполнено» у требования к визиту. */
+  const setRequirement = useCallback(
+    (id: string, done: boolean) => {
+      setLoad((load) =>
+        load.state !== 'ready'
+          ? load
+          : {
+              ...load,
+              visit: {
+                ...load.visit,
+                requirements: load.visit.requirements?.map((r) =>
+                  r.id === id ? { ...r, is_done: done } : r,
+                ),
+              },
+            },
+      )
+      queueRequirement(taskId, id, done)
+    },
+    [taskId],
+  )
+
   const save: SyncState = syncState(taskId)
   // Фото уходят на сервер в фоне: список берём из сохранённого визита, он обновляется
   // после каждой загрузки и удаления (#22).
   const shown: VisitLoad =
     load.state === 'ready'
-      ? { ...load, visit: { ...load.visit, photos: currentPhotos(taskId, load.visit.photos) } }
+      ? {
+          ...load,
+          visit: {
+            ...load.visit,
+            photos: currentPhotos(taskId, load.visit.photos),
+            // Ссылку на чек ставит отправка фото чека: берём её из сохранённого визита.
+            report: load.visit.report && {
+              ...load.visit.report,
+              receipt_path:
+                cachedVisit(taskId)?.report?.receipt_path ?? load.visit.report.receipt_path,
+            },
+          },
+        }
       : load
-  return { load: shown, reload, save, online: offline.online, setAnswer, persist }
+  return {
+    load: shown,
+    reload,
+    save,
+    online: offline.online,
+    setAnswer,
+    persist,
+    setDetails,
+    setRequirement,
+  }
 }

@@ -184,7 +184,8 @@ select pg_temp.ok((select status from public.assignments where id = pg_temp.task
 select pg_temp.reset_task('past', 'in_progress');
 update public.periods set deadline = now() + interval '1 hour' where id = :'past_period';
 select pg_temp.open_as('a', :'race_conn', '30000000-0000-0000-0000-000000000001');
-select pg_temp.ok(pg_temp.call('a', format($q$select public.change_assignment(%L, 'submit')::text$q$,
+select pg_temp.ok(pg_temp.call('a', format($q$select public.change_assignment(%L, 'submit')::text
+  from (select set_config('app.submit_checked', 'on', false)) checked$q$,
   pg_temp.task('past'))) = 'curator_review', 'агент сдал до дедлайна');
 update public.periods set deadline = now() - interval '1 minute' where id = :'past_period';
 select pg_temp.open_as('b', :'race_conn', '', 'service_role');
@@ -202,7 +203,8 @@ select pg_temp.reset_task('past', 'in_progress');
 select pg_temp.open_as('a', :'race_conn', '', 'service_role');
 select pg_temp.ok(pg_temp.call('a', 'select public.expire_overdue_assignments()::text') = '1', 'просрочка поставлена');
 select pg_temp.open_as('b', :'race_conn', '30000000-0000-0000-0000-000000000001');
-select pg_temp.send('b', format($q$select /*b*/ public.change_assignment(%L, 'submit')::text$q$, pg_temp.task('past')));
+select pg_temp.send('b', format($q$select /*b*/ public.change_assignment(%L, 'submit')::text
+  from (select set_config('app.submit_checked', 'on', false)) checked$q$, pg_temp.task('past')));
 select pg_temp.ok(pg_temp.wait_blocked('b'), 'сдача ждёт просрочку');
 select pg_temp.finish('a');
 select pg_temp.ok(pg_temp.result('b') like 'ERROR: %overdue%невозможно%', 'сдать просроченное без разрешения нельзя');

@@ -40,7 +40,7 @@ function useTaskId() {
 }
 
 /** Шапка экранов визита: назад, место и заголовок. */
-function VisitHeader({
+export function VisitHeader({
   back,
   visit,
   title,
@@ -76,7 +76,7 @@ function VisitHeader({
 }
 
 /** Загрузка, ошибка и «нельзя заполнять» — общее у всех экранов визита. */
-function VisitGate({
+export function VisitGate({
   load,
   reload,
   children,
@@ -107,17 +107,26 @@ function VisitGate({
       </section>
     )
   }
-  if (!(EDITABLE as readonly string[]).includes(load.visit.task.status))
+  if (!(EDITABLE as readonly string[]).includes(load.visit.task.status)) {
+    const review = ['curator_review', 'admin_review'].includes(load.visit.task.status)
     return (
-      <p className="auth-notice auth-notice-warn" role="status">
-        {t('visit.errors.notEditable')}
-      </p>
+      <div className="stack">
+        <p className="auth-notice auth-notice-warn" role="status">
+          {t(review ? 'visit.errors.underReview' : 'visit.errors.notEditable')}
+        </p>
+        <div className="visit-actions">
+          <ButtonLink className="visit-main-action" to="/agent">
+            {t('submitted.toTasks')}
+          </ButtonLink>
+        </div>
+      </div>
     )
+  }
   return <>{children(load.visit)}</>
 }
 
 /** Где ответы: на телефоне, отправляются, на сервере, или сервер их не принял. */
-function SaveStatus({
+export function SaveStatus({
   taskId,
   save,
   online,
@@ -407,8 +416,6 @@ function Sections({ visit }: { visit: Visit }) {
         </section>
       )}
 
-      <p className="muted">{t('visit.sections.sendSoon')}</p>
-
       <div className="visit-actions">
         <ButtonLink variant="light" to={`${base}/visit`}>
           {t('visit.start.edit')}
@@ -420,6 +427,9 @@ function Sections({ visit }: { visit: Visit }) {
         ) : (
           <p className="visit-done">{t('visit.sections.done')}</p>
         )}
+        <ButtonLink variant={next ? 'light' : 'primary'} to={`${base}/check`}>
+          {t('submit.toCheck')}
+        </ButtonLink>
       </div>
     </div>
   )

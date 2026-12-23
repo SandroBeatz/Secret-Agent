@@ -3,6 +3,10 @@
 
 begin;
 
+-- Сдача отчёта идёт через сервер (#23); здесь проверяем сами переходы, поэтому
+-- отмечаем, что проверка сервера пройдена.
+select set_config('app.submit_checked', 'on', true);
+
 create function pg_temp.ok(condition boolean, label text) returns void
 language plpgsql as $$
 begin

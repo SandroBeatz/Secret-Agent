@@ -38,6 +38,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/visit.test.sql` | Проверки заполнения опросника: начало визита, отчёт, ответы, права |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/photos.test.sql` | Проверки фото: своя папка, без дублей, вопрос своей версии, права |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/photos_access.test.sql` | Права на фото и файлы: агент, другой агент, кураторы, после сдачи |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/submit.test.sql` | Отправка отчёта: только сервер, от имени агента, балл, повтор запроса |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/questionnaires.test.sql` | Проверки опросников: копия, черновик новой версии, бренды, версии заданий |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/builder.test.sql` | Проверки конструктора: сохранение черновика, условия, проверки перед публикацией |
 | `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/lifecycle_race.test.sql` | Гонки двух одновременных смен статуса (нужен dblink и суперпользователь, в CI не запускается) |
@@ -55,7 +56,9 @@ npm run dev
 
 - `curator-invite` — приглашения кураторов: админ заводит куратора (имя, email, город) и получает ссылку, по которой тот задаёт пароль. Письмо не отправляется, ссылку админ передаёт сам.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`. Функции сами проверяют, кто их вызывает.
+- `submit-report` — отправка отчёта агентом: заново проверяет полноту (`src/lib/reportCheck.ts`), считает балл (`src/lib/scoring.ts`) и через `submit_report` в одной транзакции переводит задание к куратору и записывает балл. Эти два модуля импортирует и браузер, поэтому экран и сервер считают одинаково.
+
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite` и `submit-report`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 
