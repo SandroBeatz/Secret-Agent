@@ -317,7 +317,8 @@ reset role;
 update assignments set status = 'curator_review' where id = (select task3 from ids);
 update assignments set status = 'admin_review' where id = (select task3 from ids);
 update assignments set status = 'approved' where id = (select task3 from ids);
-insert into payouts (assignment_id, agent_id, amount) select task3, ag3, 0 from ids;
+insert into payouts (assignment_id, agent_id, amount) select task3, ag3, 0 from ids
+  on conflict (assignment_id) do nothing;
 set local role authenticated;
 set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000003';
 select pg_temp.ok((select count(*) from payouts) = 1, 'агент видит свою выплату');

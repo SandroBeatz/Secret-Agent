@@ -120,9 +120,17 @@ function fakeReview(page: Page) {
       }
       case 'rpc/change_assignment': {
         const b = body()
+        const next = {
+          curator_approve: 'admin_review',
+          admin_approve: 'approved',
+          admin_return: 'curator_review',
+        }[b.action as string]!
         state.approved.push(b.assignment as string)
-        state.queue.find((q) => q.id === b.assignment)!.status = 'admin_review'
-        return json(route, 'admin_review')
+        const task = state.queue.find((q) => q.id === b.assignment)!
+        task.status = next
+        if (b.action === 'admin_return')
+          Object.assign(task, { admin_returned: true, return_comment: b.comment })
+        return json(route, next)
       }
       case 'reports':
         return json(route, id ? report : null)
@@ -316,5 +324,39 @@ test.describe('проверка: сбои и навигация', () => {
       'aria-selected',
       'true',
     )
+  })
+})
+
+test.describe('финальная проверка админом', () => {
+  test('очередь админа и принятие отчёта с выплатой', async ({ page }) => {
+    await signInAs(page, 'admin')
+    const state = fakeReview(page)
+    Object.assign(state.queue[0]!, {
+      status: 'admin_review',
+      curator_approved_at: '2026-02-08T04:15:00Z',
+    })
+    await page.goto('/admin/review')
+    await expect(page.getByRole('tab', { name: 'Ждут вас · 2' })).toBeVisible()
+    await expect(page.getByText('У кураторов ещё 1 отчёт')).toBeVisible()
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    await page.getByRole('link', { name: /Нават/ }).click()
+    await expect(page.getByText(/Финальная проверка · одобрил Айгерим/)).toBeVisible()
+    await expect(page.getByLabel('Отметить для доработки')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Принять отчёт' }).click()
+    await expect(page.getByText('Отчёт принят. Выплата агенту создана.')).toBeVisible()
+    expect(state.queue[0]!.status).toBe('approved')
+  })
+
+  test('вернуть куратору с комментарием; куратор видит его', async ({ page }) => {
+    await signInAs(page, 'admin')
+    const state = fakeReview(page)
+    state.queue[0]!.status = 'admin_review'
+    await page.goto('/admin/review/t1')
+    await page.getByRole('button', { name: 'Вернуть куратору' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Вернуть куратору' })
+    await dialog.getByLabel('Комментарий куратору').fill('Проверьте сумму чека')
+    await dialog.getByRole('button', { name: 'Вернуть' }).click()
+    await expect(page.getByText('Отчёт возвращён куратору.')).toBeVisible()
+    expect(state.queue[0]).toMatchObject({ status: 'curator_review', admin_returned: true })
   })
 })

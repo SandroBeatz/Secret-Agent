@@ -36,7 +36,13 @@ export interface QueueItem {
   returns: number
   return_comment: string | null
   updated_at: string
+  /** Когда куратор одобрил: последний переход к админу. */
+  curator_approved_at?: string | null
+  /** Админ вернул отчёт куратору (#25), куратор ещё не решил. */
+  admin_returned?: boolean
 }
+
+export type ReviewRole = 'curator' | 'admin'
 
 export type QueueGroup = 'waiting' | 'admin' | 'returned'
 
@@ -44,6 +50,16 @@ export function queueGroup(status: AssignmentStatus): QueueGroup {
   if (status === 'admin_review') return 'admin'
   if (status === 'returned') return 'returned'
   return 'waiting'
+}
+
+export type AdminGroup = 'waiting' | 'approved' | 'returned'
+
+/** Вкладка админа (#25): ждут его, приняты, возвращены куратору. Остальное — у кураторов. */
+export function adminGroup(item: Pick<QueueItem, 'status' | 'admin_returned'>): AdminGroup | null {
+  if (item.status === 'admin_review') return 'waiting'
+  if (item.status === 'approved') return 'approved'
+  if (item.status === 'curator_review' && item.admin_returned) return 'returned'
+  return null
 }
 
 /** Чек выше лимита: куратор проверяет внимательнее. */
@@ -58,8 +74,9 @@ export function percentOf(item: { score_points: number | null; score_max: number
 }
 
 /** Сдан снова после возврата. */
-export const resubmitted = (item: Pick<QueueItem, 'status' | 'returns'>) =>
-  item.status === 'curator_review' && item.returns > 0
+export const resubmitted = (
+  item: Pick<QueueItem, 'status' | 'returns'> & { admin_returned?: boolean },
+) => item.status === 'curator_review' && item.returns > 0 && !item.admin_returned
 
 export interface ReviewReport {
   id: string
@@ -209,8 +226,12 @@ export async function loadLastReturn(taskId: string): Promise<Result<ReportRetur
   return { data: ((data ?? [])[0] as ReportReturn | undefined) ?? null, error: null }
 }
 
-export const approveReport = (taskId: string, request: string) =>
-  changeAssignment(taskId, 'curator_approve', { request })
+export const approveReport = (taskId: string, request: string, role: ReviewRole = 'curator') =>
+  changeAssignment(taskId, role === 'admin' ? 'admin_approve' : 'curator_approve', { request })
+
+/** Админ возвращает отчёт куратору с комментарием (#25). */
+export const returnToCurator = (taskId: string, comment: string, request: string) =>
+  changeAssignment(taskId, 'admin_return', { comment, request })
 
 export async function returnReport(
   taskId: string,
