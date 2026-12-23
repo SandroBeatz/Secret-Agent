@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
+import { Icon } from '../../components/Icon'
+import { Spinner } from '../../components/Spinner'
 import { localPhotosOf, queuePhoto, removePhoto, useOffline } from '../../lib/offline'
 import type { LocalPhoto, PhotoProblem, PhotoRef } from '../../lib/photos'
 import { getSupabase } from '../../lib/supabase'
@@ -106,7 +108,7 @@ export function QuestionPhotos({
               className="visually-hidden"
               onChange={(event) => void add(event.target.files)}
             />
-            <span aria-hidden="true">{busy ? '…' : '+'}</span>
+            {busy ? <Spinner size={20} /> : <Icon name="camera" size={22} />}
             <span className="visually-hidden">{t(busy ? 'photos.adding' : 'photos.add')}</span>
           </label>
         </li>

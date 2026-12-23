@@ -2,6 +2,12 @@ import type { ReactNode } from 'react'
 
 const ICONS = {
   back: <path d="M15 6l-6 6 6 6" />,
+  camera: (
+    <>
+      <path d="M3 8h3l2-3h8l2 3h3v12H3z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
   forward: <path d="M9 6l6 6-6 6" />,
   chart: (
     <>

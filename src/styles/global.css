@@ -1982,7 +1982,7 @@ button.text-link {
   width: 64px;
   height: 64px;
   padding: 0;
-  border-radius: var(--radius-inner);
+  border-radius: var(--radius-control);
   overflow: hidden;
   cursor: pointer;
 }
@@ -2013,7 +2013,7 @@ button.text-link {
 .photo-add {
   border: 2px dashed var(--line);
   color: var(--muted);
-  font-size: 24px;
+  background: transparent;
 }
 
 .photo-add:focus-within,
