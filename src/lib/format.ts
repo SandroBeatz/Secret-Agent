@@ -72,3 +72,8 @@ export function formatPeriod(startsOn: string, endsOn: string): string {
   }
   return `${formatDay(startsOn)} \u2013 ${formatDay(endsOn)}`
 }
+
+/** Число с неразрывными пробелами: «6 500». */
+export function formatNumber(value: number): string {
+  return number.format(value)
+}

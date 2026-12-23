@@ -1093,6 +1093,7 @@ export type Database = {
           assignment_requirements: string[] | null
           assignment_status: Database['public']['Enums']['assignment_status'] | null
           brand_name: string
+          cancelled: boolean
           check_limit: number
           city_id: string
           city_name: string

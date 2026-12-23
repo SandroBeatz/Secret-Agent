@@ -60,6 +60,7 @@ function row(patch: Partial<PlanRow>): PlanRow {
     assignment_status: null,
     assignment_curator_id: null,
     assignment_requirements: null,
+    cancelled: false,
     last_visit_at: '2026-12-07T08:00:00Z',
     last_score_points: 91,
     last_score_max: 100,
@@ -234,6 +235,55 @@ describe('план периода', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'План: 16–31 декабря' }),
     ).toBeVisible()
+  })
+
+  it('уход в другой раздел с несохранёнными правками — спрашиваем', async () => {
+    const router = createMemoryRouter(
+      [
+        { path: '/admin/plan', element: <PlanPage /> },
+        { path: '/admin/locations', element: <h1>Локации</h1> },
+      ],
+      { initialEntries: ['/admin/plan'] },
+    )
+    render(<RouterProvider router={router} />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: 'В плане: Нават, Ленина, 33' }))
+    void router.navigate('/admin/locations')
+    const dialog = await screen.findByRole('dialog', { name: p.leaveTitle })
+    await user.click(within(dialog).getByRole('button', { name: p.stay }))
+    expect(screen.getByRole('checkbox', { name: 'В плане: Нават, Ленина, 33' })).not.toBeChecked()
+    void router.navigate('/admin/locations')
+    await user.click(
+      within(await screen.findByRole('dialog', { name: p.leaveTitle })).getByRole('button', {
+        name: p.leaveConfirm,
+      }),
+    )
+    expect(await screen.findByRole('heading', { name: 'Локации' })).toBeVisible()
+  })
+
+  it('правку опередил агент — её можно отменить', async () => {
+    api.loadPlan.mockResolvedValue({
+      data: {
+        rows: [
+          row({
+            item_included: false,
+            item_changed: true,
+            assignment_id: 'a1',
+            assignment_status: 'assigned',
+            assignment_curator_id: 'k1',
+            assignment_requirements: [],
+          }),
+        ],
+        curators: CURATORS,
+      },
+      error: null,
+    })
+    open()
+    const user = userEvent.setup()
+    expect(await screen.findByText(p.problem.assignment_started)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Отменить правку/ }))
+    expect(screen.queryByText(p.problem.assignment_started)).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'В плане: Нават, Ахунбаева, 129' })).toBeChecked()
   })
 
   it('на телефоне — только просмотр', async () => {

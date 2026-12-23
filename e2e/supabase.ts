@@ -709,6 +709,7 @@ function planTables() {
     assignment_status: null,
     assignment_curator_id: null,
     assignment_requirements: null,
+    cancelled: false,
     last_visit_at: '2026-12-07T08:00:00Z',
     last_score_points: 91,
     last_score_max: 100,

@@ -45,6 +45,8 @@ export interface PlanRow {
   assignment_status: AssignmentStatus | null
   assignment_curator_id: string | null
   assignment_requirements: string[] | null
+  /** Задание этого периода отменено, а нового нет. */
+  cancelled: boolean
   last_visit_at: string | null
   last_score_points: number | null
   last_score_max: number | null
@@ -65,6 +67,7 @@ export interface PlanChoice {
 
 export type PlanError =
   | 'no_curator'
+  | 'curator_inactive'
   | 'no_questionnaire'
   | 'assignment_started'
   | 'deadline_early'
@@ -82,7 +85,13 @@ interface DbError {
 
 export function planError(error: DbError): PlanError {
   if (error.code === '23514') {
-    const known = ['no_curator', 'no_questionnaire', 'assignment_started', 'deadline_early']
+    const known = [
+      'no_curator',
+      'curator_inactive',
+      'no_questionnaire',
+      'assignment_started',
+      'deadline_early',
+    ]
     return known.includes(error.hint ?? '') ? (error.hint as PlanError) : 'invalid'
   }
   if (error.code === '23502' || error.code === '22P02') return 'invalid'
@@ -137,11 +146,23 @@ export function sameChoice(a: PlanChoice, b: PlanChoice): boolean {
   )
 }
 
+/** Что получил куратор при прошлой отправке. requirements: null — требования задания как есть. */
+export function sentChoice(row: PlanRow): PlanChoice {
+  return {
+    included: true,
+    curatorId:
+      row.assignment_curator_id === row.location_curator_id ? null : row.assignment_curator_id,
+    requirements: null,
+  }
+}
+
 /**
  * Что сейчас выбрано для строки без правок на экране. Отправленное задание — то, что
- * получил куратор (со всеми его добавками), если строку не меняли после отправки.
+ * получил куратор, если строку не меняли после отправки. Отменённое задание само в план
+ * не возвращается.
  */
 export function savedChoice(row: PlanRow): PlanChoice {
+  const changed = row.item_included !== null && row.item_changed === true
   const item: PlanChoice | null =
     row.item_included === null
       ? null
@@ -150,26 +171,23 @@ export function savedChoice(row: PlanRow): PlanChoice {
           curatorId: row.item_curator_id,
           requirements: row.item_requirements,
         }
-  if (row.assignment_id && !(item && row.item_changed)) {
-    return {
-      included: true,
-      curatorId:
-        row.assignment_curator_id === row.location_curator_id ? null : row.assignment_curator_id,
-      requirements: sameList(row.assignment_requirements, row.template)
-        ? null
-        : row.assignment_requirements,
-    }
-  }
+  if (row.assignment_id && !changed) return sentChoice(row)
+  if (row.cancelled && !changed) return { included: false, curatorId: null, requirements: null }
   return item ?? { included: row.location_active, curatorId: null, requirements: null }
 }
 
-/** Куратор и требования с учётом значений по умолчанию. */
+/**
+ * Куратор и требования с учётом значений по умолчанию. requirements: null — «не менял»:
+ * у отправленного задания это его требования (с добавками куратора), у нового — шаблон.
+ */
 export function effective(row: PlanRow, choice: PlanChoice) {
+  const requirements =
+    choice.requirements ?? (row.assignment_id ? (row.assignment_requirements ?? []) : row.template)
   return {
     included: choice.included,
     curatorId: choice.curatorId ?? row.location_curator_id,
-    requirements: choice.requirements ?? row.template,
-    fromTemplate: choice.requirements === null,
+    requirements,
+    fromTemplate: sameList(requirements, row.template),
   }
 }
 
@@ -183,13 +201,38 @@ export function locks(row: PlanRow) {
   }
 }
 
-export type PlanProblem = 'no_curator' | 'no_questionnaire'
+export type PlanProblem =
+  'no_curator' | 'curator_inactive' | 'no_questionnaire' | 'assignment_started'
 
-/** Почему локацию в плане не отправить. */
-export function problemsOf(row: PlanRow, choice: PlanChoice): PlanProblem[] {
+/**
+ * Почему локацию не отправить. curators — активные кураторы: без списка их не проверяем.
+ * assignment_started — в черновике правка, которую агент уже опередил: её можно отменить.
+ */
+export function problemsOf(
+  row: PlanRow,
+  choice: PlanChoice,
+  curators?: PlanCurator[],
+): PlanProblem[] {
+  const locked = locks(row)
+  const value = effective(row, choice)
+  const outdated =
+    row.assignment_id !== null &&
+    ((locked.inclusion && !choice.included) ||
+      (locked.curator && choice.included && value.curatorId !== row.assignment_curator_id) ||
+      (locked.requirements &&
+        choice.requirements !== null &&
+        !sameList(choice.requirements, row.assignment_requirements)))
+  if (outdated) return ['assignment_started']
   if (!choice.included) return []
   const problems: PlanProblem[] = []
-  if (!effective(row, choice).curatorId) problems.push('no_curator')
+  if (!value.curatorId) problems.push('no_curator')
+  else if (
+    curators &&
+    value.curatorId !== row.assignment_curator_id &&
+    !curators.some((c) => c.id === value.curatorId && c.city_id === row.city_id)
+  ) {
+    problems.push('curator_inactive')
+  }
   if (!row.has_questionnaire && !row.assignment_id) problems.push('no_questionnaire')
   return problems
 }

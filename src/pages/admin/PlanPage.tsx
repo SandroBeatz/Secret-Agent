@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, useBlocker } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
@@ -13,7 +13,7 @@ import {
   formatDate,
   formatDateTime,
   formatDayShort,
-  formatMoney,
+  formatNumber,
   formatPeriod,
 } from '../../lib/format'
 import { usePhone } from '../../lib/media'
@@ -28,6 +28,7 @@ import {
   problemsOf,
   sameChoice,
   savedChoice,
+  sentChoice,
   savePlan,
   sendPlan,
   setDeadline,
@@ -110,6 +111,9 @@ export function PlanPage() {
   )
   const pending = ready?.rows.some((row) => row.item_changed) ?? false
 
+  // Переход внутри приложения с несохранёнными правками — спрашиваем сами.
+  const blocker = useBlocker(dirty)
+
   // Уйти со страницы с несохранёнными правками — браузер переспросит.
   useEffect(() => {
     if (!dirty) return
@@ -154,12 +158,14 @@ export function PlanPage() {
       setNotice({ tone: 'info', text: t('plan.saved') })
     }
     setBusy(null)
+    // Кнопка сохранения становится неактивной: фокус — на заголовок, а не в никуда.
+    if (ok) focusTitle()
   }
 
   function onSend() {
     if (!ready) return
     const list = ready.rows.flatMap((row) =>
-      problemsOf(row, current(row)).map((problem) => ({ row, problem })),
+      problemsOf(row, current(row), ready.curators).map((problem) => ({ row, problem })),
     )
     open(list.length ? { kind: 'problems', list } : { kind: 'send' })
   }
@@ -183,15 +189,19 @@ export function PlanPage() {
       })
     }
     setBusy(null)
-    requestAnimationFrame(() => document.getElementById('plan-title')?.focus())
+    focusTitle()
   }
 
   async function switchPeriod(next: Which) {
     // Правки текущего периода не теряются: сохраняем черновик перед переходом.
     if (dirty && !(await save())) return
     setNotice(null)
-    setLoad({ state: 'loading' })
     await reload(next)
+    focusTitle()
+  }
+
+  function focusTitle() {
+    requestAnimationFrame(() => document.getElementById('plan-title')?.focus())
   }
 
   const summary = ready ? summarize(ready.rows, choices, ready.curators) : null
@@ -226,7 +236,11 @@ export function PlanPage() {
             </Button>
             <Button
               loading={busy === 'send'}
-              disabled={busy !== null || (period?.plan_sent_at !== null && !dirty && !pending)}
+              disabled={
+                busy !== null ||
+                ready.rows.length === 0 ||
+                (period?.plan_sent_at !== null && !dirty && !pending)
+              }
               onClick={onSend}
             >
               {t(period?.plan_sent_at ? 'plan.sendChanges' : 'plan.send')}
@@ -313,7 +327,10 @@ export function PlanPage() {
             </section>
             <section className="card stack-tight">
               <h2 className="muted plan-stat-label">{t('plan.stats.compensation')}</h2>
-              <p className="metric">{formatMoney(summary.compensation)}</p>
+              <p className="metric">
+                {formatNumber(summary.compensation)}{' '}
+                <span className="metric-sub">{t('plan.stats.som')}</span>
+              </p>
             </section>
             <section className="card stack-tight">
               <h2 className="muted plan-stat-label">{t('plan.stats.curators')}</h2>
@@ -345,6 +362,10 @@ export function PlanPage() {
                 phone={phone}
                 onChoose={choose}
                 onRequirements={(row) => open({ kind: 'requirements', row })}
+                onRevert={(row) => {
+                  setNotice(null)
+                  setChoices((prev) => new Map(prev).set(row.location_id, sentChoice(row)))
+                }}
               />
             ))
           )}
@@ -413,6 +434,22 @@ export function PlanPage() {
           </ul>
         )}
       </Dialog>
+      <Dialog
+        open={blocker.state === 'blocked'}
+        onClose={() => blocker.reset?.()}
+        title={t('plan.leaveTitle')}
+        description={t('plan.leave')}
+        actions={
+          <>
+            <Button variant="light" onClick={() => blocker.reset?.()}>
+              {t('plan.stay')}
+            </Button>
+            <Button variant="danger" onClick={() => blocker.proceed?.()}>
+              {t('plan.leaveConfirm')}
+            </Button>
+          </>
+        }
+      />
     </>
   )
 }
@@ -426,6 +463,7 @@ function CitySection({
   phone,
   onChoose,
   onRequirements,
+  onRevert,
 }: {
   name: string
   rows: PlanRow[]
@@ -435,6 +473,7 @@ function CitySection({
   phone: boolean
   onChoose: (row: PlanRow, patch: Partial<PlanChoice>) => void
   onRequirements: (row: PlanRow) => void
+  onRevert: (row: PlanRow) => void
 }) {
   const { t } = useTranslation()
   const included = rows.filter((row) => current(row).included).length
@@ -452,7 +491,7 @@ function CitySection({
     row.last_visit_at ? formatDate(row.last_visit_at) : t('plan.noVisit')
   const score = (row: PlanRow) => {
     const value = lastScore(row)
-    return value === null ? '—' : `${value}%`
+    return value === null ? t('plan.noScore') : `${value}%`
   }
 
   return (
@@ -481,7 +520,12 @@ function CitySection({
                   {`${t('plan.col.lastVisit')}: ${visit(row)} · ${t('plan.col.score')}: ${score(row)}`}
                 </p>
                 <p className="muted">{requirementsText(row, choice)}</p>
-                <Problems row={row} choice={choice} />
+                <Problems
+                  row={row}
+                  choice={choice}
+                  curators={curators}
+                  onRevert={editable ? () => onRevert(row) : undefined}
+                />
               </li>
             )
           })}
@@ -513,7 +557,9 @@ function CitySection({
                   ? t('plan.locked.started')
                   : locked.curator
                     ? t('plan.locked.assigned')
-                    : undefined
+                    : row.cancelled && !value.included
+                      ? t('plan.locked.cancelled')
+                      : undefined
                 return (
                   <tr key={row.location_id} className={value.included ? undefined : 'plan-off'}>
                     <td>
@@ -533,7 +579,12 @@ function CitySection({
                         <span className="field-hint">{t('plan.paused')}</span>
                       )}
                       {lockNote && <span className="field-hint">{lockNote}</span>}
-                      <Problems row={row} choice={choice} />
+                      <Problems
+                        row={row}
+                        choice={choice}
+                        curators={curators}
+                        onRevert={editable ? () => onRevert(row) : undefined}
+                      />
                     </th>
                     <td>{row.brand_name}</td>
                     <td>
@@ -590,9 +641,19 @@ function CitySection({
   )
 }
 
-function Problems({ row, choice }: { row: PlanRow; choice: PlanChoice }) {
+function Problems({
+  row,
+  choice,
+  curators,
+  onRevert,
+}: {
+  row: PlanRow
+  choice: PlanChoice
+  curators: PlanCurator[]
+  onRevert?: () => void
+}) {
   const { t } = useTranslation()
-  const problems = problemsOf(row, choice)
+  const problems = problemsOf(row, choice, curators)
   if (!problems.length) return null
   return (
     <span className="plan-problem">
@@ -601,6 +662,12 @@ function Problems({ row, choice }: { row: PlanRow; choice: PlanChoice }) {
           {t(`plan.problem.${p}`)}
         </Badge>
       ))}
+      {onRevert && problems.includes('assignment_started') && (
+        <button type="button" className="text-link" onClick={onRevert}>
+          {t('plan.revert')}
+          <span className="visually-hidden">{`: ${row.brand_name}, ${row.address}`}</span>
+        </button>
+      )}
     </span>
   )
 }

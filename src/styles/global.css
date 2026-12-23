@@ -1267,7 +1267,16 @@ a {
 }
 
 .plan-table {
-  min-width: 900px;
+  min-width: 800px;
+}
+
+/* Кнопка, которая выглядит ссылкой: без рамки и фона браузера. */
+button.text-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 
 .plan-table th[scope='row'] {
@@ -1297,8 +1306,8 @@ a {
 }
 
 .plan-select {
-  min-width: 180px;
-  height: 40px;
+  min-width: 170px;
+  height: 36px;
 }
 
 .plan-requirements {
@@ -1313,5 +1322,9 @@ a {
 @media (max-width: 767px) {
   .plan-bar .segmented {
     width: 100%;
+  }
+
+  .plan-bar .segmented-option span {
+    white-space: nowrap;
   }
 }
