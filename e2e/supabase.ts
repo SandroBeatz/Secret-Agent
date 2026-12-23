@@ -471,7 +471,8 @@ export async function fakeSupabase(page: Page) {
       target.deadline = `${day}T18:00:00Z`
       return json(route, 200, target)
     }
-    if (url.pathname === '/rest/v1/rpc/board_periods') return json(route, 200, [plan.periods[0]])
+    if (url.pathname === '/rest/v1/rpc/board_periods')
+      return json(route, 200, [{ ...plan.periods[0], overdue: 0 }])
     if (url.pathname === '/rest/v1/rpc/board_tasks') return json(route, 200, board.tasks)
     if (url.pathname === '/rest/v1/rpc/board_agents') return json(route, 200, board.agents)
     if (url.pathname === '/rest/v1/rpc/set_requirements') {

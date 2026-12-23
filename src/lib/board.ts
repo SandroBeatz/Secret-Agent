@@ -9,6 +9,8 @@ export interface BoardPeriod {
   starts_on: string
   ends_on: string
   deadline: string
+  /** Сколько в периоде просроченных заданий куратора. */
+  overdue: number
 }
 
 export interface BoardTask {

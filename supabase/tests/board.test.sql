@@ -526,6 +526,14 @@ set local role authenticated;
 set local request.jwt.claim.sub = :'C1';
 select pg_temp.ok(pg_temp.k('p4') = any (array(select id from public.board_periods())),
   'давний период с просрочкой на доске');
+select pg_temp.ok((select overdue = 1 from public.board_periods() where id = pg_temp.k('p4')),
+  'число просроченных в периоде');
+select pg_temp.ok((select overdue = 0 from public.board_periods() where id = pg_temp.k('cur')),
+  'в текущем просроченных нет');
+-- Переназначили — период не пропадает: задание ещё не закрыто.
+select public.change_assignment(pg_temp.k('ancient'), 'assign', null, :'A1');
+select pg_temp.ok(pg_temp.k('p4') = any (array(select id from public.board_periods())),
+  'давний период виден и после переназначения просроченного');
 set local request.jwt.claim.sub = :'C2';
 select pg_temp.ok(not (pg_temp.k('p4') = any (array(select id from public.board_periods()))),
   'чужая давняя просрочка не видна');

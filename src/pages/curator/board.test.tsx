@@ -32,6 +32,7 @@ const PERIOD: BoardPeriod = {
   starts_on: '2026-12-16',
   ends_on: '2026-12-31',
   deadline: '2026-12-31T18:00:00Z',
+  overdue: 0,
 }
 
 function task(patch: Partial<BoardTask>): BoardTask {
@@ -215,6 +216,24 @@ describe('доска периода', () => {
     expect(await within(dialog).findByRole('radio', { name: /Бекзат Т\./ })).toBeInTheDocument()
     expect(within(dialog).queryByRole('radio', { name: /Алина С\./ })).not.toBeInTheDocument()
     expect(within(dialog).getByText(b.assignDialog.overdueHint)).toBeInTheDocument()
+  })
+
+  it('просрочка в другом периоде — плашкой, «Открыть» переключает период', async () => {
+    const OLD: BoardPeriod = {
+      id: 'p0',
+      starts_on: '2026-11-16',
+      ends_on: '2026-11-30',
+      deadline: '2026-11-30T18:00:00Z',
+      overdue: 2,
+    }
+    api.loadBoardPeriods.mockResolvedValue({ data: [PERIOD, OLD], error: null })
+    const user = userEvent.setup()
+    open()
+    expect(
+      await screen.findByText('Период 16–30 ноября: 2 просроченных задания'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Открыть период 16–30 ноября' }))
+    await vi.waitFor(() => expect(api.loadBoard).toHaveBeenLastCalledWith('p0'))
   })
 
   it('отмена требует причину', async () => {

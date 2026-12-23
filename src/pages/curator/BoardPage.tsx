@@ -197,6 +197,35 @@ export function BoardPage() {
             </p>
           )}
 
+          {ready.periods
+            .filter((p) => p.id !== periodId && p.overdue > 0)
+            .map((p) => (
+              <div key={p.id} className="auth-notice auth-notice-warn board-alert">
+                <span>
+                  {t('board.periodOverdue', {
+                    period: formatPeriod(p.starts_on, p.ends_on),
+                    count: p.overdue,
+                  })}
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={t('board.openPeriod', {
+                    period: formatPeriod(p.starts_on, p.ends_on),
+                  })}
+                  onClick={() => {
+                    setNotice(null)
+                    setLoad({ state: 'loading' })
+                    void reload(p.id).then(() =>
+                      requestAnimationFrame(() => document.getElementById('board-title')?.focus()),
+                    )
+                  }}
+                >
+                  {t('board.open')}
+                </Button>
+              </div>
+            ))}
+
           {alerts.map((task) => (
             <div key={task.id} className="auth-notice auth-notice-warn board-alert">
               <span>

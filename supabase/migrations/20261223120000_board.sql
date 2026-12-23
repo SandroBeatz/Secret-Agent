@@ -158,25 +158,37 @@ end $$;
 
 
 -- Периоды для доски: текущий (создаётся, если нет; идёт первым) и те, где у куратора есть
--- задания: с прошлого месяца или с просрочкой. Дальше — новые сверху.
-create function public.board_periods() returns setof public.periods
+-- задания: с прошлого месяца или с незакрытыми заданиями (просрочка, переназначенное после
+-- дедлайна, отказ, отчёт у куратора). Дальше — новые сверху. overdue — сколько в периоде
+-- просроченных заданий: экран показывает их плашкой, даже открыв другой период.
+create function public.board_periods() returns table (
+  id uuid,
+  starts_on date,
+  ends_on date,
+  deadline timestamptz,
+  overdue integer
+)
 language plpgsql security definer set search_path = '' as $$
 declare
   current_period public.periods;
+  admin boolean := public.has_permission('plan.manage');
 begin
-  if not (public.has_permission('assignments.assign') or public.has_permission('plan.manage')) then
+  if not (public.has_permission('assignments.assign') or admin) then
     raise exception 'Нет права вести доску' using errcode = '42501';
   end if;
   current_period := public.ensure_period((now() at time zone 'Asia/Bishkek')::date);
   return query
-  select p.* from public.periods p
+  select p.id, p.starts_on, p.ends_on, p.deadline,
+    (select count(*)::integer from public.assignments a
+     where a.period_id = p.id and a.status = 'overdue' and (admin or a.curator_id = auth.uid()))
+  from public.periods p
   where p.id = current_period.id
      or exists (
        select 1 from public.assignments a
        where a.period_id = p.id and a.status <> 'cancelled'
-         and (a.curator_id = auth.uid() or public.has_permission('plan.manage'))
-         -- Старые периоды — только пока в них есть просроченное: его ещё можно переназначить.
-         and (p.starts_on >= current_period.starts_on - 31 or a.status = 'overdue'))
+         and (admin or a.curator_id = auth.uid())
+         and (p.starts_on >= current_period.starts_on - 31
+              or a.status not in ('admin_review', 'approved')))
   -- Текущий период первым: его доска открывается по умолчанию.
   order by p.id = current_period.id desc, p.starts_on desc;
 end $$;

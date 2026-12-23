@@ -1087,11 +1087,10 @@ export type Database = {
       board_periods: {
         Args: Record<PropertyKey, never>
         Returns: {
-          created_at: string
           deadline: string
           ends_on: string
           id: string
-          plan_sent_at: string | null
+          overdue: number
           starts_on: string
         }[]
       }

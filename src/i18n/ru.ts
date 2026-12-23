@@ -855,6 +855,11 @@ export const ru = {
     },
     actionLabel: '{{action}}: {{brand}}, {{address}}',
     overdueAlert: 'Не сдано вовремя: {{place}} ({{agent}})',
+    periodOverdue_one: 'Период {{period}}: {{count}} просроченное задание',
+    periodOverdue_few: 'Период {{period}}: {{count}} просроченных задания',
+    periodOverdue_many: 'Период {{period}}: {{count}} просроченных заданий',
+    open: 'Открыть',
+    openPeriod: 'Открыть период {{period}}',
     declinedAlert: '{{agent}} отказался от {{place}}: {{reason}}',
     assignDialog: {
       title: 'Назначить агента',
