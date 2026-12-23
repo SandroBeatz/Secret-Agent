@@ -78,6 +78,13 @@ export function VenueReportPage() {
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [pdf, setPdf] = useState<'open' | 'download' | null>(null)
+  const pdfUrl = useRef<string | null>(null)
+  useEffect(
+    () => () => {
+      if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current)
+    },
+    [],
+  )
   const latest = useRef(0)
   // Кнопки статуса сменяют друг друга: фокус переносим на сообщение о результате.
   const noticeRef = useRef<HTMLParagraphElement>(null)
@@ -205,7 +212,10 @@ export function VenueReportPage() {
       tab?.close()
       return setNotice({ error: true, text: t(`venuePdf.errors.${r.error}`) })
     }
+    // Прошлый файл больше не нужен; текущий живёт, пока открыт экран: вкладка может его перечитать.
+    if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current)
     const url = URL.createObjectURL(r.blob)
+    pdfUrl.current = url
     if (tab) tab.location.href = url
     else {
       const link = document.createElement('a')
@@ -213,12 +223,11 @@ export function VenueReportPage() {
       link.download = venuePdfName(t, shown)
       link.click()
     }
-    // Вкладке нужно время, чтобы открыть файл: ссылку освобождаем позже.
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
     setNotice(
       r.missed > 0
         ? { error: true, text: t('venuePdf.missed', { count: r.missed }) }
-        : { error: false, text: t(mode === 'open' ? 'venuePdf.opened' : 'venuePdf.downloaded') },
+        : // Вкладку могли заблокировать: тогда файл скачан, так и пишем.
+          { error: false, text: t(tab ? 'venuePdf.opened' : 'venuePdf.downloaded') },
     )
   }
   const pdfButtons = (

@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { beforeAll, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { buildVenuePdf, wrapText, type PdfAssets } from './venuePdf'
+import fontkit from '@pdf-lib/fontkit'
+import { buildVenuePdf, Face, fitLine, wrapText, type PdfAssets } from './venuePdf'
 import { previousMonth, venuePdfName, type VenueReport } from './venueReports'
 
 const t = i18n.t.bind(i18n)
@@ -85,6 +86,8 @@ beforeAll(() => {
   assets = {
     regular: new Uint8Array(readFileSync('public/fonts/manrope-500.ttf')),
     bold: new Uint8Array(readFileSync('public/fonts/manrope-700.ttf')),
+    fallbackRegular: new Uint8Array(readFileSync('public/fonts/noto-sans-500.ttf')),
+    fallbackBold: new Uint8Array(readFileSync('public/fonts/noto-sans-700.ttf')),
     logo: null,
     photos: new Map([['ph1', JPEG]]),
   }
@@ -138,6 +141,37 @@ describe('PDF отчёта заведению', () => {
     const withPhoto = await buildVenuePdf(t, report(), assets)
     const without = await buildVenuePdf(t, hidden, assets)
     expect(without.length).toBeLessThan(withPhoto.length)
+  })
+
+  it('кыргызские ң и Ң берутся из запасного шрифта, а не пропадают', async () => {
+    const doc = await PDFDocument.create()
+    doc.registerFontkit(fontkit)
+    const main = await doc.embedFont(assets.regular, { subset: true })
+    const spare = await doc.embedFont(assets.fallbackRegular!, { subset: true })
+    const face = new Face(main, spare)
+    expect(face.clean('Чыңгыз Ңү 🍽')).toBe('Чыңгыз Ңү ')
+    const runs = face.runs('Чыңгыз')
+    expect(runs.map((r) => r.text)).toEqual(['Чы', 'ң', 'гыз'])
+    expect(runs[1]!.font).toBe(spare)
+    // Без запасного шрифта символ выбрасывается, а не ломает сборку.
+    expect(new Face(main, null).clean('Чыңгыз')).toBe('Чыгыз')
+    const bytes = await buildVenuePdf(
+      t,
+      report({
+        location: { id: 'l', brand_name: 'Нават', address: 'Чыңгыз Айтматова, 1', city_name: '' },
+      }),
+      assets,
+    )
+    expect(bytes.length).toBeGreaterThan(0)
+  })
+
+  it('длинное название категории обрезается с многоточием', async () => {
+    const doc = await PDFDocument.create()
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    expect(fitLine(font, 'short', 9, 100)).toBe('short')
+    const cut = fitLine(font, 'очень длинное название категории'.replace(/[а-я]/g, 'a'), 9, 60)
+    expect(cut.endsWith('…')).toBe(true)
+    expect(font.widthOfTextAtSize(cut, 9)).toBeLessThanOrEqual(60)
   })
 
   it('имя файла: заведение и месяц, без запрещённых символов', () => {

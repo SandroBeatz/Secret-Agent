@@ -153,11 +153,15 @@ function normalize(d: VenueReport): VenueReport {
 }
 
 /** Пути фото для показа на экране: только у админа, в данные отчёта не попадают. */
-async function withPaths(report: VenueReport): Promise<VenueReport> {
+export async function withPaths(report: VenueReport): Promise<VenueReport> {
   const ids = report.notes.flatMap((n) => n.photos.map((p) => p.id))
   if (ids.length === 0) return report
   try {
-    const { data } = await getSupabase().from('photos').select('id, storage_path').in('id', ids)
+    const { data, error } = await getSupabase()
+      .from('photos')
+      .select('id, storage_path')
+      .in('id', ids)
+    if (error) return report
     const paths = new Map((data ?? []).map((p) => [p.id, p.storage_path]))
     return {
       ...report,

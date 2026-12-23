@@ -2,7 +2,7 @@
 import type { TFunction } from 'i18next'
 import { getSupabase } from './supabase'
 import { buildVenuePdf, type PdfAssets } from './venuePdf'
-import { visibleNotes, type VenueReport } from './venueReports'
+import { visibleNotes, withPaths, type VenueReport } from './venueReports'
 
 /** Фото в PDF: не больше 900 px, JPEG 0,7. Отчёт с десятком фото помещается в письмо. */
 const PHOTO_MAX = 900
@@ -83,13 +83,16 @@ export async function makeVenuePdf(t: TFunction, report: VenueReport): Promise<P
   let assets: PdfAssets
   let missed: number
   try {
-    const [regular, bold, logo, shots] = await Promise.all([
+    const [regular, bold, fallbackRegular, fallbackBold, logo, shots] = await Promise.all([
       bytes('/fonts/manrope-500.ttf'),
       bytes('/fonts/manrope-700.ttf'),
+      bytes('/fonts/noto-sans-500.ttf'),
+      bytes('/fonts/noto-sans-700.ttf'),
       logoPng(),
-      photoBytes(report),
+      // Пути фото запрашиваем заново: при открытии отчёта их могло не быть (сбой сети).
+      withPaths(report).then(photoBytes),
     ])
-    assets = { regular, bold, logo, photos: shots.photos }
+    assets = { regular, bold, fallbackRegular, fallbackBold, logo, photos: shots.photos }
     missed = shots.missed
   } catch {
     return { error: 'network' }

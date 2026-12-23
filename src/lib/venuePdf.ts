@@ -1,8 +1,9 @@
 // PDF отчёта заведению (#38, макет VenueReportPdf). Собирается в браузере из тех же данных,
 // что предпросмотр: без скрытых примечаний и фото, без имени агента — ни в тексте, ни в
-// свойствах файла, ни в имени файла. Шрифт Manrope встраивается подмножеством (кириллица).
+// свойствах файла, ни в имени файла. Шрифт Manrope встраивается подмножеством; символы,
+// которых в нём нет (кыргызские ң и Ң), берутся из Noto Sans.
 import fontkit from '@pdf-lib/fontkit'
-import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { PDFDocument, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { TFunction } from 'i18next'
 import { formatDateTime, formatDelta, formatMonth, formatPercent, formatPeriod } from './format'
 import { monthDelta, previousMonth, visibleNotes, type VenueReport } from './venueReports'
@@ -11,6 +12,9 @@ import { monthDelta, previousMonth, visibleNotes, type VenueReport } from './ven
 export interface PdfAssets {
   regular: Uint8Array
   bold: Uint8Array
+  /** Запасной шрифт для символов, которых нет в основном. */
+  fallbackRegular: Uint8Array | null
+  fallbackBold: Uint8Array | null
   logo: Uint8Array | null
   photos: Map<string, Uint8Array>
 }
@@ -24,10 +28,13 @@ const LOW = rgb(0.541, 0.165, 0.039)
 const LINE = rgb(0.91, 0.898, 0.871)
 const TRACK = rgb(0.949, 0.941, 0.922)
 const SOFT = rgb(0.969, 0.965, 0.953)
-const PHOTO = { width: 160, height: 120, gap: 10 }
+// Три фото в ряд на ширину строки (A4 без полей — 499 pt).
+const PHOTO = { width: 159, height: 120, gap: 10 }
 
 /** Разбить текст на строки по ширине. Слово длиннее строки режется по буквам. */
-export function wrapText(text: string, font: PDFFont, size: number, width: number): string[] {
+type Measure = Pick<PDFFont, 'widthOfTextAtSize'>
+
+export function wrapText(text: string, font: Measure, size: number, width: number): string[] {
   const lines: string[] = []
   for (const paragraph of text.split(/\r?\n/)) {
     let line = ''
@@ -52,13 +59,71 @@ export function wrapText(text: string, font: PDFFont, size: number, width: numbe
   return lines
 }
 
-/** Убрать символы, которых нет в шрифте (эмодзи и т. п.): иначе вместо них были бы пустые квадраты. */
-function supported(font: PDFFont): (text: string) => string {
-  const set = new Set(font.getCharacterSet())
-  return (text) =>
-    Array.from(text)
-      .filter((ch) => ch === '\n' || set.has(ch.codePointAt(0)!))
-      .join('')
+/**
+ * Шрифт с запасным: каждый символ рисуется тем шрифтом, в котором он есть. Символ, которого
+ * нет ни в одном (эмодзи), выбрасывается: иначе на его месте был бы пустой квадрат.
+ */
+export class Face {
+  private readonly own: Set<number>
+  private readonly spare: Set<number>
+
+  constructor(
+    private readonly primary: PDFFont,
+    private readonly fallback: PDFFont | null,
+  ) {
+    this.own = new Set(primary.getCharacterSet())
+    this.spare = new Set(fallback?.getCharacterSet() ?? [])
+  }
+
+  /** Куски текста одним шрифтом. */
+  runs(text: string): { font: PDFFont; text: string }[] {
+    const out: { font: PDFFont; text: string }[] = []
+    for (const ch of Array.from(text)) {
+      const code = ch.codePointAt(0)!
+      const font = this.own.has(code)
+        ? this.primary
+        : this.fallback && this.spare.has(code)
+          ? this.fallback
+          : null
+      if (!font) continue
+      const last = out[out.length - 1]
+      if (last && last.font === font) last.text += ch
+      else out.push({ font, text: ch })
+    }
+    return out
+  }
+
+  /** Текст без символов, которых нет ни в одном шрифте. */
+  clean(text: string): string {
+    return text
+      .split('\n')
+      .map((line) =>
+        this.runs(line)
+          .map((r) => r.text)
+          .join(''),
+      )
+      .join('\n')
+  }
+
+  widthOfTextAtSize(text: string, size: number): number {
+    return this.runs(text).reduce((sum, r) => sum + r.font.widthOfTextAtSize(r.text, size), 0)
+  }
+
+  draw(page: PDFPage, text: string, opts: { x: number; y: number; size: number; color: Color }) {
+    let x = opts.x
+    for (const r of this.runs(text)) {
+      page.drawText(r.text, { ...opts, x, font: r.font })
+      x += r.font.widthOfTextAtSize(r.text, opts.size)
+    }
+  }
+}
+
+/** Одна строка по ширине: не влезает — обрезаем с многоточием. */
+export function fitLine(font: Measure, text: string, size: number, width: number): string {
+  if (font.widthOfTextAtSize(text, size) <= width) return text
+  let cut = text.length
+  while (cut > 0 && font.widthOfTextAtSize(`${text.slice(0, cut).trimEnd()}…`, size) > width) cut--
+  return `${text.slice(0, cut).trimEnd()}…`
 }
 
 export async function buildVenuePdf(
@@ -68,18 +133,25 @@ export async function buildVenuePdf(
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
-  const regular = await doc.embedFont(assets.regular, { subset: true })
-  const bold = await doc.embedFont(assets.bold, { subset: true })
-  const clean = supported(regular)
+  const embed = (bytes: Uint8Array | null) =>
+    bytes ? doc.embedFont(bytes, { subset: true }) : Promise.resolve(null)
+  const [mainRegular, mainBold, spareRegular, spareBold] = await Promise.all([
+    embed(assets.regular),
+    embed(assets.bold),
+    embed(assets.fallbackRegular),
+    embed(assets.fallbackBold),
+  ])
+  const regular = new Face(mainRegular!, spareRegular)
+  const bold = new Face(mainBold!, spareBold)
   const month = formatMonth(report.month)
   const place = `${report.location.brand_name} · ${report.location.address}`
 
   // Свойства файла: заведение и месяц. Автор — сеть, не агент.
-  doc.setTitle(clean(t('venuePdf.title', { place, month })))
-  doc.setAuthor(clean(t('app.brand')))
-  doc.setSubject(clean(t('venuePreview.kicker', { month })))
-  doc.setCreator(clean(t('app.name')))
-  doc.setProducer(clean(t('app.name')))
+  doc.setTitle(t('venuePdf.title', { place, month }))
+  doc.setAuthor(t('app.brand'))
+  doc.setSubject(t('venuePreview.kicker', { month }))
+  doc.setCreator(t('app.name'))
+  doc.setProducer(t('app.name'))
   doc.setKeywords([])
 
   const width = A4.width - MARGIN * 2
@@ -95,46 +167,40 @@ export async function buildVenuePdf(
 
   const text = (
     value: string,
-    opts: { size?: number; font?: PDFFont; color?: typeof INK; x?: number; maxWidth?: number } = {},
+    opts: { size?: number; font?: Face; color?: Color; x?: number; maxWidth?: number } = {},
   ) => {
     const size = opts.size ?? 11
     const font = opts.font ?? regular
     const lineHeight = size * 1.45
-    for (const line of wrapText(clean(value), font, size, opts.maxWidth ?? width)) {
+    for (const line of wrapText(font.clean(value), font, size, opts.maxWidth ?? width)) {
       room(lineHeight)
       y -= lineHeight
-      page.drawText(line, {
+      font.draw(page, line, {
         x: opts.x ?? MARGIN,
         y: y + (lineHeight - size) / 2 + 1,
         size,
-        font,
         color: opts.color ?? INK,
       })
     }
   }
 
-  const heading = (value: string, color = TEAL) => {
-    room(40)
+  /** Заголовок раздела. below — сколько места нужно сразу под ним, чтобы он не остался один внизу. */
+  const heading = (value: string, color = TEAL, below = 0) => {
+    room(40 + below)
     y -= 10
     text(value, { size: 10, font: bold, color })
     y -= 2
   }
 
   // ─── Шапка ──────────────────────────────────────────────────────────────
-  const kicker = clean(t('venuePreview.kicker', { month }))
+  const kicker = bold.clean(t('venuePreview.kicker', { month }))
   const kickerWidth = bold.widthOfTextAtSize(kicker, 9)
   if (assets.logo) {
     const logo: PDFImage = await doc.embedPng(assets.logo)
     const h = 28
     page.drawImage(logo, { x: MARGIN, y: y - h, width: (logo.width / logo.height) * h, height: h })
   }
-  page.drawText(kicker, {
-    x: A4.width - MARGIN - kickerWidth,
-    y: y - 18,
-    size: 9,
-    font: bold,
-    color: MUTED,
-  })
+  bold.draw(page, kicker, { x: A4.width - MARGIN - kickerWidth, y: y - 18, size: 9, color: MUTED })
   y -= 40
   page.drawLine({
     start: { x: MARGIN, y },
@@ -157,11 +223,10 @@ export async function buildVenuePdf(
         : ''),
     { size: 9, color: MUTED, maxWidth: width - percentWidth - 24 },
   )
-  page.drawText(percent, {
+  bold.draw(page, percent, {
     x: A4.width - MARGIN - percentWidth,
     y: top - 34,
     size: 34,
-    font: bold,
     color: TEAL,
   })
   y = Math.min(y, top - 40)
@@ -188,20 +253,13 @@ export async function buildVenuePdf(
       const x = MARGIN + (index % 2) * (column + 20)
       if (index % 2 === 0) room(30)
       const rowTop = index % 2 === 0 ? y : y + 30
-      const label = clean(`${c.code} · ${c.name}`)
+      const label = fitLine(bold, bold.clean(`${c.code} · ${c.name}`), 9, column - 40)
       const value = formatPercent(c.percent)
-      page.drawText(wrapText(label, bold, 9, column - 40)[0] ?? '', {
-        x,
-        y: rowTop - 12,
-        size: 9,
-        font: bold,
-        color: INK,
-      })
-      page.drawText(value, {
+      bold.draw(page, label, { x, y: rowTop - 12, size: 9, color: INK })
+      regular.draw(page, value, {
         x: x + column - regular.widthOfTextAtSize(value, 9),
         y: rowTop - 12,
         size: 9,
-        font: regular,
         color: MUTED,
       })
       page.drawRectangle({ x, y: rowTop - 24, width: column, height: 6, color: TRACK })
@@ -222,18 +280,16 @@ export async function buildVenuePdf(
       const value = formatPercent(v.percent)
       room(18)
       y -= 16
-      page.drawText(clean(`${t('venuePreview.visit', { number: index + 1 })} · ${when}`), {
+      regular.draw(page, `${t('venuePreview.visit', { number: index + 1 })} · ${when}`, {
         x: MARGIN,
         y: y + 4,
         size: 10,
-        font: regular,
         color: INK,
       })
-      page.drawText(value, {
+      bold.draw(page, value, {
         x: A4.width - MARGIN - bold.widthOfTextAtSize(value, 10),
         y: y + 4,
         size: 10,
-        font: bold,
         color: INK,
       })
     })
@@ -241,7 +297,7 @@ export async function buildVenuePdf(
 
   // ─── Резюме на светлой плашке ───────────────────────────────────────────
   if (report.summary?.trim()) {
-    const lines = wrapText(clean(report.summary.trim()), regular, 10, width - 28)
+    const lines = wrapText(regular.clean(report.summary.trim()), regular, 10, width - 28)
     const height = 30 + lines.length * 14.5
     if (height < A4.height - MARGIN * 2) room(height + 10)
     y -= 10
@@ -282,7 +338,7 @@ export async function buildVenuePdf(
   // ─── Фото: по три в ряд ─────────────────────────────────────────────────
   const photos = notes.flatMap((n) => n.photos).filter((p) => assets.photos.has(p.id))
   if (photos.length > 0) {
-    heading(t('venuePreview.photos'))
+    heading(t('venuePreview.photos'), TEAL, PHOTO.height + PHOTO.gap)
     const perRow = Math.max(1, Math.floor((width + PHOTO.gap) / (PHOTO.width + PHOTO.gap)))
     for (let i = 0; i < photos.length; i += perRow) {
       room(PHOTO.height + PHOTO.gap)
@@ -315,12 +371,11 @@ export async function buildVenuePdf(
   // Номера страниц внизу.
   const pages = doc.getPages()
   pages.forEach((p, index) => {
-    const label = clean(t('venuePdf.page', { page: index + 1, total: pages.length }))
-    p.drawText(label, {
+    const label = t('venuePdf.page', { page: index + 1, total: pages.length })
+    regular.draw(p, label, {
       x: A4.width - MARGIN - regular.widthOfTextAtSize(label, 8),
       y: MARGIN / 2,
       size: 8,
-      font: regular,
       color: MUTED,
     })
   })

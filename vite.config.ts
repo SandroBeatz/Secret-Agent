@@ -26,6 +26,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2,png}'],
+        // PDF отчёта заведению нужен только админу: агентам этот код не скачиваем.
+        globIgnores: ['**/venuePdfAssets-*.js'],
         // Пуши (#28): приём и нажатие — в public/push-sw.js.
         importScripts: ['/push-sw.js'],
         navigateFallback: '/index.html',
