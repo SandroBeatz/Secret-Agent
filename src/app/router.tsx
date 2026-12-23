@@ -1,5 +1,7 @@
 import { PayoutsPage } from '../pages/admin/PayoutsPage'
 import { HistoryPage } from '../pages/agent/HistoryPage'
+import { NotificationsPage } from '../pages/common/NotificationsPage'
+import { SettingsPage } from '../pages/common/SettingsPage'
 import { ReviewPage } from '../pages/curator/ReviewPage'
 import { ReviewQueuePage } from '../pages/curator/ReviewQueuePage'
 import type { ReactElement } from 'react'
@@ -39,9 +41,22 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     plan: <PlanPage />,
     review: <ReviewQueuePage role="admin" />,
     payouts: <PayoutsPage />,
+    notifications: <NotificationsPage role="admin" />,
+    settings: <SettingsPage role="admin" />,
   },
-  curator: { '': <BoardPage />, agents: <AgentsPage />, review: <ReviewQueuePage /> },
-  agent: { '': <TasksPage />, history: <HistoryPage /> },
+  curator: {
+    '': <BoardPage />,
+    agents: <AgentsPage />,
+    review: <ReviewQueuePage />,
+    notifications: <NotificationsPage role="curator" />,
+    settings: <SettingsPage role="curator" />,
+  },
+  agent: {
+    '': <TasksPage />,
+    history: <HistoryPage />,
+    notifications: <NotificationsPage role="agent" />,
+    profile: <SettingsPage role="agent" />,
+  },
 }
 
 /** Вложенные экраны раздела: карточка опросника и т. п. */

@@ -39,6 +39,8 @@
   --danger-tint: #ffe1d6;
   --danger-ink: #8a2a0a;
   --alert: #e2582a;
+  --badge: #b8401a;
+  --on-badge: #ffffff;
 
   --shadow-float: 0 6px 20px rgb(20 20 20 / 8%);
   --scrim: rgb(20 20 20 / 35%);
@@ -87,6 +89,8 @@
     --danger-tint: #4a2a24;
     --danger-ink: #ffb59c;
     --alert: #ff8a5c;
+    --badge: #ff8a5c;
+    --on-badge: #1e1f21;
 
     --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
     --scrim: rgb(0 0 0 / 55%);
@@ -126,6 +130,8 @@
   --danger-tint: #4a2a24;
   --danger-ink: #ffb59c;
   --alert: #ff8a5c;
+  --badge: #ff8a5c;
+  --on-badge: #1e1f21;
 
   --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
   --scrim: rgb(0 0 0 / 55%);

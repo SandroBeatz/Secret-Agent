@@ -324,6 +324,14 @@ export async function setNewPassword(password: string): Promise<AuthProblem | nu
   return null
 }
 
+/** Имя сменили в настройках: шапки и меню показывают новое без перезагрузки. */
+export function renameAccount(fullName: string) {
+  if (state.status !== 'signedIn') return
+  const account = { ...state.account, fullName }
+  rememberAccount(account)
+  setState({ ...state, account })
+}
+
 /** Главный экран роли. */
 export function homeOf(role: Role): string {
   return `/${role}`

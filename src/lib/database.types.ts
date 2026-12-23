@@ -407,6 +407,7 @@ export type Database = {
       notifications: {
         Row: {
           created_at: string
+          dedupe: string | null
           id: string
           payload: NonNullable<Json>
           read_at: string | null
@@ -416,6 +417,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          dedupe?: string | null
           id?: string
           payload?: NonNullable<Json>
           read_at?: string | null
@@ -424,6 +426,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          dedupe?: string | null
           id?: string
           payload?: NonNullable<Json>
           read_at?: string | null
@@ -615,6 +618,7 @@ export type Database = {
           email: string | null
           full_name: string
           id: string
+          notify_prefs: Json
           phone: string | null
           role: Database["public"]["Enums"]["user_role"]
           status: Database["public"]["Enums"]["user_status"]
@@ -1087,6 +1091,27 @@ export type Database = {
         }[]
       }
       can_see_report: { Args: { assignment: string }; Returns: boolean }
+      change_my_password: {
+        Args: { current_password: string; new_password: string }
+        Returns: undefined
+      }
+      my_profile: {
+        Args: never
+        Returns: {
+          city_name: string | null
+          curator_name: string | null
+          email: string | null
+          full_name: string
+          notify_prefs: Json
+          phone: string | null
+          role: Database["public"]["Enums"]["user_role"]
+        }[]
+      }
+      set_notify_prefs: { Args: { prefs: Json }; Returns: undefined }
+      update_my_profile: {
+        Args: { full_name: string; phone: string }
+        Returns: undefined
+      }
       mark_payouts: {
         Args: { action: string; payouts: string[] }
         Returns: number

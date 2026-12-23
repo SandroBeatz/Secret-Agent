@@ -124,6 +124,8 @@ type CheckProps = Described &
   Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type'> & {
     /** Один из нескольких (радиокнопка), а не флажок. */
     radio?: boolean
+    /** Переключатель «вкл/выкл»: подпись слева, ползунок справа. */
+    toggle?: boolean
   }
 
 /** Флажок (или радиокнопка) с подписью: выбрать из списка, например бренды опросника. */
@@ -133,6 +135,7 @@ export function CheckField({
   error,
   className,
   radio,
+  toggle,
   'aria-describedby': describedBy,
   ...input
 }: CheckProps) {
@@ -143,11 +146,15 @@ export function CheckField({
   // Вся строка — подпись: нажать можно и на подсказку, и на пустое место справа.
   // Подсказка скрыта от имени флажка (aria-hidden), но читается как его описание.
   return (
-    <label className={['check', className].filter(Boolean).join(' ')} htmlFor={id}>
+    <label
+      className={['check', toggle && 'check-toggle', className].filter(Boolean).join(' ')}
+      htmlFor={id}
+    >
       <input
         {...input}
         id={id}
         type={radio ? 'radio' : 'checkbox'}
+        role={toggle ? 'switch' : undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={description}
       />
