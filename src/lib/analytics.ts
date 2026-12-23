@@ -215,6 +215,12 @@ export async function loadTrend(
   return { data: (r.data ?? []).map((p) => ({ ...p, percent: num(p.percent) })), error: null }
 }
 
+/** Цвет метки процента: ниже порога — красный, лучший — бирюзовый. */
+export function percentTone(value: number | null, best: boolean): 'danger' | 'teal' | 'neutral' {
+  if (value !== null && value < LOW_PERCENT) return 'danger'
+  return best ? 'teal' : 'neutral'
+}
+
 /** Изменение к прошлому периоду в процентных пунктах, как на экране. null — сравнивать не с чем. */
 export function delta(current: number | null, previous: number | null): number | null {
   // Считаем по показанным (округлённым) процентам: «78%» и «78%» — это «0%», а не «+1%».
@@ -257,4 +263,107 @@ export async function loadFilterOptions(): Promise<
 /** Период, который открыть первым: последний с принятыми отчётами, иначе текущий. */
 export function defaultAnalyticsPeriod(periods: readonly AnalyticsPeriod[]) {
   return periods.find((p) => p.reports > 0) ?? periods[0]
+}
+
+// ─── Карточка локации (#33) ──────────────────────────────────────────────────
+
+export interface CardPhoto {
+  id: string
+  question_id: string | null
+  storage_path: string
+}
+
+export interface CardNote {
+  assignment_id: string
+  visited_at: string | null
+  waiter_name: string | null
+  /** null — общий отзыв агента о визите. */
+  question_id: string | null
+  question: string | null
+  section: string | null
+  /** null — фото без примечания. */
+  note: string | null
+  photos: CardPhoto[]
+}
+
+export interface CardReport {
+  assignment_id: string
+  period_id: string
+  starts_on: string
+  ends_on: string
+  visited_at: string | null
+  percent: number | null
+  waiter_name: string | null
+}
+
+export interface LocationDetails {
+  location: { brand_name: string; address: string; city_name: string; questionnaire: string | null }
+  sections: { title: string; percent: number | null; reports: number }[]
+  reports: CardReport[]
+  notes: CardNote[]
+  waiters: { name: string; visits: number; percent: number | null }[]
+}
+
+export interface CategoryName {
+  id: string
+  code: string
+  name: string
+}
+
+export interface LocationCard {
+  /** null — у локации нет принятых отчётов за 6 периодов до выбранного (около трёх месяцев). */
+  details: LocationDetails | null
+  /** Строка рейтинга сети за период: место, итог, категории. null — в периоде нет отчёта. */
+  score: LocationScore | null
+  /** Сколько локаций в рейтинге периода. */
+  ranked: number
+  categories: CategoryName[]
+  questions: QuestionScore[]
+  trend: TrendPoint[]
+}
+
+/** Всё для карточки локации за период: подробности, место в сети, вопросы, тренд. */
+export async function loadLocationCard(
+  location: string,
+  period: string,
+): Promise<Result<LocationCard>> {
+  const [details, scores, questions, trend, categories] = await Promise.all([
+    call<LocationDetails | null>('analytics_location', { location, period }),
+    loadLocationScores({ period }),
+    loadQuestionScores({ period, location }),
+    loadTrend({ period, location }),
+    loadCategoryNames(),
+  ])
+  for (const r of [details, scores, questions, trend, categories]) if (r.error) return r
+  const d = details.data
+  return {
+    data: {
+      details: d && {
+        ...d,
+        sections: d.sections.map((s) => ({ ...s, percent: num(s.percent) })),
+        reports: d.reports.map((r) => ({ ...r, percent: num(r.percent) })),
+        waiters: d.waiters.map((w) => ({ ...w, percent: num(w.percent) })),
+      },
+      score: scores.data!.find((s) => s.location_id === location) ?? null,
+      // Место есть только у локаций с баллом: отчёт с максимумом 0 места не даёт.
+      ranked: scores.data!.filter((s) => s.percent !== null).length,
+      categories: categories.data!,
+      questions: questions.data!,
+      trend: trend.data!,
+    },
+    error: null,
+  }
+}
+
+async function loadCategoryNames(): Promise<Result<CategoryName[]>> {
+  try {
+    const { data, error } = await getSupabase()
+      .from('categories')
+      .select('id, code, name')
+      .order('code')
+    if (error) return { data: null, error: analyticsError(error) }
+    return { data: data ?? [], error: null }
+  } catch {
+    return { data: null, error: 'network' }
+  }
 }

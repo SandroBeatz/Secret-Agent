@@ -1,4 +1,5 @@
 import { PayoutsPage } from '../pages/admin/PayoutsPage'
+import { LocationCardPage } from '../pages/admin/LocationCardPage'
 import { DashboardPage } from '../pages/admin/DashboardPage'
 import { HistoryPage } from '../pages/agent/HistoryPage'
 import { NotificationsPage } from '../pages/common/NotificationsPage'
@@ -67,6 +68,7 @@ const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
     { path: 'questionnaires/:id', element: <QuestionnairePage /> },
     { path: 'questionnaires/:id/edit', element: <BuilderPage /> },
     { path: 'review/:id', element: <ReviewPage role="admin" /> },
+    { path: 'locations/:id', element: <LocationCardPage /> },
   ],
   curator: [{ path: 'review/:id', element: <ReviewPage /> }],
   agent: [

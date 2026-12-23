@@ -54,7 +54,11 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
   const [dialogError, setDialogError] = useState<string | null>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
   const [searchParams] = useSearchParams()
-  const back = `/${role}/review${searchParams.get('tab') ? `?tab=${searchParams.get('tab')}` : ''}`
+  // Из карточки локации отчёт открывают с ?from=: «Назад» ведёт туда же.
+  const from = searchParams.get('from')
+  const fromCard = from?.startsWith(`/${role}/locations/`) ? from : null
+  const back =
+    fromCard ?? `/${role}/review${searchParams.get('tab') ? `?tab=${searchParams.get('tab')}` : ''}`
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
   const request = useRef(crypto.randomUUID())
@@ -148,7 +152,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
           onRetry={() => void reload()}
         />
         <ButtonLink variant="light" to={back}>
-          {t('reviewReport.back')}
+          {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
         </ButtonLink>
       </section>
     )
@@ -165,7 +169,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
       <header className="page-header review-header">
         <Link className="review-back" to={back}>
           <Icon name="back" size={18} />
-          {t('reviewReport.back')}
+          {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
         </Link>
         <div className="page-title">
           <p className="muted">
@@ -239,7 +243,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
       </div>
 
       <ButtonLink variant="light" to={back}>
-        {t('reviewReport.back')}
+        {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
       </ButtonLink>
       {/* Место под закреплённые кнопки решения на телефоне. */}
       {canAct && <div className="review-end" aria-hidden="true" />}
