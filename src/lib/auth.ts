@@ -6,6 +6,7 @@ import {
 } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import type { Role } from '../app/nav'
+import { clearOffline, setOfflineUser } from './offline'
 import { agentLoginEmail } from './phone'
 import { getSupabase } from './supabase'
 
@@ -52,6 +53,8 @@ let recovery = false
 
 function setState(next: AuthState) {
   state = next
+  // Офлайн-черновик у каждого агента свой (#21).
+  setOfflineUser(next.status === 'signedIn' ? next.account.id : null)
   listeners.forEach((listener) => listener())
 }
 
@@ -96,6 +99,11 @@ async function resolveSession(session: Session | null) {
     return
   }
 
+  // Телефон без сети: не ждём повторов запроса профиля, пускаем того, кто уже входил здесь.
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine
+  const known = offline ? rememberedAccount(session.user.id) : null
+  if (known) return setState({ status: 'signedIn', account: known })
+
   const { data, error } = await getSupabase()
     .from('profiles')
     .select('role, status, full_name')
@@ -104,18 +112,42 @@ async function resolveSession(session: Session | null) {
   if (current !== generation) return
 
   if (error) {
-    setState({ status: 'error' })
+    // Без сети пускаем того, кто уже входил на этом телефоне: агент работает в зале офлайн.
+    const known = rememberedAccount(session.user.id)
+    setState(known ? { status: 'signedIn', account: known } : { status: 'error' })
   } else if (!data || data.status === 'deactivated') {
     // Нет профиля — значит, аккаунт создан мимо приглашения. Отключённому вход закрыт.
     exitProblem = data ? 'deactivated' : 'noProfile'
     await getSupabase().auth.signOut({ scope: 'local' })
     setState({ status: 'signedOut', problem: exitProblem })
   } else {
+    const account: Account = { id: session.user.id, role: data.role, fullName: data.full_name }
+    rememberAccount(account)
     setState({
       status: 'signedIn',
-      account: { id: session.user.id, role: data.role, fullName: data.full_name },
+      account,
       recovery: recovery || undefined,
     })
+  }
+}
+
+const ACCOUNT_KEY = 'auth-account'
+
+function rememberAccount(account: Account | null) {
+  try {
+    if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account))
+    else localStorage.removeItem(ACCOUNT_KEY)
+  } catch {
+    // Хранилище закрыто: без сети просто не войдём.
+  }
+}
+
+function rememberedAccount(id: string): Account | null {
+  try {
+    const account = JSON.parse(localStorage.getItem(ACCOUNT_KEY) ?? 'null') as Account | null
+    return account?.id === id ? account : null
+  } catch {
+    return null
   }
 }
 
@@ -187,6 +219,9 @@ export function signInAgent(phone: string, password: string): Promise<AuthProble
 export async function signOut() {
   exitProblem = undefined
   manualExit = true
+  // Выход по кнопке: забываем всё, что хранилось на телефоне для работы без сети.
+  clearOffline()
+  rememberAccount(null)
   await getSupabase().auth.signOut({ scope: 'local' })
 }
 

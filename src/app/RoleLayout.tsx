@@ -1,6 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { useEffect } from 'react'
 import { Icon } from '../components/Icon'
+import { startSync } from '../lib/offline'
+import { UpdatePrompt } from './UpdatePrompt'
 import { SECTIONS, sectionHref, type Role, type Section } from './nav'
 
 /** Каркас роли: боковое меню на широком экране, нижняя панель на телефоне. */
@@ -8,6 +11,10 @@ export function RoleLayout({ role }: { role: Role }) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const sections = SECTIONS[role]
+  // Агент: черновик уходит на сервер сам, как только появляется связь (#21).
+  useEffect(() => {
+    if (role === 'agent') startSync()
+  }, [role])
   const moreHref = sectionHref(role, 'more')
   // Раздел из списка «Ещё» своей кнопки в нижней панели не имеет, поэтому подсвечиваем «Ещё».
   const inMore =
@@ -45,6 +52,7 @@ export function RoleLayout({ role }: { role: Role }) {
       )}
       <main className="content">
         <Outlet />
+        <UpdatePrompt />
       </main>
       <nav className="tabbar" aria-label={t('nav.main')}>
         {sections.filter((s) => s.mobile === 'tab').map(link)}

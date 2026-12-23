@@ -306,9 +306,12 @@ export async function fakeSupabase(page: Page) {
   let inviteUsed = false
   const tables = catalogTables()
   const team = teamTables()
+  stores.set(page, visits)
   await page.route(`${SUPABASE_URL}/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
+    // Нет сети (#21): запросы к Supabase обрываются, как в авиарежиме.
+    if (offline.has(page)) return route.abort('internetdisconnected')
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204 })
 
     if (url.pathname === '/auth/v1/token') {
@@ -497,9 +500,11 @@ export async function fakeSupabase(page: Page) {
       }
       const body = request.postDataJSON() as Row
       const row = visits.reports.find((r) => r.assignment_id === body.assignment_id)
-      if (row) Object.assign(row, body)
-      else visits.reports.push({ ...body, id: `r-${body.assignment_id as string}` })
-      return route.fulfill({ status: 201 })
+      const saved = row
+        ? Object.assign(row, body)
+        : { ...body, id: `r-${body.assignment_id as string}` }
+      if (!row) visits.reports.push(saved)
+      return json(route, 201, { id: saved.id })
     }
     if (url.pathname === '/rest/v1/answers') {
       const report = url.searchParams.get('report_id')?.replace('eq.', '')
@@ -584,6 +589,21 @@ export async function fakeSupabase(page: Page) {
 }
 
 /** Открывает приложение уже вошедшим в роль: сессия лежит там, где её хранит supabase-js. */
+const offline = new WeakSet<Page>()
+const stores = new WeakMap<Page, { reports: Row[]; answers: Record<string, unknown>[] }>()
+
+/** Включить или выключить сеть: браузер офлайн, а запросы к подделке Supabase обрываются. */
+export async function setNetwork(page: Page, online: boolean) {
+  if (online) offline.delete(page)
+  else offline.add(page)
+  await page.context().setOffline(!online)
+}
+
+/** Отчёты и ответы, которые дошли до подделки Supabase. */
+export function serverVisits(page: Page) {
+  return stores.get(page)!
+}
+
 export async function signInAs(page: Page, role: Role) {
   await fakeSupabase(page)
   const value = JSON.stringify(session(USERS[role]))

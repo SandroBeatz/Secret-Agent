@@ -14,13 +14,14 @@ import {
   needsNote,
   progress,
   rememberSection,
-  saveVisit,
+  visitRow,
   timeOf,
   type Answer,
   type Visit,
 } from '../../lib/visit'
 import type { FullQuestion } from '../../lib/questionnaires'
-import { EDITABLE, useVisit, type SaveState } from './useVisit'
+import { draftOf, queueVisit, retryRejected, type SyncState } from '../../lib/offline'
+import { EDITABLE, useVisit } from './useVisit'
 
 // Заполнение опросника агентом (#20): начало визита, разделы с прогрессом, вопросы раздела.
 
@@ -106,22 +107,44 @@ function VisitGate({
   return <>{children(load.visit)}</>
 }
 
-function SaveStatus({ save, onRetry }: { save: SaveState; onRetry: () => void }) {
+/** Где ответы: на телефоне, отправляются, на сервере, или сервер их не принял. */
+function SaveStatus({
+  taskId,
+  save,
+  online,
+}: {
+  taskId: string
+  save: SyncState
+  online: boolean
+}) {
   const { t } = useTranslation()
-  if (save === 'idle') return <span className="visit-save" role="status" />
+  const reason = draftOf(taskId).rejected
   return (
-    <span className={`visit-save visit-save-${save}`} role="status">
-      {save === 'failed' ? (
-        <>
-          {t('visit.save.failed')}
-          <Button variant="ghost" size="sm" onClick={onRetry}>
+    <div className="visit-status">
+      {!online && (
+        <p className="auth-notice auth-notice-warn visit-offline" role="status">
+          {t('visit.save.offline')}
+        </p>
+      )}
+      <span className={`visit-save visit-save-${save}`} role="status">
+        {save !== 'idle' && save !== 'rejected' && t(`visit.save.${save}`)}
+      </span>
+      {save === 'rejected' && (
+        <div className="auth-notice auth-notice-error visit-rejected" role="alert">
+          <span>
+            {t('visit.save.rejected', {
+              reason:
+                reason === 'forbidden' || !reason
+                  ? t('visit.errors.notEditable')
+                  : t(`assignment.errors.${reason as 'server'}`),
+            })}
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => retryRejected(taskId)}>
             {t('visit.save.retry')}
           </Button>
-        </>
-      ) : (
-        t(`visit.save.${save}`)
+        </div>
       )}
-    </span>
+    </div>
   )
 }
 
@@ -159,37 +182,22 @@ function VisitStartForm({ visit }: { visit: Visit }) {
   const [guests, setGuests] = useState<number | null>(report?.guests ?? null)
   // Точное число гостей набирается как текст: «1» по пути к «12» не должно превращаться в 5.
   const [guestsText, setGuestsText] = useState(String(report?.guests ?? 5))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const request = useRef(crypto.randomUUID())
   const sections = visit.sections.length
   const questions = visit.sections.reduce((sum, s) => sum + s.questions.length, 0)
   const guestChoice = guests === null ? '' : guests >= 5 ? '5+' : String(guests)
   const problem = checkVisitForm({ waiterName, startedAt, endedAt, guests })
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault()
     if (problem) return
-    setBusy(true)
-    setError(null)
-    const result = await saveVisit(
-      visit,
-      { waiterName, startedAt, endedAt, guests },
-      request.current,
-    )
-    setBusy(false)
-    if (result.error)
-      return setError(
-        result.error === 'forbidden'
-          ? t('visit.errors.notEditable')
-          : t(`assignment.errors.${result.error as 'server'}`),
-      )
+    // Начало визита пишется на телефон и уходит на сервер, когда есть связь.
+    queueVisit(visit, visitRow(report, { waiterName, startedAt, endedAt, guests }))
     // Начало визита уходит из истории: «назад» с разделов ведёт к заданию.
     void navigate(`/agent/tasks/${visit.task.id}/form`, { replace: !report })
   }
 
   return (
-    <form className="stack-section visit-start" onSubmit={(event) => void submit(event)} noValidate>
+    <form className="stack-section visit-start" onSubmit={submit} noValidate>
       <section className="card stack">
         <TextField
           label={t('visit.start.waiter')}
@@ -252,12 +260,7 @@ function VisitStartForm({ visit }: { visit: Visit }) {
         </p>
         <p className="muted">{t('visit.start.note')}</p>
       </section>
-      {error && (
-        <p className="auth-notice auth-notice-error" role="alert">
-          {error}
-        </p>
-      )}
-      <Button type="submit" block loading={busy} disabled={busy}>
+      <Button type="submit" block>
         {t(report ? 'visit.start.save' : 'visit.start.begin')}
       </Button>
     </form>
@@ -269,7 +272,7 @@ function VisitStartForm({ visit }: { visit: Visit }) {
 export function VisitSectionsPage() {
   const { t } = useTranslation()
   const id = useTaskId()
-  const { load, reload, save, retry } = useVisit(id)
+  const { load, reload, save, online } = useVisit(id)
   const visit = load.state === 'ready' ? load.visit : null
   return (
     <>
@@ -278,7 +281,7 @@ export function VisitSectionsPage() {
         back={`/agent/tasks/${id}`}
         visit={visit}
         title={t('visit.sections.title')}
-        aside={visit && <SaveStatus save={save} onRetry={retry} />}
+        aside={visit && <SaveStatus taskId={id} save={save} online={online} />}
       />
       <VisitGate load={load} reload={reload}>
         {(visit) => <Sections visit={visit} />}
@@ -404,7 +407,7 @@ export function VisitFormPage() {
   const { t } = useTranslation()
   const id = useTaskId()
   const { section: sectionId = '' } = useParams()
-  const { load, reload, save, setAnswer, persist, retry } = useVisit(id)
+  const { load, reload, save, online, setAnswer, persist } = useVisit(id)
   const visit = load.state === 'ready' ? load.visit : null
   const section = visit?.sections.find((s) => s.id === sectionId) ?? null
   useEffect(() => {
@@ -417,7 +420,7 @@ export function VisitFormPage() {
         back={`/agent/tasks/${id}/form`}
         visit={visit}
         title={section?.title ?? t('visit.sections.title')}
-        aside={visit && <SaveStatus save={save} onRetry={retry} />}
+        aside={visit && <SaveStatus taskId={id} save={save} online={online} />}
       />
       <VisitGate load={load} reload={reload}>
         {(visit) =>
@@ -428,7 +431,6 @@ export function VisitFormPage() {
               key={section.id}
               visit={visit}
               sectionId={section.id}
-              save={save}
               setAnswer={setAnswer}
               persist={persist}
             />
@@ -442,13 +444,11 @@ export function VisitFormPage() {
 function SectionForm({
   visit,
   sectionId,
-  save,
   setAnswer,
   persist,
 }: {
   visit: Visit
   sectionId: string
-  save: SaveState
   setAnswer: ReturnType<typeof useVisit>['setAnswer']
   persist: ReturnType<typeof useVisit>['persist']
 }) {
@@ -475,11 +475,6 @@ function SectionForm({
 
   return (
     <div className="stack-section visit-form">
-      {save === 'failed' && (
-        <p className="auth-notice auth-notice-error" role="alert">
-          {t('visit.save.error')}
-        </p>
-      )}
       {section.questions.map((question, i) =>
         hidden.has(question.id) ? null : (
           <QuestionCard

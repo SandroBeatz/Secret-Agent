@@ -15,13 +15,15 @@ import {
   type AgentTasksError,
 } from '../../lib/agentTasks'
 import { useAuth } from '../../lib/auth'
+import { pendingCount, prefetchVisits, useOffline } from '../../lib/offline'
+import { loadVisit } from '../../lib/visit'
 import { formatMoney, formatPeriod } from '../../lib/format'
 import { DeclineDialog } from './DeclineDialog'
 
 type Load =
   | { state: 'loading' }
   | { state: 'error'; error: AgentTasksError }
-  | { state: 'ready'; tasks: AgentTask[] }
+  | { state: 'ready'; tasks: AgentTask[]; offline: boolean }
 
 const ORDER: readonly AgentTaskGroup[] = ['current', 'new', 'overdue', 'review']
 
@@ -46,11 +48,10 @@ export function TasksPage() {
 
   const reload = useCallback(async () => {
     const result = await loadAgentTasks()
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', tasks: result.data },
-    )
+    if (result.error) return setLoad({ state: 'error', error: result.error })
+    setLoad({ state: 'ready', tasks: result.data, offline: !!result.offline })
+    // Опросники заданий в работе — на телефон, пока есть сеть.
+    if (!result.offline) void prefetchVisits(result.data, loadVisit)
   }, [])
 
   useEffect(() => {
@@ -59,6 +60,8 @@ export function TasksPage() {
     void reload()
   }, [reload])
 
+  const { online } = useOffline()
+  const pending = pendingCount()
   const name = auth.status === 'signedIn' ? auth.account.fullName.split(' ')[0] : ''
   const tasks = load.state === 'ready' ? load.tasks : []
   const groups = groupTasks(tasks)
@@ -95,6 +98,16 @@ export function TasksPage() {
           {notice && (
             <p className="auth-notice auth-notice-info" role="status">
               {notice}
+            </p>
+          )}
+          {(load.offline || !online) && (
+            <p className="auth-notice auth-notice-warn" role="status">
+              {t('agentTasks.offline')}
+            </p>
+          )}
+          {pending > 0 && (
+            <p className="muted" role="status">
+              {t('agentTasks.pending', { count: pending })}
             </p>
           )}
           {next && (
