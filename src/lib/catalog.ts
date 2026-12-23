@@ -69,9 +69,10 @@ export interface Catalog {
 export type CatalogError =
   'in_use' | 'duplicate' | 'invalid' | 'forbidden' | 'not_found' | 'network' | 'server'
 
-interface DbError {
+export interface DbError {
   code?: string
   message?: string
+  hint?: string | null
 }
 
 export function catalogError(error: DbError): CatalogError {

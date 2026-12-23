@@ -239,6 +239,7 @@ export type Database = {
           created_at: string
           id: string
           name: string
+          next_questionnaire_id: string | null
           questionnaire_id: string | null
           visit_requirements: string[]
         }
@@ -248,6 +249,7 @@ export type Database = {
           created_at?: string
           id?: string
           name: string
+          next_questionnaire_id?: string | null
           questionnaire_id?: string | null
           visit_requirements?: string[]
         }
@@ -256,10 +258,18 @@ export type Database = {
           created_at?: string
           id?: string
           name?: string
+          next_questionnaire_id?: string | null
           questionnaire_id?: string | null
           visit_requirements?: string[]
         }
         Relationships: [
+          {
+            foreignKeyName: "brands_next_questionnaire_id_fkey"
+            columns: ["next_questionnaire_id"]
+            isOneToOne: false
+            referencedRelation: "questionnaires"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "brands_questionnaire_id_fkey"
             columns: ["questionnaire_id"]
@@ -970,9 +980,21 @@ export type Database = {
         }
         Returns: Database['public']['Enums']['assignment_status']
       }
+      assign_questionnaire: {
+        Args: { brand_ids: string[]; questionnaire: string }
+        Returns: undefined
+      }
+      create_questionnaire: {
+        Args: { brand_ids?: string[]; name: string; source_version?: string }
+        Returns: string
+      }
       deactivate_curator: {
         Args: { curator: string; successor?: string }
         Returns: undefined
+      }
+      edit_questionnaire: {
+        Args: { questionnaire: string }
+        Returns: string
       }
       ensure_period: {
         Args: { day: string }

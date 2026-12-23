@@ -1,0 +1,488 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
+import { Badge } from '../../components/Badge'
+import { Button } from '../../components/Button'
+import { Dialog } from '../../components/Dialog'
+import { CheckField, SelectField, TextField } from '../../components/Field'
+import { Icon } from '../../components/Icon'
+import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { formatDate } from '../../lib/format'
+import { focusFirstInvalid } from '../../lib/forms'
+import { usePhone } from '../../lib/media'
+import {
+  assignBrands,
+  createQuestionnaire,
+  editQuestionnaire,
+  loadQuestionnaires,
+  questionnairePath,
+  type BrandRef,
+  type QuestionnaireError,
+  type QuestionnaireSummary,
+} from '../../lib/questionnaires'
+
+type Load =
+  | { state: 'loading' }
+  | { state: 'error'; error: QuestionnaireError }
+  | { state: 'ready'; list: QuestionnaireSummary[]; brands: BrandRef[] }
+
+type Open = { kind: 'copy'; source?: string } | { kind: 'new' } | { kind: 'assign'; id: string }
+
+/** Опросники админа (#13): список, копия, новый, бренды, переход к правке и просмотру. */
+export function QuestionnairesPage() {
+  const { t } = useTranslation()
+  const phone = usePhone()
+  const navigate = useNavigate()
+  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const [dialog, setDialog] = useState<Open | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [problem, setProblem] = useState<QuestionnaireError | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
+
+  const reload = useCallback(async () => {
+    const result = await loadQuestionnaires()
+    setLoad(
+      result.error ? { state: 'error', error: result.error } : { state: 'ready', ...result.data },
+    )
+  }, [])
+
+  useEffect(() => {
+    // Загрузка при открытии экрана: состояние меняется после ответа базы.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload()
+  }, [reload])
+
+  function open(next: Open) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setDialog(next)
+  }
+
+  function close() {
+    setDialog(null)
+    const target = opener.current
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus()
+    })
+  }
+
+  async function edit(id: string) {
+    setEditing(id)
+    setProblem(null)
+    const result = await editQuestionnaire(id)
+    setEditing(null)
+    if (result.error) return setProblem(result.error)
+    void navigate(questionnairePath(id, result.data))
+  }
+
+  const ready = load.state === 'ready' ? load : null
+  const assigning =
+    dialog?.kind === 'assign' ? ready?.list.find((q) => q.id === dialog.id) : undefined
+
+  return (
+    <>
+      <title>{`${t('nav.questionnaires')} · ${t('app.name')}`}</title>
+      <header className="page-header">
+        {phone && (
+          <Link className="round-link" to="/admin/more" aria-label={t('nav.back')}>
+            <Icon name="back" />
+          </Link>
+        )}
+        <div className="page-title">
+          <p className="muted">{t('questionnaires.eyebrow')}</p>
+          <h1>{t('nav.questionnaires')}</h1>
+        </div>
+        <div className="row-wrap page-actions">
+          <Button
+            variant="secondary"
+            onClick={() => open({ kind: 'copy' })}
+            disabled={!ready || ready.list.length === 0}
+          >
+            {t('questionnaires.createCopy')}
+          </Button>
+          <Button onClick={() => open({ kind: 'new' })} disabled={!ready}>
+            {t('questionnaires.createNew')}
+          </Button>
+        </div>
+      </header>
+
+      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'error' && (
+        <section className="card">
+          <ErrorState
+            text={t(
+              load.error === 'network'
+                ? 'questionnaires.errors.network'
+                : 'questionnaires.errors.load',
+            )}
+            onRetry={() => void reload()}
+          />
+        </section>
+      )}
+      {ready && (
+        <div className="stack-section">
+          <p className="inset muted">{t('questionnaires.note')}</p>
+          {problem && (
+            <p className="auth-notice auth-notice-error" role="alert">
+              {t(`questionnaires.errors.${problem}`)}
+            </p>
+          )}
+          {ready.list.length === 0 ? (
+            <section className="card">
+              <EmptyState title={t('questionnaires.empty')} text={t('questionnaires.emptyText')} />
+            </section>
+          ) : (
+            <ul className="q-grid" aria-label={t('nav.questionnaires')}>
+              {ready.list.map((q) => (
+                <li key={q.id} className="card q-card">
+                  <QuestionnaireCard
+                    questionnaire={q}
+                    editing={editing === q.id}
+                    onEdit={() => void edit(q.id)}
+                    onCopy={() => open({ kind: 'copy', source: q.id })}
+                    onAssign={() => open({ kind: 'assign', id: q.id })}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {ready && (dialog?.kind === 'copy' || dialog?.kind === 'new') && (
+        <CreateDialog
+          copy={dialog.kind === 'copy'}
+          initialSource={dialog.kind === 'copy' ? dialog.source : undefined}
+          list={ready.list}
+          brands={ready.brands}
+          onClose={close}
+          onCreated={(id) => void navigate(questionnairePath(id))}
+        />
+      )}
+      {ready && assigning && (
+        <AssignDialog
+          questionnaire={assigning}
+          list={ready.list}
+          brands={ready.brands}
+          onClose={close}
+          onSaved={() => {
+            void reload()
+            close()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function QuestionnaireCard({
+  questionnaire: q,
+  editing,
+  onEdit,
+  onCopy,
+  onAssign,
+}: {
+  questionnaire: QuestionnaireSummary
+  editing: boolean
+  onEdit: () => void
+  onCopy: () => void
+  onAssign: () => void
+}) {
+  const { t } = useTranslation()
+  const line = q.published
+    ? t('questionnaires.versionFrom', {
+        number: q.published.number,
+        date: q.effectiveFrom ? formatDate(q.effectiveFrom) : '',
+      })
+    : q.copiedFrom
+      ? t('questionnaires.draftOf', { name: q.copiedFrom })
+      : t('questionnaires.draftOnly', { number: q.draft?.number ?? 1 })
+  return (
+    <article className="stack-tight" aria-labelledby={`q-${q.id}`}>
+      <div className="catalog-card-head">
+        <Badge tone={q.published ? 'teal' : 'sand'}>
+          {t(`questionnaires.status.${q.published ? 'published' : 'draft'}`)}
+        </Badge>
+        <span className="muted">{line}</span>
+      </div>
+      <h2 id={`q-${q.id}`}>{q.name}</h2>
+      <p className="muted">
+        {q.brands.length
+          ? t('questionnaires.brands', { list: q.brands.join(', ') })
+          : t('questionnaires.brandsNone')}
+        {q.pendingBrands.length > 0 &&
+          ` · ${t('questionnaires.brandsPending', { list: q.pendingBrands.join(', ') })}`}
+      </p>
+      <dl className="q-stats">
+        <div>
+          <dt>{t('questionnaires.stats.sections')}</dt>
+          <dd>{q.stats.sections}</dd>
+        </div>
+        <div>
+          <dt>{t('questionnaires.stats.questions')}</dt>
+          <dd>{q.stats.questions}</dd>
+        </div>
+        <div>
+          <dt>{t('questionnaires.stats.max')}</dt>
+          <dd>{q.stats.max}</dd>
+        </div>
+      </dl>
+      {q.published && q.draft && (
+        <p className="field-hint">{t('questionnaires.hasDraft', { number: q.draft.number })}</p>
+      )}
+      <div className="row-wrap q-actions">
+        <Button
+          size="sm"
+          loading={editing}
+          onClick={onEdit}
+          aria-label={t('questionnaires.editLabel', { name: q.name })}
+        >
+          {t('questionnaires.edit')}
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={onCopy}
+          aria-label={t('questionnaires.copyLabel', { name: q.name })}
+        >
+          {t('questionnaires.copy')}
+        </Button>
+        <Link
+          className="btn btn-secondary btn-sm"
+          to={questionnairePath(q.id)}
+          aria-label={t('questionnaires.viewLabel', { name: q.name })}
+        >
+          {t('questionnaires.view')}
+        </Link>
+        <Button
+          size="sm"
+          variant="light"
+          onClick={onAssign}
+          aria-label={t('questionnaires.assignLabel', { name: q.name })}
+        >
+          {t('questionnaires.assign')}
+        </Button>
+      </div>
+    </article>
+  )
+}
+
+/** Подсказка у бренда: на каком опроснике он сейчас и чего ждёт. */
+function brandHint(
+  brand: BrandRef,
+  list: QuestionnaireSummary[],
+  own: string | null,
+  t: ReturnType<typeof useTranslation>['t'],
+) {
+  const name = (id: string | null) => list.find((q) => q.id === id)?.name
+  if (own && brand.questionnaire_id === own) return t('questionnaires.brandHere')
+  if (brand.next_questionnaire_id && brand.next_questionnaire_id !== own) {
+    return t('questionnaires.brandWaits', { name: name(brand.next_questionnaire_id) ?? '' })
+  }
+  const current = name(brand.questionnaire_id)
+  return current ? t('questionnaires.brandNow', { name: current }) : t('questionnaires.brandFree')
+}
+
+function CreateDialog({
+  copy,
+  initialSource,
+  list,
+  brands,
+  onClose,
+  onCreated,
+}: {
+  copy: boolean
+  initialSource?: string
+  list: QuestionnaireSummary[]
+  brands: BrandRef[]
+  onClose: () => void
+  onCreated: (id: string) => void
+}) {
+  const { t } = useTranslation()
+  const sources = list.filter((q) => q.published ?? q.draft)
+  const [source, setSource] = useState(initialSource ?? sources[0]?.id ?? '')
+  const [name, setName] = useState('')
+  const [chosen, setChosen] = useState<string[]>([])
+  const [error, setError] = useState<string | undefined>()
+  const [problem, setProblem] = useState<QuestionnaireError | null>(null)
+  const [pending, setPending] = useState(false)
+  const from = sources.find((q) => q.id === source)
+  const fromVersion = from ? (from.published ?? from.draft) : null
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    if (!name.trim()) {
+      setError(t('questionnaires.errors.name_required'))
+      focusFirstInvalid(form)
+      return
+    }
+    setPending(true)
+    setProblem(null)
+    const result = await createQuestionnaire({
+      name: name.trim(),
+      sourceVersion: copy ? fromVersion?.id : undefined,
+      brandIds: chosen,
+    })
+    setPending(false)
+    if (result.error) return setProblem(result.error)
+    onCreated(result.data)
+  }
+
+  return (
+    <Dialog
+      open
+      wide
+      onClose={onClose}
+      title={t(copy ? 'questionnaires.copyTitle' : 'questionnaires.newTitle')}
+    >
+      <form className="stack" onSubmit={(e) => void submit(e)} noValidate>
+        {copy && (
+          <SelectField
+            label={t('questionnaires.source')}
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            hint={
+              from
+                ? t('questionnaires.sourceLine', {
+                    sections: t('questionnaires.sectionsCount', { count: from.stats.sections }),
+                    questions: t('questionnaires.questionsCount', { count: from.stats.questions }),
+                    max: from.stats.max,
+                  })
+                : undefined
+            }
+          >
+            {sources.map((q) => (
+              <option key={q.id} value={q.id}>
+                {t('questionnaires.sourceOption', {
+                  name: q.name,
+                  number: (q.published ?? q.draft)?.number,
+                })}
+              </option>
+            ))}
+          </SelectField>
+        )}
+        <TextField
+          label={t('questionnaires.name')}
+          hint={t('questionnaires.nameHint')}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value)
+            setError(undefined)
+          }}
+          error={error}
+          autoComplete="off"
+        />
+        <fieldset className="check-group">
+          <legend>{t('questionnaires.forBrands')}</legend>
+          {brands.map((b) => (
+            <CheckField
+              key={b.id}
+              label={b.name}
+              hint={brandHint(b, list, null, t)}
+              checked={chosen.includes(b.id)}
+              onChange={(e) =>
+                setChosen((old) =>
+                  e.target.checked ? [...old, b.id] : old.filter((x) => x !== b.id),
+                )
+              }
+            />
+          ))}
+        </fieldset>
+        <p className="inset muted">
+          {t(copy ? 'questionnaires.copyNote' : 'questionnaires.newNote')}
+        </p>
+        {problem && (
+          <p className="auth-notice auth-notice-error" role="alert">
+            {t(`questionnaires.errors.${problem}`)}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <Button variant="light" onClick={onClose}>
+            {t('questionnaires.cancel')}
+          </Button>
+          <Button type="submit" loading={pending}>
+            {t('questionnaires.createDraft')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function AssignDialog({
+  questionnaire,
+  list,
+  brands,
+  onClose,
+  onSaved,
+}: {
+  questionnaire: QuestionnaireSummary
+  list: QuestionnaireSummary[]
+  brands: BrandRef[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const { t } = useTranslation()
+  const mine = (b: BrandRef) =>
+    b.questionnaire_id === questionnaire.id ||
+    (!questionnaire.published && b.next_questionnaire_id === questionnaire.id)
+  const [chosen, setChosen] = useState<string[]>([])
+  const [problem, setProblem] = useState<QuestionnaireError | null>(null)
+  const [pending, setPending] = useState(false)
+
+  async function save() {
+    setPending(true)
+    setProblem(null)
+    const error = await assignBrands(questionnaire.id, chosen)
+    setPending(false)
+    if (error) return setProblem(error)
+    onSaved()
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('questionnaires.assignTitle')}
+      description={questionnaire.name}
+    >
+      <div className="stack">
+        <fieldset className="check-group">
+          <legend className="visually-hidden">{t('questionnaires.forBrands')}</legend>
+          {brands.map((b) => (
+            <CheckField
+              key={b.id}
+              label={b.name}
+              hint={
+                mine(b) && b.questionnaire_id !== questionnaire.id
+                  ? t('questionnaires.brandWaits', { name: questionnaire.name })
+                  : brandHint(b, list, questionnaire.id, t)
+              }
+              checked={mine(b) || chosen.includes(b.id)}
+              disabled={mine(b)}
+              onChange={(e) =>
+                setChosen((old) =>
+                  e.target.checked ? [...old, b.id] : old.filter((x) => x !== b.id),
+                )
+              }
+            />
+          ))}
+        </fieldset>
+        <p className="inset muted">{t('questionnaires.assignNote')}</p>
+        {problem && (
+          <p className="auth-notice auth-notice-error" role="alert">
+            {t(`questionnaires.errors.${problem}`)}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <Button variant="light" onClick={onClose}>
+            {t('questionnaires.cancel')}
+          </Button>
+          <Button loading={pending} disabled={chosen.length === 0} onClick={() => void save()}>
+            {t('questionnaires.save')}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}

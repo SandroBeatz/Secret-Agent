@@ -114,3 +114,32 @@ export function TextAreaField({
     </div>
   )
 }
+
+type CheckProps = Described & Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type'>
+
+/** Флажок с подписью: выбрать несколько из списка (например, бренды опросника). */
+export function CheckField({
+  label,
+  hint,
+  error,
+  className,
+  'aria-describedby': describedBy,
+  ...input
+}: CheckProps) {
+  const { id, description, noteElement } = useDescribed({ label, hint, error }, describedBy)
+  return (
+    <div className={['check', className].filter(Boolean).join(' ')}>
+      <input
+        {...input}
+        id={id}
+        type="checkbox"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={description}
+      />
+      <div className="check-text">
+        <label htmlFor={id}>{label}</label>
+        {noteElement}
+      </div>
+    </div>
+  )
+}

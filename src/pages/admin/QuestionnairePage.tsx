@@ -1,0 +1,348 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { Badge } from '../../components/Badge'
+import { Button } from '../../components/Button'
+import { SelectField } from '../../components/Field'
+import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { formatDate } from '../../lib/format'
+import {
+  editQuestionnaire,
+  effectiveFrom,
+  loadQuestionnaire,
+  loadVersionContent,
+  maxOf,
+  toScoreQuestion,
+  type FullQuestion,
+  type FullSection,
+  type QuestionnaireDetail,
+  type QuestionnaireError,
+  type Version,
+} from '../../lib/questionnaires'
+import { versionMaximums } from '../../lib/scoring'
+
+type Load<T> =
+  { state: 'loading' } | { state: 'error'; error: QuestionnaireError } | { state: 'ready'; data: T }
+
+/** Просмотр любой версии опросника (#13): разделы, вопросы, варианты, правила, максимумы. */
+export function QuestionnairePage() {
+  const { t } = useTranslation()
+  const { id = '' } = useParams()
+  const [params, setParams] = useSearchParams()
+  const [detail, setDetail] = useState<Load<QuestionnaireDetail>>({ state: 'loading' })
+  const [content, setContent] = useState<Load<FullSection[]>>({ state: 'loading' })
+  const [editing, setEditing] = useState(false)
+  const [problem, setProblem] = useState<QuestionnaireError | null>(null)
+
+  const reload = useCallback(async () => {
+    const result = await loadQuestionnaire(id)
+    setDetail(
+      result.error
+        ? { state: 'error', error: result.error }
+        : { state: 'ready', data: result.data },
+    )
+  }, [id])
+
+  useEffect(() => {
+    // Загрузка при открытии экрана: состояние меняется после ответа базы.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload()
+  }, [reload])
+
+  const versions = detail.state === 'ready' ? detail.data.versions : []
+  const published = versions.filter((v) => v.status === 'published')
+  const asked = params.get('v')
+  const version: Version | undefined =
+    versions.find((v) => v.id === asked) ?? published[0] ?? versions[0]
+  const versionId = version?.id
+
+  useEffect(() => {
+    if (!versionId) return
+    let current = true
+    // Новая версия — новое содержимое: показываем загрузку, пока не придёт ответ.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setContent({ state: 'loading' })
+    void loadVersionContent(versionId).then((result) => {
+      if (!current) return
+      setContent(
+        result.error
+          ? { state: 'error', error: result.error }
+          : { state: 'ready', data: result.data },
+      )
+    })
+    return () => {
+      current = false
+    }
+  }, [versionId])
+
+  async function edit() {
+    setEditing(true)
+    setProblem(null)
+    const result = await editQuestionnaire(id)
+    setEditing(false)
+    if (result.error) return setProblem(result.error)
+    await reload()
+    setParams({ v: result.data }, { replace: true })
+  }
+
+  // Ссылка к списку видна на любом экране: круглая кнопка «назад» есть только на телефоне.
+  const back = (
+    <Link className="text-link" to="/admin/questionnaires">
+      ← {t('questionnaires.detail.back')}
+    </Link>
+  )
+
+  if (detail.state === 'loading') return <LoadingState />
+  if (detail.state === 'error') {
+    return (
+      <>
+        <p>{back}</p>
+        <section className="card">
+          {detail.error === 'not_found' ? (
+            <EmptyState
+              title={t('questionnaires.detail.notFound')}
+              text={t('questionnaires.detail.notFoundText')}
+            />
+          ) : (
+            <ErrorState
+              text={t(
+                detail.error === 'network'
+                  ? 'questionnaires.errors.network'
+                  : 'questionnaires.errors.load',
+              )}
+              onRetry={() => void reload()}
+            />
+          )}
+        </section>
+      </>
+    )
+  }
+
+  const q = detail.data
+  const stateOf = (v: Version) => {
+    if (v.status === 'draft') return t('questionnaires.detail.draft')
+    const from = effectiveFrom(v, v.id === published[published.length - 1]?.id)
+    return t('questionnaires.detail.inEffect', { date: from ? formatDate(from) : '' })
+  }
+
+  return (
+    <>
+      <title>{`${q.name} · ${t('app.name')}`}</title>
+      <header className="page-header">
+        <div className="page-title">
+          <p className="muted">{back}</p>
+          <h1>{q.name}</h1>
+        </div>
+        <Button onClick={() => void edit()} loading={editing}>
+          {t('questionnaires.edit')}
+        </Button>
+      </header>
+
+      <div className="stack-section">
+        <section className="card stack">
+          <div className="section-head">
+            <p className="muted">
+              {q.brands.length
+                ? t('questionnaires.brands', { list: q.brands.join(', ') })
+                : t('questionnaires.brandsNone')}
+              {q.pendingBrands.length > 0 &&
+                ` · ${t('questionnaires.brandsPending', { list: q.pendingBrands.join(', ') })}`}
+            </p>
+            {versions.length > 0 && (
+              <SelectField
+                label={t('questionnaires.detail.version')}
+                value={version?.id ?? ''}
+                onChange={(e) => setParams({ v: e.target.value }, { replace: true })}
+                className="section-filter"
+              >
+                {versions.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {t('questionnaires.detail.versionOption', {
+                      number: v.number,
+                      state: stateOf(v),
+                    })}
+                  </option>
+                ))}
+              </SelectField>
+            )}
+          </div>
+          {version && (
+            <p className="inset muted">
+              {version.status === 'draft'
+                ? t('questionnaires.detail.draftNote')
+                : `${t('questionnaires.detail.publishedOn', {
+                    date: formatDate(version.published_at!),
+                  })}. ${t('questionnaires.detail.readOnly')}`}
+            </p>
+          )}
+          {problem && (
+            <p className="auth-notice auth-notice-error" role="alert">
+              {t(`questionnaires.errors.${problem}`)}
+            </p>
+          )}
+        </section>
+
+        {!version ? (
+          <section className="card">
+            <EmptyState title={t('questionnaires.nothingToCopy')} />
+          </section>
+        ) : content.state === 'loading' ? (
+          <LoadingState />
+        ) : content.state === 'error' ? (
+          <section className="card">
+            <ErrorState
+              text={t('questionnaires.errors.load')}
+              onRetry={() => setParams({ v: version.id }, { replace: true })}
+            />
+          </section>
+        ) : (
+          <VersionContent sections={content.data} detail={q} />
+        )}
+      </div>
+    </>
+  )
+}
+
+function VersionContent({
+  sections,
+  detail,
+}: {
+  sections: FullSection[]
+  detail: QuestionnaireDetail
+}) {
+  const { t } = useTranslation()
+  const questions = useMemo(() => sections.flatMap((s) => s.questions), [sections])
+  const max = useMemo(() => versionMaximums(questions.map(toScoreQuestion)), [questions])
+  const category = new Map(detail.categories.map((c) => [c.id, c]))
+
+  if (sections.length === 0) {
+    return (
+      <section className="card">
+        <EmptyState
+          title={t('questionnaires.detail.empty')}
+          text={t('questionnaires.detail.emptyText')}
+        />
+      </section>
+    )
+  }
+
+  return (
+    <>
+      <section className="card stack-tight" aria-label={t('questionnaires.detail.total')}>
+        <p>
+          <strong>
+            {t('questionnaires.detail.total')}: {max.total}
+          </strong>
+        </p>
+        <ul className="row-wrap q-categories" aria-label={t('questionnaires.detail.byCategory')}>
+          {Object.entries(max.byCategory).map(([id, points]) => (
+            <li key={id}>
+              <Badge tone="soft">
+                {category.get(id)?.code ?? '—'} · {points}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {sections.map((s, index) => {
+        const sectionMax = versionMaximums(s.questions.map(toScoreQuestion)).total
+        return (
+          <section key={s.id} className="card stack" aria-labelledby={`s-${s.id}`}>
+            <div className="catalog-card-head">
+              <h2 id={`s-${s.id}`}>
+                {index + 1}. {s.title}
+              </h2>
+              <span className="muted">
+                {t('questionnaires.detail.sectionMeta', {
+                  questions: t('questionnaires.questionsCount', { count: s.questions.length }),
+                  max: sectionMax,
+                })}
+              </span>
+            </div>
+            <ol className="q-questions">
+              {s.questions.map((question) => (
+                <QuestionView
+                  key={question.id}
+                  question={question}
+                  code={category.get(question.category_id)?.code ?? '—'}
+                  all={questions}
+                />
+              ))}
+            </ol>
+          </section>
+        )
+      })}
+    </>
+  )
+}
+
+function QuestionView({
+  question,
+  code,
+  all,
+}: {
+  question: FullQuestion
+  code: string
+  all: FullQuestion[]
+}) {
+  const { t } = useTranslation()
+  const parent = question.show_if_question_id
+    ? all.find((q) => q.id === question.show_if_question_id)
+    : undefined
+  const rules = [
+    question.not_applicable === 'max' && t('questionnaires.detail.naMax'),
+    question.not_applicable === 'exclude' && t('questionnaires.detail.naExclude'),
+    question.photo === 'optional' && t('questionnaires.detail.photoOptional'),
+    question.photo === 'required' && t('questionnaires.detail.photoRequired'),
+    question.note_required_below !== null &&
+      t('questionnaires.detail.noteBelow', { points: question.note_required_below }),
+  ].filter((x): x is string => Boolean(x))
+
+  return (
+    <li className="q-question stack-tight">
+      <div className="catalog-card-head">
+        <strong>{question.text}</strong>
+        <span className="row-wrap">
+          <Badge tone="neutral">{code}</Badge>
+          <span className="muted nowrap">≤ {maxOf(question)}</span>
+        </span>
+      </div>
+      <ul className="q-options">
+        {question.question_options.map((o) => (
+          <li key={o.id} className={o.points < 0 ? 'q-penalty' : undefined}>
+            {o.label
+              ? t('questionnaires.detail.option', { points: o.points, label: o.label })
+              : o.points}
+            {o.points < 0 && ` · ${t('questionnaires.detail.penalty')}`}
+          </li>
+        ))}
+      </ul>
+      {question.hints.length > 0 && (
+        <div className="field-hint">
+          <span>{t('questionnaires.detail.hints')}: </span>
+          {question.hints.join(' · ')}
+        </div>
+      )}
+      {parent && (
+        <p className="field-hint">
+          {t('questionnaires.detail.showIf', {
+            question: parent.text,
+            options: parent.question_options
+              .filter((o) => question.show_if_option_ids?.includes(o.id))
+              .map((o) => o.label || String(o.points))
+              .join(', '),
+          })}
+        </p>
+      )}
+      {rules.length > 0 && (
+        <ul className="row-wrap q-rules">
+          {rules.map((rule) => (
+            <li key={rule}>
+              <Badge tone="sand">{rule}</Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}

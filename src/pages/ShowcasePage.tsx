@@ -4,7 +4,7 @@ import { Badge } from '../components/Badge'
 import { BottomBar } from '../components/BottomBar'
 import { Button, ButtonLink } from '../components/Button'
 import { Dialog } from '../components/Dialog'
-import { SelectField, TextAreaField, TextField } from '../components/Field'
+import { CheckField, SelectField, TextAreaField, TextField } from '../components/Field'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
@@ -80,6 +80,11 @@ export function ShowcasePage() {
             <option value="osh">{t('showcase.row3.city')}</option>
           </SelectField>
           <TextAreaField label={t('showcase.note')} placeholder={t('showcase.notePlaceholder')} />
+          <div>
+            <CheckField label={t('showcase.checkOn')} defaultChecked />
+            <CheckField label={t('showcase.checkOff')} hint={t('showcase.checkHint')} />
+            <CheckField label={t('showcase.checkLocked')} checked disabled readOnly />
+          </div>
         </div>
       </section>
 
