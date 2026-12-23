@@ -14,6 +14,11 @@ vi.mock('../lib/catalog', async (original) => ({
   ...(await original<typeof import('../lib/catalog')>()),
   loadCatalog: () => new Promise(() => {}),
 }))
+vi.mock('../lib/team', async (original) => ({
+  ...(await original<typeof import('../lib/team')>()),
+  loadAgents: () => new Promise(() => {}),
+  loadCurators: () => new Promise(() => {}),
+}))
 
 const USERS = { admin: ADMIN_ID, curator: CURATOR_ID, agent: AGENT_ID }
 

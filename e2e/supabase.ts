@@ -227,6 +227,7 @@ export async function fakeSupabase(page: Page) {
   )
   let inviteUsed = false
   const tables = catalogTables()
+  const team = teamTables()
   await page.route(`${SUPABASE_URL}/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -274,7 +275,82 @@ export async function fakeSupabase(page: Page) {
         passwords.set(USERS.agent.email, String(body.password))
         return json(route, 200, { phone: '+996000000001' })
       }
+      if (body.action === 'create') {
+        const id = `agent-${team.agents.length + 1}`
+        team.agents.push({
+          ...team.agents[0]!,
+          id,
+          full_name: String(body.full_name),
+          phone: String(body.phone),
+          joined: false,
+          invite_expires_at: '2027-01-01T00:00:00Z',
+          task_label: null,
+          task_status: null,
+          visits: 0,
+        })
+        return json(route, 200, { agent_id: id, code: 'NEWA-GENT-CODE-XXXX', expires_at: '' })
+      }
+      if (body.action === 'issue') {
+        return json(route, 200, {
+          agent_id: body.agent_id,
+          code: 'RESE-TPAS-SWOR-DXXX',
+          expires_at: '',
+        })
+      }
       return json(route, 400, { error: 'bad_request' })
+    }
+    if (url.pathname === '/functions/v1/curator-invite') {
+      const body = request.postDataJSON() as Record<string, unknown>
+      if (body.action === 'create') {
+        if (team.curators.some((c) => c.email === body.email)) {
+          return json(route, 409, { error: 'email_taken' })
+        }
+        team.curators.push({
+          id: `curator-${team.curators.length + 1}`,
+          full_name: String(body.full_name),
+          email: String(body.email),
+          city_id: String(body.city_id),
+          status: 'active',
+          joined: false,
+          agents: 0,
+        })
+      }
+      return json(route, 200, { link: 'https://auth.e2e.invalid/verify?token=e2e' })
+    }
+    if (url.pathname === '/rest/v1/rpc/team_agents') {
+      // Как в базе: куратор видит только своих агентов.
+      const token = (request.headers()['authorization'] ?? '').split('.')[1] ?? ''
+      const sub = (
+        JSON.parse(Buffer.from(token, 'base64url').toString() || '{}') as { sub?: string }
+      ).sub
+      const mine = team.agents.filter((a) => sub !== USERS.curator.id || a.curator_id === sub)
+      return json(route, 200, mine)
+    }
+    if (url.pathname === '/rest/v1/rpc/team_curators') return json(route, 200, team.curators)
+    if (url.pathname === '/rest/v1/rpc/deactivate_curator') {
+      const { curator, successor } = request.postDataJSON() as Record<string, string>
+      const who = team.curators.find((c) => c.id === curator)!
+      if (who.agents > 0 && !successor) {
+        return json(route, 400, { code: '23514', hint: 'successor_required', message: 'x' })
+      }
+      who.status = 'deactivated'
+      for (const a of team.agents) if (a.curator_id === curator) a.curator_id = successor
+      const next = team.curators.find((c) => c.id === successor)
+      if (next) next.agents += who.agents
+      who.agents = 0
+      return route.fulfill({ status: 204 })
+    }
+    if (url.pathname === '/rest/v1/profiles' && request.method() === 'PATCH') {
+      const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? ''
+      const { status } = request.postDataJSON() as { status: 'active' | 'deactivated' }
+      const person = [...team.agents, ...team.curators].find((p) => p.id === id)
+      if (!person) return json(route, 200, [])
+      const busy = team.agents.find((a) => a.id === id)?.task_status === 'in_progress'
+      if (status === 'deactivated' && busy) {
+        return json(route, 400, { code: '23514', hint: 'agent_busy', message: 'x' })
+      }
+      person.status = status
+      return json(route, 200, [{ id }])
     }
     if (url.pathname === '/auth/v1/recover') {
       calls.recover.push((request.postDataJSON() as { email: string }).email)
@@ -309,3 +385,64 @@ export async function signInAs(page: Page, role: Role) {
 }
 
 export const CREDENTIALS = { ...USERS, deactivated: DEACTIVATED }
+
+type TeamRow = Record<string, unknown> & { id: string; status: string }
+
+/** Команда для e2e: куратор из USERS ведёт двоих агентов, в Оше свой куратор. */
+function teamTables() {
+  const agent = (over: Record<string, unknown>) => ({
+    id: 'x',
+    full_name: '',
+    phone: '+996555000002',
+    city_id: 'c1',
+    curator_id: USERS.curator.id,
+    status: 'active',
+    joined: true,
+    invite_expires_at: null,
+    task_label: null,
+    task_status: null,
+    visits: 0,
+    ...over,
+  })
+  return {
+    agents: [
+      agent({
+        id: USERS.agent.id,
+        full_name: 'Арсен М.',
+        phone: '+996000000001',
+        task_label: 'Нават · Ахунбаева, 129',
+        task_status: 'in_progress',
+        visits: 12,
+      }),
+      agent({ id: 'agent-alina', full_name: 'Алина С.', phone: '+996555000003', visits: 9 }),
+      agent({
+        id: 'agent-osh',
+        full_name: 'Айжан Б.',
+        city_id: 'c2',
+        curator_id: 'p-osh',
+        phone: '+996555000004',
+        visits: 6,
+      }),
+    ] as (TeamRow & { curator_id: string; task_status: string | null })[],
+    curators: [
+      {
+        id: USERS.curator.id,
+        full_name: 'Айгерим К.',
+        email: USERS.curator.email,
+        city_id: 'c1',
+        status: 'active',
+        joined: true,
+        agents: 2,
+      },
+      {
+        id: 'p-osh',
+        full_name: 'Нурлан С.',
+        email: 'osh@navat.test',
+        city_id: 'c2',
+        status: 'active',
+        joined: true,
+        agents: 1,
+      },
+    ] as (TeamRow & { email: string; agents: number })[],
+  }
+}

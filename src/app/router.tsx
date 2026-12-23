@@ -6,6 +6,8 @@ import { NotFoundPage } from '../pages/NotFoundPage'
 import { SectionPage } from '../pages/SectionPage'
 import { ShowcasePage } from '../pages/ShowcasePage'
 import { CatalogPage } from '../pages/admin/CatalogPage'
+import { TeamPage } from '../pages/admin/TeamPage'
+import { AgentsPage } from '../pages/curator/AgentsPage'
 import { AgentInvitePage } from '../pages/auth/AgentInvitePage'
 import { AgentLoginPage } from '../pages/auth/AgentLoginPage'
 import { LoginPage } from '../pages/auth/LoginPage'
@@ -17,7 +19,8 @@ import { RoleLayout } from './RoleLayout'
 
 /** Готовые экраны разделов. Остальные пока показывают заглушку SectionPage. */
 const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
-  admin: { locations: <CatalogPage /> },
+  admin: { locations: <CatalogPage />, team: <TeamPage /> },
+  curator: { agents: <AgentsPage /> },
 }
 
 function roleRoutes(role: Role): RouteObject {
