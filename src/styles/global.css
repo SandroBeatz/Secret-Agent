@@ -485,6 +485,68 @@ a {
   }
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Справочники (#10). */
+.catalog-search {
+  max-width: 360px;
+}
+
+/* «Удалить» в окне справочника стоит слева, подальше от «Сохранить». */
+.dialog-actions .dialog-delete {
+  margin-right: auto;
+}
+
 .align-start {
   align-self: flex-start;
+}
+
+/* Справочники на телефоне: карточки вместо таблиц. */
+.catalog-note {
+  margin-bottom: 12px;
+}
+
+.catalog-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.catalog-cards li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.catalog-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.catalog-cards p {
+  font-size: 14px;
+}
+
+@media (max-width: 767px) {
+  /* Вкладки справочников в одну строку, лишнее прокручивается пальцем. */
+  .tabs {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tab {
+    flex: none;
+  }
 }

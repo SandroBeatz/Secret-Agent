@@ -4,7 +4,7 @@ import { Badge } from '../components/Badge'
 import { BottomBar } from '../components/BottomBar'
 import { Button, ButtonLink } from '../components/Button'
 import { Dialog } from '../components/Dialog'
-import { TextField } from '../components/Field'
+import { SelectField, TextAreaField, TextField } from '../components/Field'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
@@ -71,6 +71,15 @@ export function ShowcasePage() {
             defaultValue="+996 000"
             error={t('showcase.phoneError')}
           />
+          <SelectField
+            label={t('showcase.city')}
+            defaultValue="bishkek"
+            hint={t('showcase.cityHint')}
+          >
+            <option value="bishkek">{t('showcase.row1.city')}</option>
+            <option value="osh">{t('showcase.row3.city')}</option>
+          </SelectField>
+          <TextAreaField label={t('showcase.note')} placeholder={t('showcase.notePlaceholder')} />
         </div>
       </section>
 

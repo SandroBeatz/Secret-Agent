@@ -9,6 +9,11 @@ import { ROLES, SECTIONS, sectionHref } from './nav'
 import { routes } from './router'
 
 vi.mock('../lib/supabase', () => import('../test/supabaseMock').then((m) => m.supabaseModule))
+// Экраны с данными проверяются своими тестами; здесь важен только маршрут.
+vi.mock('../lib/catalog', async (original) => ({
+  ...(await original<typeof import('../lib/catalog')>()),
+  loadCatalog: () => new Promise(() => {}),
+}))
 
 const USERS = { admin: ADMIN_ID, curator: CURATOR_ID, agent: AGENT_ID }
 

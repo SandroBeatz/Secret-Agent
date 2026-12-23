@@ -1,9 +1,11 @@
+import type { ReactElement } from 'react'
 import type { RouteObject } from 'react-router'
 import { ErrorPage } from '../pages/ErrorPage'
 import { MorePage } from '../pages/MorePage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { SectionPage } from '../pages/SectionPage'
 import { ShowcasePage } from '../pages/ShowcasePage'
+import { CatalogPage } from '../pages/admin/CatalogPage'
 import { AgentInvitePage } from '../pages/auth/AgentInvitePage'
 import { AgentLoginPage } from '../pages/auth/AgentLoginPage'
 import { LoginPage } from '../pages/auth/LoginPage'
@@ -13,9 +15,14 @@ import { ROLES, SECTIONS, type Role } from './nav'
 import { HomeRedirect, RequireRole } from './RequireRole'
 import { RoleLayout } from './RoleLayout'
 
+/** Готовые экраны разделов. Остальные пока показывают заглушку SectionPage. */
+const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
+  admin: { locations: <CatalogPage /> },
+}
+
 function roleRoutes(role: Role): RouteObject {
   const children: RouteObject[] = SECTIONS[role].map((section) => {
-    const element = <SectionPage role={role} section={section} />
+    const element = SCREENS[role]?.[section.path] ?? <SectionPage role={role} section={section} />
     return section.path ? { path: section.path, element } : { index: true, element }
   })
   if (SECTIONS[role].some((s) => s.mobile === 'more')) {
