@@ -2,7 +2,7 @@
 --
 -- Основа сравнения — процент от максимума: опросники у брендов разные. В расчёт входят
 -- только принятые админом отчёты (задание в статусе approved). Админ видит всю сеть,
--- куратор — только свой город.
+-- куратор — только свои задания.
 
 -- ─── Один вопрос в разных версиях опросника ─────────────────────────────────
 
@@ -10,18 +10,35 @@
 -- другого бренда): так вопрос сопоставляется между версиями. Новый вопрос начинает свою линию.
 alter table public.questions add column lineage_id uuid;
 
--- Уже созданные версии копировались без линии: восстанавливаем её по тексту и категории
--- от самой ранней версии того же опросника.
+-- Уже созданные версии копировались без линии. Восстанавливаем её по цепочке соседних версий
+-- одного опросника: вопрос продолжает линию вопроса прошлой версии с тем же разделом, текстом
+-- и категорией, если совпадение однозначно в обе стороны. Иначе вопрос начинает свою линию.
 alter table public.questions disable trigger questions_guard;
-update public.questions q set lineage_id = coalesce((
-  select q2.id
-  from public.questions q2
-  join public.questionnaire_versions v2 on v2.id = q2.version_id
-  join public.questionnaire_versions v on v.id = q.version_id
-  where v2.questionnaire_id = v.questionnaire_id and q2.text = q.text
-    and q2.category_id = q.category_id
-  order by v2.number, q2.position, q2.id
-  limit 1), q.id);
+update public.questions set lineage_id = id;
+do $$
+declare
+  v record;
+begin
+  for v in
+    select cur.id, (select p.id from public.questionnaire_versions p
+                    where p.questionnaire_id = cur.questionnaire_id and p.number < cur.number
+                    order by p.number desc limit 1) as prev_id
+    from public.questionnaire_versions cur
+    order by cur.questionnaire_id, cur.number
+  loop
+    continue when v.prev_id is null;
+    with keyed as (
+      select q.id, q.version_id, q.lineage_id, s.title, q.text, q.category_id,
+        count(*) over (partition by q.version_id, s.title, q.text, q.category_id) as same
+      from public.questions q join public.sections s on s.id = q.section_id
+      where q.version_id in (v.id, v.prev_id)
+    )
+    update public.questions t set lineage_id = p.lineage_id
+    from keyed n join keyed p on p.version_id = v.prev_id and p.title = n.title
+      and p.text = n.text and p.category_id = n.category_id
+    where n.version_id = v.id and n.same = 1 and p.same = 1 and t.id = n.id;
+  end loop;
+end $$;
 alter table public.questions enable trigger questions_guard;
 
 alter table public.questions alter column lineage_id set not null;
@@ -87,31 +104,25 @@ end $$;
 
 -- ─── Граница доступа и периоды ──────────────────────────────────────────────
 
--- null — вся сеть (админ), иначе город куратора. Остальным — отказ.
+-- null — вся сеть (админ). Куратору — его id: он видит только свои задания (локации, которые
+-- за ним в периоде, и своих агентов), как и в RLS. Остальным — отказ.
 create function public.analytics_scope() returns uuid
 language plpgsql stable security definer set search_path = '' as $$
-declare
-  own uuid;
 begin
   if public.has_permission('analytics.view_all') then
     return null;
   end if;
   if public.has_permission('analytics.view_own') then
-    select city_id into own from public.profiles where id = auth.uid();
-    if own is not null then
-      return own;
-    end if;
+    return auth.uid();
   end if;
   raise exception 'Нет права смотреть аналитику' using errcode = '42501';
 end $$;
 
--- Период перед данным. null, если раньше периодов нет.
+-- Предыдущая половина месяца. null, если такого периода нет.
 create function public.previous_period(period uuid) returns uuid
 language sql stable security definer set search_path = '' as $$
   select p.id from public.periods p
-  where p.starts_on < (select starts_on from public.periods where id = period)
-  order by p.starts_on desc
-  limit 1
+  where p.ends_on = (select starts_on - 1 from public.periods where id = period)
 $$;
 
 -- ─── Принятые отчёты ─────────────────────────────────────────────────────────
@@ -151,7 +162,7 @@ begin
   join public.reports r on r.assignment_id = a.id
   join public.locations l on l.id = a.location_id
   where a.period_id = any (periods) and a.status = 'approved' and r.score_max is not null
-    and (scope is null or l.city_id = scope)
+    and (scope is null or a.curator_id = scope)
     and (analytics_reports.city is null or l.city_id = analytics_reports.city)
     and (analytics_reports.brand is null or l.brand_id = analytics_reports.brand);
 end $$;
@@ -252,8 +263,8 @@ begin
     'score', (
       select jsonb_build_object(
         'percent', avg(r.percent) filter (where r.period_id = period),
-        'points', avg(r.points) filter (where r.period_id = period),
-        'maximum', avg(r.maximum) filter (where r.period_id = period),
+        'points', avg(r.points) filter (where r.period_id = period and r.percent is not null),
+        'maximum', avg(r.maximum) filter (where r.period_id = period and r.percent is not null),
         'reports', count(*) filter (where r.period_id = period),
         'previous', avg(r.percent) filter (where r.period_id = prev),
         'previousReports', count(*) filter (where r.period_id = prev))
@@ -273,7 +284,7 @@ begin
       from public.assignments a
       join public.locations l on l.id = a.location_id
       where a.period_id = period and a.status <> 'cancelled'
-        and (scope is null or l.city_id = scope)
+        and (scope is null or a.curator_id = scope)
         and (analytics_overview.city is null or l.city_id = analytics_overview.city)
         and (analytics_overview.brand is null or l.brand_id = analytics_overview.brand)),
     'payouts', (
@@ -282,7 +293,7 @@ begin
       join public.assignments a on a.id = p.assignment_id
       join public.locations l on l.id = a.location_id
       where a.period_id = period and p.status = 'pending'
-        and (scope is null or l.city_id = scope)
+        and (scope is null or a.curator_id = scope)
         and (analytics_overview.city is null or l.city_id = analytics_overview.city)
         and (analytics_overview.brand is null or l.brand_id = analytics_overview.brand)),
     'cities', coalesce((
@@ -352,8 +363,9 @@ language sql stable security definer set search_path = '' as $$
     select r.* from prev, public.analytics_reports(array_remove(array[period, prev.id], null), city, brand) r
   ),
   cur as (
-    select r.location_id, avg(r.percent) as percent, avg(r.points) as points,
-      avg(r.maximum) as maximum, count(*)::integer as reports
+    select r.location_id, avg(r.percent) as percent,
+      avg(r.points) filter (where r.percent is not null) as points,
+      avg(r.maximum) filter (where r.percent is not null) as maximum, count(*)::integer as reports
     from rep r where r.period_id = period group by r.location_id
   ),
   cats as (
@@ -465,7 +477,8 @@ language sql stable security definer set search_path = '' as $$
   order by s.starts_on
 $$;
 
--- Периоды для фильтра аналитики: текущий и все, где есть принятые отчёты, новые сверху.
+-- Периоды для фильтра аналитики: текущий и все прошедшие, новые сверху. reports — сколько
+-- принятых отчётов с баллом входит в аналитику.
 create function public.analytics_periods() returns table (
   id uuid,
   starts_on date,
@@ -480,9 +493,9 @@ begin
   return query
   select p.id, p.starts_on, p.ends_on,
     (select count(*)::integer from public.assignments a
-     join public.locations l on l.id = a.location_id
-     where a.period_id = p.id and a.status = 'approved'
-       and (scope is null or l.city_id = scope))
+     join public.reports r on r.assignment_id = a.id
+     where a.period_id = p.id and a.status = 'approved' and r.score_max is not null
+       and (scope is null or a.curator_id = scope))
   from public.periods p
   where p.id = current_period.id or p.starts_on < current_period.starts_on
   order by p.starts_on desc;
