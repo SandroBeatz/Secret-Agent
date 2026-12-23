@@ -28,6 +28,11 @@ export function formatDateTime(value: Date | string): string {
   return dateTime.format(new Date(value))
 }
 
+/** Балл со знаком минус, а не дефисом: «−5». */
+export function formatPoints(points: number): string {
+  return points < 0 ? `\u2212${Math.abs(points)}` : String(points)
+}
+
 /** «2 000 сом» с неразрывными пробелами. */
 export function formatMoney(som: number): string {
   return `${number.format(som)}\u00a0сом`

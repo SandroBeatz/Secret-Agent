@@ -6,6 +6,8 @@ import { NotFoundPage } from '../pages/NotFoundPage'
 import { SectionPage } from '../pages/SectionPage'
 import { ShowcasePage } from '../pages/ShowcasePage'
 import { CatalogPage } from '../pages/admin/CatalogPage'
+import { QuestionnairePage } from '../pages/admin/QuestionnairePage'
+import { QuestionnairesPage } from '../pages/admin/QuestionnairesPage'
 import { TeamPage } from '../pages/admin/TeamPage'
 import { AgentsPage } from '../pages/curator/AgentsPage'
 import { AgentInvitePage } from '../pages/auth/AgentInvitePage'
@@ -19,8 +21,17 @@ import { RoleLayout } from './RoleLayout'
 
 /** Готовые экраны разделов. Остальные пока показывают заглушку SectionPage. */
 const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
-  admin: { locations: <CatalogPage />, team: <TeamPage /> },
+  admin: {
+    locations: <CatalogPage />,
+    team: <TeamPage />,
+    questionnaires: <QuestionnairesPage />,
+  },
   curator: { agents: <AgentsPage /> },
+}
+
+/** Вложенные экраны раздела: карточка опросника и т. п. */
+const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
+  admin: [{ path: 'questionnaires/:id', element: <QuestionnairePage /> }],
 }
 
 function roleRoutes(role: Role): RouteObject {
@@ -28,6 +39,7 @@ function roleRoutes(role: Role): RouteObject {
     const element = SCREENS[role]?.[section.path] ?? <SectionPage role={role} section={section} />
     return section.path ? { path: section.path, element } : { index: true, element }
   })
+  children.push(...(SUBSCREENS[role] ?? []))
   if (SECTIONS[role].some((s) => s.mobile === 'more')) {
     children.push({ path: 'more', element: <MorePage role={role} /> })
   }

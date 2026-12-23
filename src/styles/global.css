@@ -566,7 +566,10 @@ a {
 }
 
 .row-wrap {
+  display: flex;
   flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* Люди в команде: карточка целиком — кнопка, открывающая окно управления. */
@@ -660,4 +663,163 @@ a {
 .link-card .strong:focus-visible {
   outline: 2px solid var(--teal-ink);
   outline-offset: 2px;
+}
+
+/* Опросники: карточки в сетке, числа разделов/вопросов/максимума. */
+.q-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.q-card h2 {
+  margin: 0;
+}
+
+.q-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.q-stats div {
+  padding: 10px 12px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-soft);
+}
+
+.q-stats dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.q-stats dd {
+  margin: 2px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.q-actions {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.q-card article {
+  height: 100%;
+}
+
+.q-categories,
+.q-rules,
+.q-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.q-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.q-question {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.q-question:last-child {
+  border-bottom: none;
+}
+
+.q-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 14px;
+}
+
+.q-penalty {
+  color: var(--danger-ink);
+}
+
+.check-group {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.check-group legend {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Шапка с несколькими кнопками: на телефоне кнопки уходят на свою строку под заголовок. */
+.page-header {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 767px) {
+  .page-actions {
+    flex-basis: 100%;
+  }
+}
+
+.text-link {
+  color: var(--teal-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.text-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 767px) {
+  /* Кнопки карточек опросника и ссылка «назад» — под палец. */
+  .q-actions .btn,
+  .page-actions .btn {
+    min-height: 44px;
+  }
+
+  .page-actions .btn {
+    flex: 1;
+  }
+
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .section-filter {
+    flex-basis: 100%;
+  }
+}
+
+/* Выбор источника копии — карточки-радиокнопки, как в макете QCopy. */
+.choice-list .check {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+}
+
+.choice-list .check:has(input:checked) {
+  border-color: var(--teal);
+  background: var(--teal-tint);
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

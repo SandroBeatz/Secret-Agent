@@ -86,6 +86,7 @@ function catalogTables(): Record<string, Row[]> {
         id: 'b1',
         name: 'Нават',
         questionnaire_id: 'q1',
+        next_questionnaire_id: null,
         check_limit: 2000,
         visit_requirements: ['горячее', 'десерт', 'напиток'],
       },
@@ -93,6 +94,7 @@ function catalogTables(): Record<string, Row[]> {
         id: 'b2',
         name: 'Капито',
         questionnaire_id: null,
+        next_questionnaire_id: null,
         check_limit: 1500,
         visit_requirements: [],
       },
@@ -130,7 +132,58 @@ function catalogTables(): Record<string, Row[]> {
         questions: [{ count: 0 }],
       },
     ],
-    questionnaires: [{ id: 'q1', name: 'Нават — основной' }],
+    questionnaires: [
+      { id: 'q1', name: 'Нават — основной', copied_from_id: null, created_at: '2026-12-01' },
+    ],
+    // Опросник q1: v1 опубликована, в ней раздел с двумя вопросами (#13).
+    questionnaire_versions: [
+      {
+        id: 'v1',
+        questionnaire_id: 'q1',
+        number: 1,
+        status: 'published',
+        published_at: '2026-12-01T06:00:00Z',
+      },
+    ],
+    sections: [{ id: 's1', version_id: 'v1', title: 'Входная группа', position: 1 }],
+    questions: [
+      {
+        id: 'x1',
+        version_id: 'v1',
+        section_id: 's1',
+        category_id: 'k1',
+        text: 'Гостя поприветствовали',
+        hints: ['Приветствие по утверждённой форме'],
+        not_applicable: 'forbidden',
+        photo: 'none',
+        note_required_below: null,
+        show_if_question_id: null,
+        show_if_option_ids: null,
+        position: 1,
+        question_options: [
+          { id: 'o1', points: 0, label: 'Нет', position: 1 },
+          { id: 'o2', points: 3, label: 'Да', position: 2 },
+        ],
+      },
+      {
+        id: 'x2',
+        version_id: 'v1',
+        section_id: 's1',
+        category_id: 'k1',
+        text: 'Меню подали позже 10 минут',
+        hints: [],
+        not_applicable: 'forbidden',
+        photo: 'none',
+        note_required_below: null,
+        show_if_question_id: null,
+        show_if_option_ids: null,
+        position: 2,
+        question_options: [
+          { id: 'o3', points: 0, label: 'Нет', position: 1 },
+          { id: 'o4', points: -5, label: 'Да', position: 2 },
+        ],
+      },
+    ],
     people: [
       {
         id: USERS.curator.id,
@@ -357,6 +410,19 @@ export async function fakeSupabase(page: Page) {
       calls.recover.push((request.postDataJSON() as { email: string }).email)
       return json(route, 200, {})
     }
+    const rpc =
+      /^\/rest\/v1\/rpc\/(create_questionnaire|edit_questionnaire|assign_questionnaire)$/.exec(
+        url.pathname,
+      )?.[1]
+    if (rpc) return questionnaireRpc(route, tables, rpc)
+    const versioned = /^\/rest\/v1\/(questionnaire_versions|sections|questions)$/.exec(
+      url.pathname,
+    )?.[1]
+    if (versioned) return json(route, 200, filtered(url, tables[versioned]!))
+    if (url.pathname === '/rest/v1/questionnaires' && url.searchParams.has('id')) {
+      const [row] = filtered(url, tables.questionnaires!)
+      return row ? json(route, 200, row) : json(route, 406, { code: 'PGRST116' })
+    }
     const table = /^\/rest\/v1\/(cities|brands|locations|categories|questionnaires)$/.exec(
       url.pathname,
     )?.[1]
@@ -448,4 +514,91 @@ function teamTables() {
       },
     ] as (TeamRow & { email: string; agents: number })[],
   }
+}
+
+/** Фильтры PostgREST вида col=eq.x и col=in.(a,b): остальные параметры не фильтруют. */
+function filtered(url: URL, rows: Row[]) {
+  let result = rows
+  for (const [key, value] of url.searchParams) {
+    if (['select', 'order', 'limit'].includes(key)) continue
+    if (value.startsWith('eq.')) {
+      result = result.filter((r) => String(r[key]) === value.slice(3))
+    } else if (value.startsWith('in.(')) {
+      const list = value.slice(4, -1).split(',')
+      result = result.filter((r) => list.includes(String(r[key])))
+    }
+  }
+  return result
+}
+
+/** Действия с опросниками (#13): создать (копией), открыть черновик, назначить брендам. */
+function questionnaireRpc(route: Route, tables: Record<string, Row[]>, rpc: string) {
+  const body = route.request().postDataJSON() as Record<string, unknown>
+  const versions = tables.questionnaire_versions!
+  const copyContent = (from: string, to: string) => {
+    for (const s of tables.sections!.filter((r) => r.version_id === from)) {
+      tables.sections!.push({ ...s, id: `${s.id}-${to}`, version_id: to })
+    }
+    for (const q of tables.questions!.filter((r) => r.version_id === from)) {
+      tables.questions!.push({
+        ...q,
+        id: `${q.id}-${to}`,
+        version_id: to,
+        section_id: `${String(q.section_id)}-${to}`,
+      })
+    }
+  }
+  const assign = (questionnaire: string, brands: string[]) => {
+    const published = versions.some(
+      (v) => v.questionnaire_id === questionnaire && v.status === 'published',
+    )
+    for (const b of tables.brands!) {
+      if (!brands.includes(b.id) || b.questionnaire_id === questionnaire) continue
+      if (published)
+        Object.assign(b, { questionnaire_id: questionnaire, next_questionnaire_id: null })
+      else b.next_questionnaire_id = questionnaire
+    }
+  }
+  if (rpc === 'create_questionnaire') {
+    const name = String(body.name ?? '').trim()
+    if (!name) return json(route, 400, { code: '23514', hint: 'name_required', message: 'x' })
+    const id = `q${tables.questionnaires!.length + 1}`
+    const source = versions.find((v) => v.id === body.source_version)
+    tables.questionnaires!.push({
+      id,
+      name,
+      copied_from_id: source ? source.questionnaire_id : null,
+      created_at: '2026-12-23',
+    })
+    const draft = `${id}-v1`
+    versions.push({
+      id: draft,
+      questionnaire_id: id,
+      number: 1,
+      status: 'draft',
+      published_at: null,
+    })
+    if (source) copyContent(source.id, draft)
+    assign(id, (body.brand_ids as string[]) ?? [])
+    return json(route, 200, id)
+  }
+  if (rpc === 'edit_questionnaire') {
+    const id = String(body.questionnaire)
+    const own = versions.filter((v) => v.questionnaire_id === id)
+    const draft = own.find((v) => v.status === 'draft')
+    if (draft) return json(route, 200, draft.id)
+    const latest = own.reduce((a, b) => (Number(b.number) > Number(a.number) ? b : a))
+    const next = {
+      id: `${id}-v${Number(latest.number) + 1}`,
+      questionnaire_id: id,
+      number: Number(latest.number) + 1,
+      status: 'draft',
+      published_at: null,
+    }
+    versions.push(next)
+    copyContent(latest.id, next.id)
+    return json(route, 200, next.id)
+  }
+  assign(String(body.questionnaire), (body.brand_ids as string[]) ?? [])
+  return route.fulfill({ status: 204 })
 }

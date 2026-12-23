@@ -539,3 +539,48 @@ html:has(.dialog[open]) {
     text-align: center;
   }
 }
+
+/* Флажок: квадрат 22 px, вся строка не ниже 44 px для пальца. */
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+}
+
+.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--teal);
+  cursor: pointer;
+}
+
+.check input:disabled {
+  cursor: default;
+}
+
+.check-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.check {
+  cursor: pointer;
+}
+
+.check-label {
+  font-weight: 500;
+}
+
+.check:has(input:disabled) {
+  cursor: default;
+}
+
+.check .field-hint,
+.check .field-error {
+  margin: 0;
+}

@@ -14,6 +14,11 @@ vi.mock('../lib/catalog', async (original) => ({
   ...(await original<typeof import('../lib/catalog')>()),
   loadCatalog: () => new Promise(() => {}),
 }))
+vi.mock('../lib/questionnaires', async (original) => ({
+  ...(await original<typeof import('../lib/questionnaires')>()),
+  loadQuestionnaires: () => new Promise(() => {}),
+  loadQuestionnaire: () => new Promise(() => {}),
+}))
 vi.mock('../lib/team', async (original) => ({
   ...(await original<typeof import('../lib/team')>()),
   loadAgents: () => new Promise(() => {}),
