@@ -8,6 +8,8 @@ import {
   progress,
   scoreAnswers,
   timeOf,
+  visitDay,
+  visitTimes,
   type AnswerMap,
 } from './visit'
 
@@ -155,4 +157,176 @@ it('ответы для расчёта: вариант, «Неприменимо
       c: answer(null, { note: 'x' }),
     }),
   ).toEqual({ a: { optionId: 'a-3' }, b: { notApplicable: true } })
+})
+
+// ─── Проверка тестировщика (#20, решения #74) ─────────────────────────────────
+
+describe('прогресс: только видимые вопросы (#74, п. 9)', () => {
+  // Цепочка условий: e показывается при «Да» в a, f — при «Да» в e. Обязательное фото и порог
+  // примечания у скрытых вопросов не должны попадать в пропуски.
+  const chain: FullSection[] = [
+    {
+      id: 's1',
+      title: 'Вход',
+      position: 1,
+      questions: [
+        question({ id: 'a' }),
+        question({
+          id: 'e',
+          show_if_question_id: 'a',
+          show_if_option_ids: ['a-3'],
+          photo: 'required',
+          note_required_below: 3,
+        }),
+      ],
+    },
+    {
+      id: 's2',
+      title: 'Детская комната',
+      position: 2,
+      questions: [
+        question({
+          id: 'f',
+          section_id: 's2',
+          show_if_question_id: 'e',
+          show_if_option_ids: ['e-3'],
+        }),
+      ],
+    },
+  ]
+
+  it('ответ скрытого вопроса не входит ни в «X из N», ни в балл', () => {
+    // Агент ответил на e и f, потом передумал в a: оба вопроса снова скрыты.
+    const p = progress(chain, { a: answer('a-0'), e: answer('e-0'), f: answer('f-3') })
+    expect(p.total).toBe(1)
+    expect(p.answered).toBe(1)
+    expect(p.bySection.get('s1')).toMatchObject({ total: 1, unanswered: [], notes: [], photos: [] })
+    expect(p.bySection.get('s2')).toMatchObject({ total: 0, answered: 0, unanswered: [] })
+    expect(p.result.total).toMatchObject({ points: 0, max: 3 })
+    expect(p.result.bySection.s2?.max ?? 0).toBe(0)
+  })
+
+  it('раздел из одних скрытых вопросов не считается незаполненным', () => {
+    const p = progress(chain, { a: answer('a-3'), e: answer('e-0', { note: 'x' }) })
+    expect(continueSection(chain, p.bySection, 's2')).toBeNull()
+  })
+
+  it('цепочка раскрывается по шагам', () => {
+    const p = progress(chain, { a: answer('a-3'), e: answer('e-3') })
+    expect(p.total).toBe(3)
+    expect(p.bySection.get('s2')).toMatchObject({ total: 1, unanswered: ['f'] })
+    expect(p.bySection.get('s1')!.photos).toEqual(['e'])
+  })
+
+  it('«Неприменимо» там, где оно запрещено, ответом не считается', () => {
+    const p = progress(sections, { a: answer(null, { not_applicable: true, note: 'x' }) })
+    expect(p.bySection.get('s1')).toMatchObject({ answered: 0, unanswered: ['a'] })
+  })
+
+  it('«Неприменимо» в режиме «максимум» и «исключить» — оба ответ, баллы по разделу 4', () => {
+    const na: FullSection[] = [
+      {
+        id: 's1',
+        title: 'Зал',
+        position: 1,
+        questions: [
+          question({ id: 'm', not_applicable: 'max' }),
+          question({ id: 'x', not_applicable: 'exclude' }),
+          question({ id: 'y' }),
+        ],
+      },
+    ]
+    const p = progress(na, {
+      m: answer(null, { not_applicable: true }),
+      x: answer(null, { not_applicable: true }),
+      y: answer('y-0', { note: 'x' }),
+    })
+    expect(p.answered).toBe(3)
+    expect(p.result.bySection.s1).toMatchObject({ points: 3, max: 6 })
+  })
+
+  it('штраф ниже порога требует примечание, «Неприменимо» — нет', () => {
+    const penalty = question({
+      id: 'p',
+      note_required_below: 0,
+      not_applicable: 'exclude',
+      question_options: [
+        { id: 'p-0', points: 0, label: 'Нет', position: 1 },
+        { id: 'p-5', points: -5, label: 'Да, штраф', position: 2 },
+      ],
+    })
+    expect(needsNote(penalty, answer('p-5'))).toBe(true)
+    expect(needsNote(penalty, answer('p-0'))).toBe(false)
+    expect(needsNote(penalty, answer(null, { not_applicable: true }))).toBe(false)
+    // Чужой вариант (например, после смены версии) не требует примечания и не роняет расчёт.
+    expect(needsNote(penalty, answer('нет такого'))).toBe(false)
+  })
+
+  it('незаполненное примечание держит раздел открытым для «Продолжить»', () => {
+    const p = progress(sections, {
+      a: answer('a-0'),
+      c: answer('c-3'),
+      d: answer(null, { not_applicable: true }),
+    })
+    expect(p.bySection.get('s1')).toMatchObject({ unanswered: [], notes: ['a'] })
+    expect(continueSection(sections, p.bySection, 's2')?.id).toBe('s1')
+    expect(continueSection(sections, p.bySection, null)?.id).toBe('s1')
+  })
+})
+
+describe('время визита по Бишкеку при другом поясе устройства', () => {
+  const zones = ['America/Los_Angeles', 'Pacific/Kiritimati', 'UTC', 'Asia/Bishkek']
+  const tz = process.env.TZ
+
+  it.each(zones)('пояс устройства %s', (zone) => {
+    process.env.TZ = zone
+    try {
+      // Полночь по Бишкеку — 18:00 UTC предыдущего дня.
+      expect(bishkekTime('2026-12-24', '00:00')).toBe('2026-12-23T18:00:00.000Z')
+      expect(timeOf('2026-12-23T18:00:00Z')).toBe('00:00')
+      expect(timeOf('2026-12-23T17:59:59Z')).toBe('23:59')
+      // Конец месяца, февраль, високосный год.
+      expect(bishkekTime('2027-03-01', '00:30')).toBe('2027-02-28T18:30:00.000Z')
+      expect(bishkekTime('2028-02-29', '05:59')).toBe('2028-02-28T23:59:00.000Z')
+      expect(bishkekTime('2027-01-01', '23:59')).toBe('2027-01-01T17:59:00.000Z')
+      expect(timeOf(bishkekTime('2026-12-16', '07:05'))).toBe('07:05')
+    } finally {
+      process.env.TZ = tz
+    }
+  })
+
+  it('время не в формате ЧЧ:ММ не принимается', () => {
+    for (const bad of ['', '13:5', '13-05', '13:05:00', ' 13:05'])
+      expect(bishkekTime('2026-12-23', bad)).toBeNull()
+  })
+
+  it('пустые поля времени не мешают, приход и уход в одну минуту допустимы', () => {
+    const form = { waiterName: '', guests: null }
+    expect(checkVisitForm({ ...form, startedAt: '', endedAt: '' })).toBeNull()
+    expect(checkVisitForm({ ...form, startedAt: '13:05', endedAt: '' })).toBeNull()
+    expect(checkVisitForm({ ...form, startedAt: '09:59', endedAt: '10:00' })).toBeNull()
+    expect(checkVisitForm({ ...form, startedAt: '10:00', endedAt: '09:59' })).toBe('time_order')
+  })
+})
+
+describe('визит через полночь и запись после полуночи', () => {
+  it('уход после полуночи — следующий день, а не ошибка', () => {
+    const form = { waiterName: '', guests: null }
+    expect(checkVisitForm({ ...form, startedAt: '23:30', endedAt: '00:40' })).toBeNull()
+    expect(visitTimes('2026-12-22', '23:30', '00:40')).toEqual({
+      started: '2026-12-22T17:30:00.000Z',
+      ended: '2026-12-22T18:40:00.000Z',
+    })
+  })
+  it('новый отчёт после полуночи с вечерним временем прихода — вчерашний день', () => {
+    const now = new Date('2026-12-22T18:20:00Z') // 23 декабря, 00:20 по Бишкеку
+    expect(visitDay('21:00', null, now)).toBe('2026-12-22')
+    expect(visitDay('00:10', null, now)).toBe('2026-12-23')
+    expect(visitDay('', null, now)).toBe('2026-12-23')
+  })
+  it('у начатого отчёта день не меняется', () => {
+    expect(visitDay('21:00', '2026-12-20T07:00:00Z', new Date('2026-12-22T18:20:00Z'))).toBe(
+      '2026-12-20',
+    )
+  })
 })

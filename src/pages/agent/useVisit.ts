@@ -9,26 +9,66 @@ export type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
 /** Статусы, в которых агент заполняет опросник (agent_can_edit в базе). */
 export const EDITABLE = ['accepted', 'in_progress', 'returned'] as const
 
+/**
+ * Записи визита живут вне экранов: переход между началом визита, разделами и вопросами
+ * не теряет ни незаконченную запись, ни неудачную. Следующий экран дожидается записей
+ * и показывает неушедшие ответы поверх загруженных с сервера.
+ */
+interface Writes {
+  /** Последняя запись по вопросу: следующая встаёт за ней, старый ответ не перезапишет новый. */
+  queue: Map<string, Promise<void>>
+  /** Ответы, которые не ушли. Последнее значение по вопросу побеждает. */
+  failed: Map<string, Answer>
+  pending: number
+  listeners: Set<(state: SaveState) => void>
+}
+
+const writes = new Map<string, Writes>()
+
+function writesOf(taskId: string): Writes {
+  let entry = writes.get(taskId)
+  if (!entry) {
+    entry = { queue: new Map(), failed: new Map(), pending: 0, listeners: new Set() }
+    writes.set(taskId, entry)
+  }
+  return entry
+}
+
+function stateOf(entry: Writes): SaveState {
+  if (entry.pending > 0) return 'saving'
+  return entry.failed.size > 0 ? 'failed' : 'idle'
+}
+
+/** Только для тестов: забыть записи всех визитов. */
+export function resetVisitWrites() {
+  writes.clear()
+}
+
 /** Визит целиком: загрузка и автосохранение ответов. */
 export function useVisit(taskId: string) {
   const [load, setLoad] = useState<VisitLoad>({ state: 'loading' })
-  const [save, setSave] = useState<SaveState>('idle')
-  // Ответы, которые не ушли: повторяем их по кнопке. Последнее значение по вопросу побеждает.
-  const failed = useRef(new Map<string, Answer>())
-  // Порядок записей по вопросу: старый ответ не должен перезаписать новый.
-  const queue = useRef(new Map<string, Promise<void>>())
-  const pending = useRef(0)
+  const [save, setSave] = useState<SaveState>(() => stateOf(writesOf(taskId)))
   const current = useRef(taskId)
+
+  useEffect(() => {
+    const entry = writesOf(taskId)
+    entry.listeners.add(setSave)
+    return () => {
+      entry.listeners.delete(setSave)
+    }
+  }, [taskId])
 
   const reload = useCallback(async () => {
     current.current = taskId
+    setLoad({ state: 'loading' })
+    const entry = writesOf(taskId)
+    // Сначала дожидаемся записей: иначе сервер вернёт ответы без последних изменений.
+    await Promise.all(entry.queue.values())
     const result = await loadVisit(taskId)
     if (current.current !== taskId) return
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', visit: result.data },
-    )
+    if (result.error) return setLoad({ state: 'error', error: result.error })
+    const answers = { ...result.data.answers, ...Object.fromEntries(entry.failed) }
+    setLoad({ state: 'ready', visit: { ...result.data, answers } })
   }, [taskId])
 
   useEffect(() => {
@@ -36,19 +76,25 @@ export function useVisit(taskId: string) {
     void reload()
   }, [reload])
 
-  const write = useCallback((reportId: string, questionId: string, answer: Answer) => {
-    pending.current += 1
-    setSave('saving')
-    const previous = queue.current.get(questionId) ?? Promise.resolve()
-    const next = previous.then(async () => {
-      const error = await saveAnswer(reportId, questionId, answer)
-      // Неудачу запоминаем, только если после неё не было нового ответа на этот вопрос.
-      if (error && queue.current.get(questionId) === next) failed.current.set(questionId, answer)
-      pending.current -= 1
-      if (pending.current === 0) setSave(failed.current.size > 0 ? 'failed' : 'saved')
-    })
-    queue.current.set(questionId, next)
-  }, [])
+  const write = useCallback(
+    (reportId: string, questionId: string, answer: Answer) => {
+      const entry = writesOf(taskId)
+      entry.failed.delete(questionId)
+      entry.pending += 1
+      entry.listeners.forEach((listener) => listener('saving'))
+      const previous = entry.queue.get(questionId) ?? Promise.resolve()
+      const next: Promise<void> = previous.then(async () => {
+        const error = await saveAnswer(reportId, questionId, answer)
+        // Неудачу запоминаем, только если после неё не было нового ответа на этот вопрос.
+        if (error && entry.queue.get(questionId) === next) entry.failed.set(questionId, answer)
+        entry.pending -= 1
+        const state = stateOf(entry)
+        entry.listeners.forEach((listener) => listener(state === 'idle' ? 'saved' : state))
+      })
+      entry.queue.set(questionId, next)
+    },
+    [taskId],
+  )
 
   /** Поменять ответ: экран обновляется сразу, запись уходит в базу следом. */
   const setAnswer = useCallback(
@@ -59,21 +105,17 @@ export function useVisit(taskId: string) {
         return { state: 'ready', visit: { ...load.visit, answers } }
       })
       if (!persist || load.state !== 'ready' || !load.visit.report) return
-      // Новая запись заменяет неудавшуюся: повторять старую уже не нужно.
-      failed.current.delete(questionId)
       write(load.visit.report.id, questionId, answer)
     },
     [load, write],
   )
 
-  /** Записать ответ как есть (например, примечание после ввода). */
+  /** Записать ответ (например, примечание во время ввода или при уходе с экрана). */
   const persist = useCallback(
-    (questionId: string) => {
+    (questionId: string, answer?: Answer) => {
       if (load.state !== 'ready' || !load.visit.report) return
-      const answer = load.visit.answers[questionId]
-      if (!answer) return
-      failed.current.delete(questionId)
-      write(load.visit.report.id, questionId, answer)
+      const value = answer ?? load.visit.answers[questionId]
+      if (value) write(load.visit.report.id, questionId, value)
     },
     [load, write],
   )
@@ -81,10 +123,9 @@ export function useVisit(taskId: string) {
   const retry = useCallback(() => {
     if (load.state !== 'ready' || !load.visit.report) return
     const report = load.visit.report.id
-    const list = [...failed.current.entries()]
-    failed.current.clear()
-    for (const [questionId, answer] of list) write(report, questionId, answer)
-  }, [load, write])
+    for (const [questionId, answer] of [...writesOf(taskId).failed])
+      write(report, questionId, answer)
+  }, [load, taskId, write])
 
   return { load, reload, save, setAnswer, persist, retry }
 }

@@ -126,9 +126,47 @@ export function timeOf(value: string | null): string {
   }).format(new Date(value))
 }
 
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+
+/** Длительность визита в минутах. Уход раньше прихода — визит через полночь. */
+export function visitMinutes(startedAt: string, endedAt: string): number {
+  const length = minutes(endedAt) - minutes(startedAt)
+  return length >= 0 ? length : length + 24 * 60
+}
+
+/** Визит длиннее — скорее опечатка, чем ночь в заведении. */
+export const MAX_VISIT_MINUTES = 8 * 60
+
 export function checkVisitForm(form: VisitForm): VisitFormProblem | null {
-  if (form.startedAt && form.endedAt && form.endedAt < form.startedAt) return 'time_order'
+  if (
+    form.startedAt &&
+    form.endedAt &&
+    visitMinutes(form.startedAt, form.endedAt) > MAX_VISIT_MINUTES
+  )
+    return 'time_order'
   return null
+}
+
+/**
+ * День визита по Бишкеку. У начатого отчёта — день прихода. У нового — сегодня, а если
+ * время прихода ещё не наступило (вечерний визит вносят после полуночи) — вчера.
+ */
+export function visitDay(startedAt: string, existing: string | null, now: Date): string {
+  if (existing) return bishkekDay(existing)
+  const today = bishkekDay(now)
+  if (!startedAt || startedAt <= timeOf(now.toISOString())) return today
+  const yesterday = new Date(`${today}T12:00:00+06:00`)
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+  return bishkekDay(yesterday)
+}
+
+/** Приход и уход как моменты: уход раньше прихода переносится на следующий день. */
+export function visitTimes(day: string, startedAt: string, endedAt: string) {
+  const started = startedAt ? bishkekTime(day, startedAt) : null
+  let ended = endedAt ? bishkekTime(day, endedAt) : null
+  if (started && ended && endedAt < startedAt)
+    ended = new Date(new Date(ended).getTime() + 24 * 60 * 60 * 1000).toISOString()
+  return { started, ended }
 }
 
 /**
@@ -145,17 +183,16 @@ export async function saveVisit(
     const started = await changeAssignment(visit.task.id, 'start', { request })
     if (started.error) return { error: started.error }
   }
-  const day = visit.report?.visit_started_at
-    ? bishkekDay(visit.report.visit_started_at)
-    : bishkekDay(new Date())
+  const day = visitDay(form.startedAt, visit.report?.visit_started_at ?? null, new Date())
+  const times = visitTimes(day, form.startedAt, form.endedAt)
   const { error } = await getSupabase()
     .from('reports')
     .upsert(
       {
         assignment_id: visit.task.id,
         waiter_name: form.waiterName.trim() || null,
-        visit_started_at: form.startedAt ? bishkekTime(day, form.startedAt) : null,
-        visit_ended_at: form.endedAt ? bishkekTime(day, form.endedAt) : null,
+        visit_started_at: times.started,
+        visit_ended_at: times.ended,
         guests: form.guests,
       },
       { onConflict: 'assignment_id' },

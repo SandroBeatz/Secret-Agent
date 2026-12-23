@@ -14,7 +14,7 @@ test.describe('заполнение опросника', () => {
     await page.getByLabel('Имя официанта').fill('Нурсултан')
     await page.getByLabel('Пришли в').fill('13:05')
     await page.getByLabel('Ушли в').fill('12:00')
-    await expect(page.getByText('Время ухода раньше времени прихода.')).toBeVisible()
+    await expect(page.getByText('Визит длиннее 8 часов: проверьте время прихода и ухода.')).toBeVisible()
     await page.getByLabel('Ушли в').fill('14:20')
     await page.getByText('2', { exact: true }).click()
     await page.getByRole('button', { name: 'Начать опросник' }).click()

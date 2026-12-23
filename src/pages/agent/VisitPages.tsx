@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -154,6 +154,8 @@ function VisitStartForm({ visit }: { visit: Visit }) {
   const [startedAt, setStartedAt] = useState(timeOf(report?.visit_started_at ?? null))
   const [endedAt, setEndedAt] = useState(timeOf(report?.visit_ended_at ?? null))
   const [guests, setGuests] = useState<number | null>(report?.guests ?? null)
+  // Точное число гостей набирается как текст: «1» по пути к «12» не должно превращаться в 5.
+  const [guestsText, setGuestsText] = useState(String(report?.guests ?? 5))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const request = useRef(crypto.randomUUID())
@@ -175,13 +177,9 @@ function VisitStartForm({ visit }: { visit: Visit }) {
     setBusy(false)
     if (result.error)
       return setError(
-        t(
-          result.error === 'network'
-            ? 'visit.errors.network'
-            : result.error === 'forbidden'
-              ? 'visit.errors.notEditable'
-              : 'visit.errors.load',
-        ),
+        result.error === 'forbidden'
+          ? t('visit.errors.notEditable')
+          : t(`assignment.errors.${result.error as 'server'}`),
       )
     void navigate(`/agent/tasks/${visit.task.id}/form`)
   }
@@ -217,7 +215,11 @@ function VisitStartForm({ visit }: { visit: Visit }) {
           value={guestChoice}
           block
           options={GUESTS.map((value) => ({ value, label: value }))}
-          onChange={(value) => setGuests(value === '5+' ? Math.max(guests ?? 0, 5) : Number(value))}
+          onChange={(value) => {
+            const count = value === '5+' ? Math.max(guests ?? 0, 5) : Number(value)
+            setGuests(count)
+            setGuestsText(String(count))
+          }}
         />
         {guests !== null && guests >= 5 && (
           <TextField
@@ -226,11 +228,13 @@ function VisitStartForm({ visit }: { visit: Visit }) {
             inputMode="numeric"
             min={5}
             max={100}
-            value={guests}
+            value={guestsText}
             onChange={(event) => {
+              setGuestsText(event.target.value)
               const value = Math.round(Number(event.target.value))
-              setGuests(Number.isFinite(value) && value >= 5 ? Math.min(value, 100) : 5)
+              if (Number.isFinite(value) && value >= 5) setGuests(Math.min(value, 100))
             }}
+            onBlur={() => setGuestsText(String(guests))}
           />
         )}
       </section>
@@ -475,7 +479,7 @@ function SectionForm({
             code={codes.get(question.category_id) ?? ''}
             answer={visit.answers[question.id]}
             onChange={(answer, options) => setAnswer(question.id, answer, options)}
-            onNoteDone={() => persist(question.id)}
+            onNoteSave={(answer) => persist(question.id, answer)}
           />
         ),
       )}
@@ -501,20 +505,22 @@ function QuestionCard({
   code,
   answer,
   onChange,
-  onNoteDone,
+  onNoteSave,
 }: {
   question: FullQuestion
   number: number
   code: string
   answer: Answer | undefined
   onChange: (answer: Answer, options?: { persist?: boolean }) => void
-  onNoteDone: () => void
+  /** Записать примечание: во время ввода с задержкой, при уходе из поля и с экрана — сразу. */
+  onNoteSave: (answer: Answer) => void
 }) {
   const { t } = useTranslation()
   const titleId = `q-${question.id}`
   const current: Answer = answer ?? { option_id: null, not_applicable: false, note: null }
   const noteMissing = needsNote(question, answer)
   const [noteOpen, setNoteOpen] = useState(!!current.note)
+  const note = useNoteSaver(onNoteSave)
   const options = [...question.question_options].sort((a, b) => a.position - b.position)
   const withLabels = options.some((o) => o.label)
 
@@ -597,10 +603,12 @@ function QuestionCard({
               : undefined
           }
           error={noteMissing ? t('visit.form.noteMissing') : undefined}
-          onChange={(event) =>
-            onChange({ ...current, note: event.target.value }, { persist: false })
-          }
-          onBlur={onNoteDone}
+          onChange={(event) => {
+            const answer = { ...current, note: event.target.value }
+            onChange(answer, { persist: false })
+            note.schedule(answer)
+          }}
+          onBlur={note.flush}
         />
       ) : (
         <Button
@@ -614,4 +622,51 @@ function QuestionCard({
       )}
     </section>
   )
+}
+
+const NOTE_DELAY = 800
+
+/**
+ * Примечание сохраняется, пока его печатают (после паузы), при уходе из поля, при уходе
+ * с экрана и когда страницу прячут (жест «назад», сворачивание): blur в этих случаях
+ * не приходит.
+ */
+function useNoteSaver(save: (answer: Answer) => void) {
+  const pending = useRef<Answer | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const saveRef = useRef(save)
+  useEffect(() => {
+    saveRef.current = save
+  }, [save])
+
+  const flush = useCallback(() => {
+    clearTimeout(timer.current)
+    const answer = pending.current
+    pending.current = null
+    if (answer) saveRef.current(answer)
+  }, [])
+
+  const schedule = useCallback(
+    (answer: Answer) => {
+      pending.current = answer
+      clearTimeout(timer.current)
+      timer.current = setTimeout(flush, NOTE_DELAY)
+    },
+    [flush],
+  )
+
+  useEffect(() => {
+    const hide = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', hide)
+      flush()
+    }
+  }, [flush])
+
+  return { schedule, flush }
 }
