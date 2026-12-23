@@ -6,6 +6,7 @@ import { NotFoundPage } from '../pages/NotFoundPage'
 import { SectionPage } from '../pages/SectionPage'
 import { ShowcasePage } from '../pages/ShowcasePage'
 import { CatalogPage } from '../pages/admin/CatalogPage'
+import { BuilderPage } from '../pages/admin/builder/BuilderPage'
 import { QuestionnairePage } from '../pages/admin/QuestionnairePage'
 import { QuestionnairesPage } from '../pages/admin/QuestionnairesPage'
 import { TeamPage } from '../pages/admin/TeamPage'
@@ -31,7 +32,10 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
 
 /** Вложенные экраны раздела: карточка опросника и т. п. */
 const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
-  admin: [{ path: 'questionnaires/:id', element: <QuestionnairePage /> }],
+  admin: [
+    { path: 'questionnaires/:id', element: <QuestionnairePage /> },
+    { path: 'questionnaires/:id/edit', element: <BuilderPage /> },
+  ],
 }
 
 function roleRoutes(role: Role): RouteObject {

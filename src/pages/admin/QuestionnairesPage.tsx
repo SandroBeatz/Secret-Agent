@@ -15,6 +15,7 @@ import {
   createQuestionnaire,
   editQuestionnaire,
   loadQuestionnaires,
+  builderPath,
   questionnairePath,
   type BrandRef,
   type QuestionnaireError,
@@ -71,7 +72,7 @@ export function QuestionnairesPage() {
     const result = await editQuestionnaire(id)
     setEditing(null)
     if (result.error) return setProblem(result.error)
-    void navigate(questionnairePath(id, result.data))
+    void navigate(builderPath(id))
   }
 
   const ready = load.state === 'ready' ? load : null
@@ -137,7 +138,8 @@ export function QuestionnairesPage() {
                   <QuestionnaireCard
                     questionnaire={q}
                     editing={editing === q.id}
-                    onEdit={() => void edit(q.id)}
+                    // Конструктор работает на компьютере: на телефоне опросник только смотрят.
+                    onEdit={phone ? undefined : () => void edit(q.id)}
                     onCopy={() => open({ kind: 'copy', source: q.id })}
                     onAssign={() => open({ kind: 'assign', id: q.id })}
                   />
@@ -183,7 +185,7 @@ function QuestionnaireCard({
 }: {
   questionnaire: QuestionnaireSummary
   editing: boolean
-  onEdit: () => void
+  onEdit?: () => void
   onCopy: () => void
   onAssign: () => void
 }) {
@@ -230,14 +232,16 @@ function QuestionnaireCard({
         <p className="field-hint">{t('questionnaires.hasDraft', { number: q.draft.number })}</p>
       )}
       <div className="row-wrap q-actions">
-        <Button
-          size="sm"
-          loading={editing}
-          onClick={onEdit}
-          aria-label={t('questionnaires.editLabel', { name: q.name })}
-        >
-          {t('questionnaires.edit')}
-        </Button>
+        {onEdit && (
+          <Button
+            size="sm"
+            loading={editing}
+            onClick={onEdit}
+            aria-label={t('questionnaires.editLabel', { name: q.name })}
+          >
+            {t('questionnaires.edit')}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="secondary"

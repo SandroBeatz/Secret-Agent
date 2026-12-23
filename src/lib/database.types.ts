@@ -1027,6 +1027,10 @@ export type Database = {
       report_assignment: { Args: { report: string }; Returns: string }
       storage_assignment: { Args: { name: string }; Returns: string }
       version_is_readable: { Args: { version: string }; Returns: boolean }
+      save_version_content: {
+        Args: { content: Json; version: string }
+        Returns: undefined
+      }
       team_agents: {
         Args: Record<PropertyKey, never>
         Returns: {
