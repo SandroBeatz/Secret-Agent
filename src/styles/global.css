@@ -2428,3 +2428,125 @@ button.text-link {
     height: 72px;
   }
 }
+
+/* ─── Выплаты и история агента (#26) ──────────────────────────────────────── */
+
+.payouts-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.payouts-cards,
+.history-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.payouts-card p,
+.history-card p,
+.history-confirm p {
+  margin: 0;
+}
+
+.payouts-card-sum,
+.history-card-number {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.payouts-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-inner);
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+  font-weight: 600;
+}
+
+.payouts-check {
+  width: 44px;
+}
+
+/* Флажок в ячейке без видимой подписи: подпись читает экранный диктор. */
+.payouts-check .check-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.payouts-row-sub,
+.payouts-over {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.payouts-row-sub {
+  display: none;
+  overflow-wrap: anywhere;
+}
+
+.payouts-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.payouts-table tfoot th,
+.payouts-table tfoot td {
+  font-weight: 700;
+}
+
+.history-confirm {
+  display: grid;
+  gap: 8px;
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.history-item-main,
+.history-item-side {
+  display: grid;
+  gap: 4px;
+}
+
+.history-item-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.history-item-side {
+  flex: none;
+  justify-items: end;
+}
+
+@media (max-width: 1100px) {
+  .payouts-row-sub {
+    display: block;
+  }
+}
