@@ -391,8 +391,8 @@ select pg_temp.ok(not exists (
   select 1 from server_only_tables
   where has_table_privilege('authenticated', oid, 'select, insert, update, delete')
      or has_table_privilege('anon', oid, 'select, insert, update, delete')
-) and (select count(*) from server_only_tables) = 2,
-  'приглашения и попытки входа по ссылке клиенту недоступны');
+) and (select count(*) from server_only_tables) = 3,
+  'приглашения, попытки входа по ссылке и расход ИИ клиенту недоступны');
 select pg_temp.ok(not exists (
   select 1 from public_tables
   where has_table_privilege('authenticated', oid, 'truncate')
