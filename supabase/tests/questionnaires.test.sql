@@ -283,8 +283,13 @@ select pg_temp.ok((select count(*) from public.questions
 select pg_temp.ok(not exists (
   select 1 from public.questions q
   where q.version_id = :'cond_copy_v1'
-    and (q.id::text like 'd3%' or q.show_if_question_id::text like 'd3%'
-         or exists (select 1 from unnest(q.show_if_option_ids) c (o) where o::text like 'd4%'))),
+    -- Сравниваем с id исходника, а не с префиксом: случайный id может начаться с «d3».
+    and (q.id in (select id from public.questions where version_id = :'cond_v1')
+         or q.show_if_question_id in (select id from public.questions where version_id = :'cond_v1')
+         or exists (select 1 from unnest(q.show_if_option_ids) c (o)
+                    join public.question_options src on src.id = c.o
+                    join public.questions sq on sq.id = src.question_id
+                    where sq.version_id = :'cond_v1'))),
   'в копии нет ссылок на вопросы и варианты исходника');
 -- Порядок вариантов условия сохраняется и указывает на те же по смыслу варианты.
 select pg_temp.ok((
