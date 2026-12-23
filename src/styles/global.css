@@ -1680,3 +1680,225 @@ button.text-link {
   padding: 0;
   border: none;
 }
+
+/* ─── Заполнение опросника агентом (#20) ─────────────────────────────────── */
+
+.visit-header h1 {
+  font-size: 22px;
+}
+
+.visit-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+  min-height: 20px;
+}
+
+.visit-save .btn {
+  min-height: 44px;
+}
+
+.visit-save-saved {
+  color: var(--teal-ink);
+}
+
+.visit-save-failed {
+  color: var(--danger-ink);
+}
+
+.visit-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.visit-summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.visit-total {
+  display: grid;
+  gap: 8px;
+}
+
+.visit-total strong {
+  font-size: 24px;
+}
+
+.visit-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.visit-bar span {
+  display: block;
+  height: 100%;
+  background: var(--teal);
+}
+
+.visit-section-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.visit-section-link {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.visit-section-mark {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  font-weight: 600;
+}
+
+.visit-section-done {
+  background: var(--teal);
+  color: var(--on-teal);
+}
+
+.visit-section-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.visit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.visit-done {
+  margin: 0;
+  font-weight: 600;
+  color: var(--teal-ink);
+}
+
+.visit-question {
+  overflow-wrap: anywhere;
+}
+
+.visit-question-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.visit-question-text {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.visit-na {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.visit-na-on {
+  background: var(--teal-tint);
+  border-color: var(--teal);
+}
+
+.visit-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
+  gap: 8px;
+}
+
+.visit-options-list {
+  grid-template-columns: 1fr;
+}
+
+.visit-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.visit-options-list .visit-option {
+  justify-content: space-between;
+  font-weight: 400;
+}
+
+.visit-option-points {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.visit-option-on {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: var(--on-teal);
+}
+
+.visit-option-on .visit-option-points {
+  color: inherit;
+}
+
+.visit-option:focus-visible,
+.visit-na:focus-visible {
+  outline: 2px solid var(--teal-ink);
+  outline-offset: 2px;
+}
+
+.visit-note-add {
+  justify-self: start;
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+.visit-score {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.visit-score strong {
+  font-size: 24px;
+}

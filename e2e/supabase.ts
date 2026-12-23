@@ -283,6 +283,22 @@ export async function fakeSupabase(page: Page) {
   const plan = planTables()
   const board = boardTables()
   const agentTasks = agentTaskTables()
+  // У задания в работе (g1) визит начат, на первый вопрос есть ответ.
+  const visits: { reports: Row[]; answers: Record<string, unknown>[] } = {
+    reports: [
+      {
+        id: 'r-g1',
+        assignment_id: 'g1',
+        waiter_name: 'Айбек',
+        visit_started_at: '2026-12-20T07:00:00Z',
+        visit_ended_at: null,
+        guests: 2,
+      },
+    ],
+    answers: [
+      { report_id: 'r-g1', question_id: 'x1', option_id: 'o2', not_applicable: false, note: null },
+    ],
+  }
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
     [...Object.values(USERS), DEACTIVATED].map((u) => [u.email, u.password]),
@@ -472,6 +488,41 @@ export async function fakeSupabase(page: Page) {
       target.deadline = `${day}T18:00:00Z`
       return json(route, 200, target)
     }
+    // Отчёт и ответы агента (#20): upsert по заданию и по вопросу.
+    if (url.pathname === '/rest/v1/reports') {
+      const assignment = url.searchParams.get('assignment_id')?.replace('eq.', '')
+      if (request.method() === 'GET') {
+        const row = visits.reports.find((r) => r.assignment_id === assignment)
+        return json(route, 200, row ?? null)
+      }
+      const body = request.postDataJSON() as Row
+      const row = visits.reports.find((r) => r.assignment_id === body.assignment_id)
+      if (row) Object.assign(row, body)
+      else visits.reports.push({ ...body, id: `r-${body.assignment_id as string}` })
+      return route.fulfill({ status: 201 })
+    }
+    if (url.pathname === '/rest/v1/answers') {
+      const report = url.searchParams.get('report_id')?.replace('eq.', '')
+      const question = url.searchParams.get('question_id')?.replace('eq.', '')
+      if (request.method() === 'GET')
+        return json(
+          route,
+          200,
+          visits.answers.filter((x) => x.report_id === report),
+        )
+      if (request.method() === 'DELETE') {
+        visits.answers = visits.answers.filter(
+          (x) => !(x.report_id === report && x.question_id === question),
+        )
+        return route.fulfill({ status: 204 })
+      }
+      const body = request.postDataJSON() as Record<string, unknown>
+      visits.answers = visits.answers.filter(
+        (x) => !(x.report_id === body.report_id && x.question_id === body.question_id),
+      )
+      visits.answers.push(body)
+      return route.fulfill({ status: 201 })
+    }
     if (url.pathname === '/rest/v1/rpc/agent_tasks') {
       const { task } = request.postDataJSON() as { task?: string }
       return json(route, 200, task ? agentTasks.filter((x) => x.id === task) : agentTasks)
@@ -491,7 +542,11 @@ export async function fakeSupabase(page: Page) {
       calls.board.push(body)
       const mine = agentTasks.find((x) => x.id === body.assignment)
       if (mine) {
-        const done: Record<string, string> = { accept: 'accepted', decline: 'declined' }
+        const done: Record<string, string> = {
+          accept: 'accepted',
+          decline: 'declined',
+          start: 'in_progress',
+        }
         mine.status = done[body.action] ?? mine.status
         if (mine.status === 'declined') agentTasks.splice(agentTasks.indexOf(mine), 1)
         return json(route, 200, done[body.action])

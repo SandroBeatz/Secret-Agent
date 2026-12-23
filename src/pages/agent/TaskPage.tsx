@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Badge } from '../../components/Badge'
-import { Button } from '../../components/Button'
+import { Button, ButtonLink } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { lastDay, loadAgentTask, type AgentTask, type AgentTasksError } from '../../lib/agentTasks'
@@ -209,7 +209,16 @@ export function TaskPage() {
           {(task.status === 'accepted' ||
             task.status === 'in_progress' ||
             task.status === 'returned') && (
-            <p className="muted">{t('agentTasks.detail.fillSoon')}</p>
+            <ButtonLink
+              block
+              to={`/agent/tasks/${task.id}/${task.status === 'accepted' ? 'visit' : 'form'}`}
+            >
+              {t(
+                task.status === 'accepted'
+                  ? 'agentTasks.detail.startVisit'
+                  : 'agentTasks.detail.continueVisit',
+              )}
+            </ButtonLink>
           )}
 
           {error && (
