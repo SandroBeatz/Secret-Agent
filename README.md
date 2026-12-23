@@ -63,7 +63,9 @@ npm run dev
 
 - `submit-report` — отправка отчёта агентом: заново проверяет полноту (`src/lib/reportCheck.ts`), считает балл (`src/lib/scoring.ts`) и через `submit_report` в одной транзакции переводит задание к куратору и записывает балл. Эти два модуля импортирует и браузер, поэтому экран и сервер считают одинаково.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite` и `submit-report`. Функции сами проверяют, кто их вызывает.
+- `send-push` — пуши (#28): база вызывает её на каждое новое уведомление, если у получателя есть подписки. Функция проверяет секрет вызова и настройки пушей, отправляет Web Push и удаляет недействительные подписки. Ключи лежат в Supabase Vault: `push_hook_url` (адрес функции), `push_hook_secret`, `vapid_public_key`, `vapid_private_key`. Открытый VAPID-ключ публичный и записан также в `src/lib/push.ts`.
+
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report` и `send-push`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 

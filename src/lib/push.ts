@@ -74,11 +74,12 @@ function ready(): Promise<ServiceWorkerRegistration | null> {
 }
 
 /** Спросить разрешение и подписать устройство. Вызывать только по нажатию кнопки. */
-export async function enablePush(): Promise<'enabled' | 'denied' | 'failed'> {
+export async function enablePush(): Promise<'enabled' | 'denied' | 'failed' | 'dismissed'> {
   if (!supported()) return 'failed'
   const permission = await Notification.requestPermission()
   if (permission === 'denied') return 'denied'
-  if (permission !== 'granted') return 'failed'
+  // Окно разрешения закрыли без ответа: это не ошибка, спросим ещё раз по кнопке.
+  if (permission !== 'granted') return 'dismissed'
   try {
     const registration = await ready()
     if (!registration) return 'failed'
@@ -114,10 +115,13 @@ export async function forgetPush(): Promise<void> {
     if (!supported()) return
     const subscription = await currentSubscription()
     if (!subscription) return
-    await getSupabase().rpc('delete_push_subscription', { endpoint: subscription.endpoint })
-    await subscription.unsubscribe()
+    const { error } = await getSupabase().rpc('delete_push_subscription', {
+      endpoint: subscription.endpoint,
+    })
+    // Без сети подписку браузера оставляем: при следующем входе она перейдёт к вошедшему.
+    if (!error) await subscription.unsubscribe()
   } catch {
-    // Без сети подписка останется на сервере, но при следующем входе перейдёт к вошедшему.
+    // То же: подписка останется и перейдёт к тому, кто войдёт следующим.
   }
 }
 

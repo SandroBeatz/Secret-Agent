@@ -425,3 +425,7 @@ verify_jwt = false
 
 [functions.submit-report]
 verify_jwt = false
+
+# Пуши (#28): вызывает база (триггер notifications_push) с секретом x-push-secret, без JWT.
+[functions.send-push]
+verify_jwt = false

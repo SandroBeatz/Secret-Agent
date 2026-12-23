@@ -36,6 +36,26 @@ test.describe('пуши', () => {
   })
 })
 
+test('отказ в окне разрешения: карточка остаётся и объясняет', async ({ page }) => {
+  await page.addInitScript(() => {
+    const fake = { permission: 'default', requestPermission: async () => 'denied' }
+    fake.requestPermission = async () => {
+      fake.permission = 'denied'
+      return 'denied'
+    }
+    Object.defineProperty(window, 'Notification', { value: fake })
+  })
+  await signInAs(page, 'agent')
+  await page.goto('/agent')
+  const prompt = page.getByRole('region', { name: 'Включите уведомления' })
+  await prompt.getByRole('button', { name: 'Разрешить уведомления' }).click()
+  await expect(
+    prompt.getByText('Уведомления запрещены в настройках браузера.', { exact: false }),
+  ).toBeVisible()
+  await prompt.getByRole('button', { name: 'Понятно' }).click()
+  await expect(prompt).toBeHidden()
+})
+
 test('уведомления запрещены в браузере — объясняем, приглашения нет', async ({ page }) => {
   await signInAs(page, 'agent')
   await page.goto('/agent/profile')
@@ -54,6 +74,7 @@ test.describe('iPhone в Safari', () => {
     await signInAs(page, 'agent')
     await page.goto('/agent')
     const prompt = page.getByRole('region', { name: 'Включите уведомления' })
+    await prompt.getByText('Как добавить на экран «Домой»').click()
     await expect(prompt.getByText('Выберите «На экран Домой»')).toBeVisible()
     await expect(prompt.getByRole('button', { name: 'Разрешить уведомления' })).toBeHidden()
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])

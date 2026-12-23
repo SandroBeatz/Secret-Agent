@@ -62,12 +62,17 @@ function useEnable(refresh: () => void) {
   async function enable() {
     setBusy(true)
     setResult(null)
-    setResult(await enablePush())
+    const answer = await enablePush()
+    setResult(answer === 'dismissed' ? null : answer)
     setBusy(false)
     refresh()
   }
   return { busy, result, enable }
 }
+
+/** Подписка в браузере есть, но сервер её не сохранил: для человека пуши ещё не включены. */
+const effective = (state: PushState, result: Result): PushState =>
+  result === 'failed' && state === 'enabled' ? 'default' : state
 
 /**
  * Приглашение включить пуши (#28). Сначала объясняем зачем, разрешение спрашиваем только по
@@ -75,15 +80,23 @@ function useEnable(refresh: () => void) {
  */
 export function PushPrompt() {
   const { t } = useTranslation()
-  const { state, refresh } = usePushState()
+  const { state: raw, refresh } = usePushState()
   const canInstall = useCanInstall()
   const [hidden, setHidden] = useState(pushLater)
   const { busy, result, enable } = useEnable(refresh)
+  const state = raw && effective(raw, result)
 
   const wanted = state === 'install' || state === 'default' || canInstall
-  if (hidden || state === null || (!wanted && result !== 'enabled')) return null
+  // После нажатия карточка остаётся с ответом: агент видит, что вышло, даже при отказе.
+  if (hidden || state === null || (!wanted && !result)) return null
   if (result === 'enabled' && state === 'enabled') {
     return <ResultNote result={result} />
+  }
+
+  function later() {
+    setPushLater()
+    setHidden(true)
+    document.getElementById('tasks-title')?.focus()
   }
 
   return (
@@ -92,12 +105,18 @@ export function PushPrompt() {
       <p className="muted">
         {t('pushPrompt.text')} {state === 'install' && t('pushPrompt.iosText')}
       </p>
-      {state === 'install' && <IosSteps />}
+      {state === 'install' && (
+        // Шаги свёрнуты: текущее задание остаётся на первом экране.
+        <details className="install-details">
+          <summary>{t('pushPrompt.steps')}</summary>
+          <IosSteps />
+        </details>
+      )}
       <ResultNote result={result} />
       <div className="row">
         {state === 'default' && (
           <Button disabled={busy} onClick={() => void enable()}>
-            {t('pushPrompt.allow')}
+            {busy ? t('pushPrompt.enabling') : t('pushPrompt.allow')}
           </Button>
         )}
         {canInstall && (
@@ -105,14 +124,8 @@ export function PushPrompt() {
             {t('pushPrompt.install')}
           </Button>
         )}
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setPushLater()
-            setHidden(true)
-          }}
-        >
-          {t('pushPrompt.later')}
+        <Button variant="ghost" onClick={later}>
+          {result === 'denied' ? t('pushPrompt.ok') : t('pushPrompt.later')}
         </Button>
       </div>
     </section>
@@ -130,23 +143,25 @@ const DEVICE_TEXT: Record<PushState, string> = {
 /** В настройках: включены ли пуши на этом устройстве, и кнопка, если ещё нет. */
 export function DevicePush() {
   const { t } = useTranslation()
-  const { state, refresh } = usePushState()
+  const { state: raw, refresh } = usePushState()
   const canInstall = useCanInstall()
   const { busy, result, enable } = useEnable(refresh)
+  const state = raw && effective(raw, result)
   if (state === null) return null
   return (
     <div className="stack-tight device-push">
-      <p>
+      <p role="status">
         <strong>{t('pushPrompt.device')}</strong>
         <br />
         <span className="muted">{t(DEVICE_TEXT[state] as 'pushPrompt.deviceOff')}</span>
       </p>
       {state === 'install' && <IosSteps />}
-      {result && result !== 'enabled' && <ResultNote result={result} />}
+      {/* Отказ уже объясняет строка состояния выше. */}
+      {result === 'failed' && <ResultNote result={result} />}
       <div className="row">
         {state === 'default' && (
           <Button variant="secondary" disabled={busy} onClick={() => void enable()}>
-            {t('pushPrompt.allow')}
+            {busy ? t('pushPrompt.enabling') : t('pushPrompt.allow')}
           </Button>
         )}
         {canInstall && (

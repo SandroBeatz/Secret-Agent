@@ -85,7 +85,7 @@ export function createHandler(store: Store, send: Send, secret: string) {
         sent++
       } catch (error) {
         // Подписки больше нет (приложение удалили, разрешение отозвали): забываем её.
-        const status = (error as { statusCode?: number }).statusCode
+        const status = (error as { statusCode?: number } | null | undefined)?.statusCode
         if (status === 404 || status === 410) {
           await store.removeSubscription(subscription.endpoint)
           removed++

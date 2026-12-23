@@ -2876,3 +2876,15 @@ button.text-link {
 .device-push p {
   margin: 0;
 }
+
+.install-details summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--teal-ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.install-details[open] summary {
+  margin-bottom: 8px;
+}

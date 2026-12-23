@@ -31,10 +31,15 @@ begin
   if hook_url is null or hook_secret is null then
     return new;
   end if;
-  execute 'select net.http_post(url := $1, body := $2, headers := $3)'
-    using hook_url,
-      jsonb_build_object('notification_id', new.id),
-      jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', hook_secret);
+  -- Сбой отправки пуша не должен отменять само уведомление и действие, которое его создало.
+  begin
+    execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+      using hook_url,
+        jsonb_build_object('notification_id', new.id),
+        jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', hook_secret);
+  exception when others then
+    raise warning 'Пуш не отправлен: %', sqlerrm;
+  end;
   return new;
 end $$;
 
@@ -50,7 +55,7 @@ begin
      or not exists (select 1 from public.profiles where id = auth.uid() and status = 'active') then
     raise exception 'Нет доступа' using errcode = '42501';
   end if;
-  if nullif(btrim(endpoint), '') is null or endpoint !~ '^https://'
+  if nullif(btrim(endpoint), '') is null or endpoint !~ '^https://[^/\s]+/' or length(endpoint) > 2000
      or nullif(btrim(p256dh), '') is null or nullif(btrim(auth_key), '') is null then
     raise exception 'Неверная подписка' using errcode = '23514', hint = 'invalid_subscription';
   end if;
@@ -59,6 +64,10 @@ begin
   on conflict on constraint push_subscriptions_endpoint_key do update set
     user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth;
 end $$;
+
+-- Подписки пишутся только через save_push_subscription: там проверка адреса и ключей.
+revoke insert on public.push_subscriptions from authenticated;
+drop policy if exists push_insert on public.push_subscriptions;
 
 -- Выход: пуши на это устройство больше не нужны.
 create function public.delete_push_subscription(endpoint text) returns void
