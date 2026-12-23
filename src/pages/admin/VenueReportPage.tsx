@@ -7,6 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { CheckField, TextAreaField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { ErrorState, LoadingState } from '../../components/States'
+import { generateVenueSummary } from '../../lib/venueSummary'
 import { formatDate, formatDateTime, formatMonth, formatPeriod } from '../../lib/format'
 import {
   loadVenueReport,
@@ -77,6 +78,8 @@ export function VenueReportPage() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
   const [confirm, setConfirm] = useState(false)
+  const [ai, setAi] = useState(false)
+  const [aiConfirm, setAiConfirm] = useState(false)
   const [pdf, setPdf] = useState<'open' | 'download' | null>(null)
   const pdfUrl = useRef<string | null>(null)
   useEffect(
@@ -190,6 +193,42 @@ export function VenueReportPage() {
     setNotice({ error: false, text: t('venueReport.sentDone') })
   }
 
+  /** Черновик от ИИ заменяет текст и снимает «Текст проверен»: его надо перечитать. */
+  async function generate() {
+    setAiConfirm(false)
+    if (busy) return
+    // Пока ИИ пишет, экран занят: иначе ответ затёр бы то, что админ ввёл за это время.
+    setBusy(true)
+    setAi(true)
+    setNotice(null)
+    const r = await generateVenueSummary(id)
+    if (r.error) {
+      setAi(false)
+      setBusy(false)
+      return setNotice({ error: true, text: t(`venueReport.ai.errors.${r.error}`) })
+    }
+    const patch: VenuePatch = {
+      summary: r.summary,
+      recommendations: r.recommendations,
+      reviewed: false,
+      status: 'draft',
+    }
+    const error = await saveVenueReport(id, patch)
+    // Не сохранился — в поля не ставим: иначе непроверенный текст ушёл бы при отправке.
+    if (!error) {
+      setTexts((prev) => ({ ...prev, summary: r.summary, recommendations: r.recommendations }))
+      await reload(true)
+    }
+    setAi(false)
+    setBusy(false)
+    setNotice(
+      error
+        ? { error: true, text: t('venueReport.ai.unsaved') }
+        : { error: false, text: t('venueReport.ai.done') },
+    )
+  }
+  const hasText = texts.summary.trim() !== '' || texts.recommendations.trim() !== ''
+
   const monthName = formatMonth(report.month)
   // Что видно в предпросмотре, то и в PDF: с несохранённым текстом.
   const shown: VenueReport = sent
@@ -297,6 +336,26 @@ export function VenueReportPage() {
             <>
               <section className="card stack-tight">
                 <h2>{t('venueReport.textTitle')}</h2>
+                <div className="venue-actions">
+                  <Button
+                    variant="secondary"
+                    aria-disabled={busy || undefined}
+                    aria-describedby="venue-ai-hint"
+                    onClick={() => {
+                      if (busy) return
+                      if (hasText) setAiConfirm(true)
+                      else void generate()
+                    }}
+                  >
+                    <Icon name="sparkle" />
+                    {ai
+                      ? t('venueReport.ai.working')
+                      : t(hasText ? 'venueReport.ai.regenerate' : 'venueReport.ai.generate')}
+                  </Button>
+                </div>
+                <p id="venue-ai-hint" className="muted small">
+                  {t('venueReport.ai.hint')}
+                </p>
                 <TextAreaField
                   label={t('venueReport.summary')}
                   rows={4}
@@ -486,6 +545,22 @@ export function VenueReportPage() {
         </div>
       </div>
 
+      <Dialog
+        open={aiConfirm}
+        onClose={() => setAiConfirm(false)}
+        title={t('venueReport.ai.confirmTitle')}
+        description={t('venueReport.ai.confirmText')}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setAiConfirm(false)}>
+              {t('venueReport.cancel')}
+            </Button>
+            <Button variant="primary" onClick={() => void generate()}>
+              {t('venueReport.ai.confirm')}
+            </Button>
+          </>
+        }
+      />
       <Dialog
         open={confirm}
         onClose={() => setConfirm(false)}

@@ -1378,6 +1378,7 @@ export type Database = {
       }
       venue_report: { Args: { report: string }; Returns: Json }
       venue_report_mark_sent: { Args: { report: string }; Returns: Json }
+      ai_usage_take: { Args: { report: string }; Returns: boolean }
       analytics_location: {
         Args: { location: string; period: string; size?: number }
         Returns: Json
