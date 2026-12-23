@@ -1090,6 +1090,8 @@ export type Database = {
           status: Database["public"]["Enums"]["assignment_status"]
           submitted_at: string | null
           updated_at: string
+          curator_approved_at: string | null
+          admin_returned: boolean
         }[]
       }
       change_assignment: {

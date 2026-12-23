@@ -43,7 +43,7 @@ set local role authenticated;
 set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
 select public.change_assignment((select t1 from t), 'accept');
 select public.change_assignment((select t1 from t), 'start');
-insert into public.reports (assignment_id, review) values ((select t1 from t), 'Хорошо');
+insert into public.reports (assignment_id, review, receipt_amount) values ((select t1 from t), 'Хорошо', 1500);
 insert into public.answers (report_id, question_id, option_id)
 select r.id, q.id, q.o1 from public.reports r, q where r.assignment_id = (select t1 from t);
 select public.change_assignment((select t1 from t), 'submit');
@@ -250,7 +250,7 @@ select public.change_assignment((select t2 from t2), 'assign', null, '30000000-0
 set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000002';
 select public.change_assignment((select t2 from t2), 'accept');
 select public.change_assignment((select t2 from t2), 'start');
-insert into public.reports (assignment_id) values ((select t2 from t2));
+insert into public.reports (assignment_id, receipt_amount) values ((select t2 from t2), 1500);
 reset role;
 select public.submit_report((select t2 from t2), '30000000-0000-0000-0000-000000000002',
   gen_random_uuid(), 1, 6, '{}');

@@ -21,6 +21,8 @@ import {
   loadReview,
   percentOf,
   returnReport,
+  returnToCurator,
+  type ReviewRole,
   type Review,
   type ReviewError,
 } from '../../lib/review'
@@ -35,8 +37,12 @@ type Filter = 'all' | 'low' | 'photos'
 const ACTION_ERRORS = ['invalid_transition', 'forbidden', 'comment_required', 'network'] as const
 type ActionError = (typeof ACTION_ERRORS)[number] | 'server'
 
-/** Экран проверки отчёта куратором (#24): одобрить или вернуть агенту. */
-export function ReviewPage() {
+/**
+ * Экран проверки отчёта: куратор (#24) одобряет или возвращает агенту, админ (#25)
+ * принимает (создаётся выплата) или возвращает куратору.
+ */
+export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
+  const admin = role === 'admin'
   const { t } = useTranslation()
   const { id = '' } = useParams()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
@@ -48,7 +54,7 @@ export function ReviewPage() {
   const [dialogError, setDialogError] = useState<string | null>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
   const [searchParams] = useSearchParams()
-  const back = `/curator/review${searchParams.get('tab') ? `?tab=${searchParams.get('tab')}` : ''}`
+  const back = `/${role}/review${searchParams.get('tab') ? `?tab=${searchParams.get('tab')}` : ''}`
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
   const request = useRef(crypto.randomUUID())
@@ -96,19 +102,21 @@ export function ReviewPage() {
   async function approve() {
     setBusy(true)
     setNotice(null)
-    const result = await approveReport(id, request.current)
+    const result = await approveReport(id, request.current, role)
     setBusy(false)
     if (result.error) return failure(result.error)
     // Повтор номера запроса после потерянного ответа вернёт статус прежнего действия.
-    if (result.status !== 'admin_review') return stale()
-    await finish(t('reviewReport.approved'))
+    if (result.status !== (admin ? 'approved' : 'admin_review')) return stale()
+    await finish(t(admin ? 'adminReview.accepted' : 'reviewReport.approved'))
   }
 
   async function sendReturn(comment: string, picked: string[]) {
     setBusy(true)
     setNotice(null)
     setDialogError(null)
-    const result = await returnReport(id, comment, picked, request.current)
+    const result = admin
+      ? await returnToCurator(id, comment, request.current)
+      : await returnReport(id, comment, picked, request.current)
     setBusy(false)
     if (result.error) {
       // Окно остаётся открытым с текстом: куратор повторит, не набирая заново.
@@ -120,8 +128,8 @@ export function ReviewPage() {
     }
     setReturning(false)
     setDraft('')
-    if (result.status !== 'returned') return stale()
-    await finish(t('reviewReport.returned'))
+    if (result.status !== (admin ? 'curator_review' : 'returned')) return stale()
+    await finish(t(admin ? 'adminReview.returned' : 'reviewReport.returned'))
   }
 
   if (load.state === 'loading') return <LoadingState />
@@ -147,7 +155,7 @@ export function ReviewPage() {
 
   const review = load.review
   const { task, report } = review
-  const canAct = task.status === 'curator_review'
+  const canAct = task.status === (admin ? 'admin_review' : 'curator_review')
   const questions = review.sections.flatMap((s) => s.questions)
   const questionById = new Map(questions.map((q) => [q.id, q]))
 
@@ -161,9 +169,16 @@ export function ReviewPage() {
         </Link>
         <div className="page-title">
           <p className="muted">
-            {report.submitted_at
-              ? t('reviewReport.eyebrow', { date: formatDateTime(report.submitted_at) })
-              : t('nav.review')}
+            {admin && task.curator_approved_at
+              ? t('adminReview.eyebrow', {
+                  date: formatDateTime(task.curator_approved_at),
+                  name: task.curator_name ?? '—',
+                })
+              : admin
+                ? t('adminReview.eyebrowPlain')
+                : report.submitted_at
+                  ? t('reviewReport.eyebrow', { date: formatDateTime(report.submitted_at) })
+                  : t('nav.review')}
           </p>
           <h1 ref={heading} tabIndex={-1}>
             {task.brand_name} · {task.address}
@@ -180,10 +195,10 @@ export function ReviewPage() {
                 setReturning(true)
               }}
             >
-              {t('reviewReport.return')}
+              {t(admin ? 'adminReview.return' : 'reviewReport.return')}
             </Button>
             <Button disabled={busy} onClick={() => void approve()}>
-              {t('reviewReport.approve')}
+              {t(admin ? 'adminReview.accept' : 'reviewReport.approve')}
             </Button>
           </div>
         )}
@@ -197,7 +212,7 @@ export function ReviewPage() {
           {notice.text}
         </p>
       )}
-      {notice?.tone !== 'info' && <StatusNotice review={review} />}
+      {notice?.tone !== 'info' && <StatusNotice review={review} role={role} />}
 
       <div className="review-layout">
         <div className="stack">
@@ -206,7 +221,7 @@ export function ReviewPage() {
             review={review}
             filter={filter}
             onFilter={setFilter}
-            marked={canAct ? marked : null}
+            marked={canAct && !admin ? marked : null}
             onMark={(qid, on) =>
               setMarked((prev) => {
                 const next = new Set(prev)
@@ -231,7 +246,10 @@ export function ReviewPage() {
 
       {returning && (
         <ReturnDialog
-          questions={[...marked].map((qid) => questionById.get(qid)).filter((q) => !!q)}
+          role={role}
+          questions={
+            admin ? [] : [...marked].map((qid) => questionById.get(qid)).filter((q) => !!q)
+          }
           categories={review.categories}
           busy={busy}
           comment={draft}
@@ -248,13 +266,34 @@ export function ReviewPage() {
   )
 }
 
-function StatusNotice({ review }: { review: Review }) {
+function StatusNotice({ review, role }: { review: Review; role: ReviewRole }) {
   const { t } = useTranslation()
   const { task, lastReturn } = review
   const changed = useMemo(
     () => changedSince(review.lastReturn, review.answers, review.photos),
     [review],
   )
+  if (task.status === 'approved')
+    return <p className="auth-notice">{t('adminReview.atApproved')}</p>
+  if (role === 'admin') {
+    if (task.status === 'curator_review' && task.admin_returned && task.return_comment)
+      return (
+        <p className="auth-notice auth-notice-warn">
+          {t('adminReview.atCurator', { comment: task.return_comment })}
+        </p>
+      )
+    if (task.status === 'curator_review')
+      return <p className="auth-notice">{t('adminReview.notYours')}</p>
+    if (task.status === 'returned') return <p className="auth-notice">{t('adminReview.atAgent')}</p>
+    return null
+  }
+  // Админ вернул куратору: решить, принять снова или отправить агенту на доработку.
+  if (task.status === 'curator_review' && task.admin_returned && task.return_comment)
+    return (
+      <p className="auth-notice auth-notice-warn">
+        {t('reviewReport.fromAdmin', { comment: task.return_comment })}
+      </p>
+    )
   if (task.status === 'admin_review')
     return <p className="auth-notice">{t('reviewReport.atAdmin')}</p>
   const comment = task.return_comment ?? lastReturn?.comment
@@ -532,7 +571,11 @@ function History({ review }: { review: Review }) {
         {entries.map((e, index) => (
           <li key={index}>
             <strong>
-              {plain(t)(`reviewReport.historyStatus.${e.to_value}`, { defaultValue: e.to_value })}
+              {e.from_value === 'admin_review' && e.to_value === 'curator_review'
+                ? t('reviewReport.historyAdminReturn')
+                : plain(t)(`reviewReport.historyStatus.${e.to_value}`, {
+                    defaultValue: e.to_value,
+                  })}
             </strong>
             <span className="muted">
               {[e.actor_name, formatDateTime(e.created_at)].filter(Boolean).join(' · ')}
@@ -546,6 +589,7 @@ function History({ review }: { review: Review }) {
 }
 
 function ReturnDialog({
+  role,
   questions,
   categories,
   busy,
@@ -555,6 +599,7 @@ function ReturnDialog({
   onClose,
   onSend,
 }: {
+  role: ReviewRole
   questions: FullQuestion[]
   categories: Review['categories']
   busy: boolean
@@ -565,6 +610,7 @@ function ReturnDialog({
   onSend: (comment: string, picked: string[]) => void
 }) {
   const { t } = useTranslation()
+  const admin = role === 'admin'
   const field = useRef<HTMLTextAreaElement>(null)
   const [picked, setPicked] = useState(() => new Set(questions.map((q) => q.id)))
   const [error, setError] = useState(false)
@@ -573,8 +619,8 @@ function ReturnDialog({
     <Dialog
       open
       onClose={onClose}
-      title={t('reviewReport.returnTitle')}
-      description={t('reviewReport.returnText')}
+      title={t(admin ? 'adminReview.returnTitle' : 'reviewReport.returnTitle')}
+      description={t(admin ? 'adminReview.returnText' : 'reviewReport.returnText')}
       actions={
         <>
           <Button variant="light" onClick={onClose}>
@@ -599,7 +645,7 @@ function ReturnDialog({
       }
     >
       <div className="stack-tight">
-        {questions.length === 0 ? (
+        {admin ? null : questions.length === 0 ? (
           <p className="muted">{t('reviewReport.returnNone')}</p>
         ) : (
           questions.map((q) => (
@@ -619,7 +665,7 @@ function ReturnDialog({
           ))
         )}
         <TextAreaField
-          label={t('reviewReport.returnComment')}
+          label={t(admin ? 'adminReview.returnComment' : 'reviewReport.returnComment')}
           hint={t('reviewReport.returnCommentHint')}
           error={error ? t('reviewReport.returnCommentRequired') : undefined}
           ref={field}

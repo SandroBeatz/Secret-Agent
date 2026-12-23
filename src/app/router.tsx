@@ -35,6 +35,7 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     team: <TeamPage />,
     questionnaires: <QuestionnairesPage />,
     plan: <PlanPage />,
+    review: <ReviewQueuePage role="admin" />,
   },
   curator: { '': <BoardPage />, agents: <AgentsPage />, review: <ReviewQueuePage /> },
   agent: { '': <TasksPage /> },
@@ -45,6 +46,7 @@ const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
   admin: [
     { path: 'questionnaires/:id', element: <QuestionnairePage /> },
     { path: 'questionnaires/:id/edit', element: <BuilderPage /> },
+    { path: 'review/:id', element: <ReviewPage role="admin" /> },
   ],
   curator: [{ path: 'review/:id', element: <ReviewPage /> }],
   agent: [

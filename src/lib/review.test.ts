@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FullQuestion } from './questionnaires'
 import {
+  adminGroup,
   answerPoints,
   changedSince,
   isLow,
@@ -223,5 +224,19 @@ describe('tester: что изменилось — края', () => {
   it('снимок из базы: поле note отсутствует — как null', () => {
     const before = back({ answers: { q1: { option_id: 'o1', not_applicable: false } as never } })
     expect(changedSince(before, { q1: a('o1') }, []).size).toBe(0)
+  })
+})
+
+describe('очередь админа (#25)', () => {
+  it('ждут, приняты, возвращены куратору; остальное у кураторов', () => {
+    expect(adminGroup({ status: 'admin_review' })).toBe('waiting')
+    expect(adminGroup({ status: 'approved' })).toBe('approved')
+    expect(adminGroup({ status: 'curator_review', admin_returned: true })).toBe('returned')
+    expect(adminGroup({ status: 'curator_review', admin_returned: false })).toBeNull()
+    expect(adminGroup({ status: 'returned' })).toBeNull()
+  })
+
+  it('возвращённый админом не считается исправленным агентом', () => {
+    expect(resubmitted({ status: 'curator_review', returns: 1, admin_returned: true })).toBe(false)
   })
 })
