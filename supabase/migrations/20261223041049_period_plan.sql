@@ -18,7 +18,8 @@ create table public.plan_items (
   included boolean not null,
   -- Куратор на этот период; null — ответственный куратор локации.
   curator_id uuid references public.profiles (id) on delete restrict,
-  -- Требования к визиту для этой локации; null — шаблон бренда.
+  -- Требования к визиту, заданные админом; null — не менял: новому заданию шаблон бренда,
+  -- у отправленного остаются его требования (с добавками куратора).
   requirements text[],
   -- Строка изменена после последней отправки: при отправке она перепишет задание.
   changed boolean not null default true,
@@ -205,7 +206,6 @@ language plpgsql security definer set search_path = '' as $$
 declare
   target public.periods;
   row record;
-  loc public.locations;
   curator uuid;
   task uuid;
   sent integer := 0;
