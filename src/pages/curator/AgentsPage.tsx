@@ -64,6 +64,8 @@ export function AgentsPage() {
     const target = opener.current
     requestAnimationFrame(() => {
       if (target?.isConnected) target.focus()
+      // Строка агента ушла из списка (отключили): фокус на выбранную вкладку, а не в начало страницы.
+      else document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
     })
   }
 
