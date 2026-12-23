@@ -34,17 +34,18 @@ const GROUPS: Record<ReviewRole, Group[]> = {
 const groupOf = (role: ReviewRole, item: QueueItem): Group | null =>
   role === 'admin' ? adminGroup(item) : queueGroup(item.status)
 
-type StatusKey = 'admin' | 'returned' | 'fixed' | 'new' | 'adminReturned' | 'atAdmin' | 'approved'
+type StatusKey =
+  'admin' | 'returned' | 'fixed' | 'new' | 'adminReturned' | 'toCurator' | 'atAdmin' | 'approved'
 
 function statusOf(role: ReviewRole, item: QueueItem): { tone: BadgeTone; key: StatusKey } {
   if (role === 'admin') {
     if (item.status === 'approved') return { tone: 'soft', key: 'approved' }
-    if (item.status === 'curator_review') return { tone: 'sand', key: 'adminReturned' }
+    if (item.status === 'curator_review') return { tone: 'sand', key: 'toCurator' }
     return { tone: 'new', key: 'atAdmin' }
   }
   if (item.status === 'admin_review') return { tone: 'soft', key: 'admin' }
   if (item.status === 'returned') return { tone: 'sand', key: 'returned' }
-  if (item.admin_returned) return { tone: 'danger', key: 'adminReturned' }
+  if (item.admin_returned) return { tone: 'sand', key: 'adminReturned' }
   return resubmitted(item) ? { tone: 'sand', key: 'fixed' } : { tone: 'new', key: 'new' }
 }
 
@@ -84,8 +85,20 @@ export function ReviewQueuePage({ role = 'curator' }: { role?: ReviewRole }) {
   const fixed = waiting.filter(resubmitted).length
   const fromAdmin = waiting.filter((i) => i.admin_returned).length
   // Админу: сколько ещё у кураторов, не дошло до него.
-  const atCurators = items.filter((i) => i.status === 'curator_review' && !i.admin_returned).length
+  const curatorItems = items.filter((i) => i.status === 'curator_review' && !i.admin_returned)
+  const atCurators = curatorItems.length
+  const byCurator = [
+    ...curatorItems
+      .reduce(
+        (m, i) => m.set(i.curator_name ?? '—', (m.get(i.curator_name ?? '—') ?? 0) + 1),
+        new Map<string, number>(),
+      )
+      .entries(),
+  ]
   const shown = items.filter((i) => groupOf(role, i) === group)
+  // Админ проверяет по очереди: раньше одобренные — выше.
+  if (role === 'admin' && group === 'waiting')
+    shown.sort((a, b) => (a.curator_approved_at ?? '').localeCompare(b.curator_approved_at ?? ''))
   const q = role === 'admin' ? 'adminQueue' : 'reviewQueue'
 
   return (
@@ -114,8 +127,12 @@ export function ReviewQueuePage({ role = 'curator' }: { role?: ReviewRole }) {
           <section className="card review-summary" aria-label={t('reviewQueue.waiting')}>
             <p className="muted">{t('reviewQueue.waiting')}</p>
             <p className="review-summary-number">{waiting.length}</p>
-            {role === 'admin' && (
-              <p className="muted">{t('adminQueue.atCurators', { count: atCurators })}</p>
+            {role === 'admin' && atCurators > 0 && (
+              <p className="muted">
+                {t('adminQueue.atCurators', { count: atCurators })}
+                {byCurator.length > 0 &&
+                  `: ${byCurator.map(([name, count]) => t('adminQueue.byCurator', { name, count })).join(', ')}`}
+              </p>
             )}
             {role === 'curator' && fixed > 0 && (
               <p className="muted">{t('reviewQueue.fixed', { count: fixed })}</p>
@@ -188,7 +205,9 @@ function QueueTable({
             <th scope="col" className="num wide-only">
               {t('reviewQueue.col.receipt')}
             </th>
-            <th scope="col">{t('reviewQueue.col.status')}</th>
+            <th scope="col" className={admin ? 'review-status-col' : undefined}>
+              {t('reviewQueue.col.status')}
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -206,17 +225,30 @@ function QueueTable({
                     {item.brand_name} · {item.address}
                   </Link>
                   <span className="muted review-row-sub">
-                    {[item.agent_name, when && formatDateTime(when)].filter(Boolean).join(' · ')}
+                    {admin && overLimit(item) && (
+                      <>
+                        <Badge tone="danger">{t('reviewQueue.overLimit')}</Badge>{' '}
+                      </>
+                    )}
+                    {[
+                      item.agent_name,
+                      admin && item.curator_name
+                        ? t('adminQueue.approvedBy', { name: item.curator_name })
+                        : null,
+                      when && formatDateTime(when),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </th>
                 <td className="wide-only">{item.agent_name ?? '—'}</td>
                 {admin && <td className="wide-only">{item.curator_name ?? '—'}</td>}
-                <td className="wide-only">{when ? formatDateTime(when) : '—'}</td>
+                <td className="wide-only review-date">{when ? formatDateTime(when) : '—'}</td>
                 <td className="num">{percent === null ? '—' : `${percent}%`}</td>
                 <td className="num wide-only">
                   {item.receipt_amount === null ? '—' : formatNumber(item.receipt_amount)}
                 </td>
-                <td>
+                <td className={admin ? 'review-status-col' : undefined}>
                   <span className="review-badges">
                     <Badge tone={status.tone}>{t(`reviewQueue.status.${status.key}`)}</Badge>
                     {overLimit(item) && <Badge tone="danger">{t('reviewQueue.overLimit')}</Badge>}

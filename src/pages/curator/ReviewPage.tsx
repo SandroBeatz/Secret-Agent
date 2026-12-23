@@ -174,9 +174,11 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
                   date: formatDateTime(task.curator_approved_at),
                   name: task.curator_name ?? '—',
                 })
-              : report.submitted_at
-                ? t('reviewReport.eyebrow', { date: formatDateTime(report.submitted_at) })
-                : t('nav.review')}
+              : admin
+                ? t('adminReview.eyebrowPlain')
+                : report.submitted_at
+                  ? t('reviewReport.eyebrow', { date: formatDateTime(report.submitted_at) })
+                  : t('nav.review')}
           </p>
           <h1 ref={heading} tabIndex={-1}>
             {task.brand_name} · {task.address}
@@ -280,8 +282,9 @@ function StatusNotice({ review, role }: { review: Review; role: ReviewRole }) {
           {t('adminReview.atCurator', { comment: task.return_comment })}
         </p>
       )
-    if (task.status === 'curator_review' || task.status === 'returned')
+    if (task.status === 'curator_review')
       return <p className="auth-notice">{t('adminReview.notYours')}</p>
+    if (task.status === 'returned') return <p className="auth-notice">{t('adminReview.atAgent')}</p>
     return null
   }
   // Админ вернул куратору: решить, принять снова или отправить агенту на доработку.

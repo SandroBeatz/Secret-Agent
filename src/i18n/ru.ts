@@ -1069,6 +1069,7 @@ export const ru = {
       admin: 'Передан админу',
       returned: 'Возвращён агенту',
       adminReturned: 'Возвращён админом',
+      toCurator: 'Возвращён куратору',
       atAdmin: 'На проверке у вас',
       approved: 'Принят',
     },
@@ -1091,12 +1092,14 @@ export const ru = {
     atCurators_one: 'У кураторов ещё {{count}} отчёт',
     atCurators_few: 'У кураторов ещё {{count}} отчёта',
     atCurators_many: 'У кураторов ещё {{count}} отчётов',
+    byCurator: '{{name}} · {{count}}',
+    approvedBy: 'одобрил {{name}}',
     tabs: {
       waiting: 'Ждут вас · {{count}}',
       approved: 'Приняты · {{count}}',
-      returned: 'Возвращены куратору · {{count}}',
+      returned: 'Возвращены · {{count}}',
     },
-    hint: 'Здесь отчёты, которые куратор уже одобрил. После «Принять» создаётся выплата агенту.',
+    hint: 'Здесь отчёты, которые куратор уже одобрил. После «Принять отчёт» создаётся выплата агенту.',
     empty: {
       waiting: 'Новых отчётов нет',
       waitingText: 'Когда куратор одобрит отчёт, он появится здесь.',
@@ -1192,6 +1195,7 @@ export const ru = {
   },
   adminReview: {
     eyebrow: 'Финальная проверка · одобрил {{name}}, {{date}}',
+    eyebrowPlain: 'Финальная проверка',
     accept: 'Принять отчёт',
     accepted: 'Отчёт принят. Выплата агенту создана.',
     atApproved: 'Отчёт принят, выплата агенту создана.',
@@ -1202,6 +1206,7 @@ export const ru = {
     returned: 'Отчёт возвращён куратору.',
     atCurator: 'Возвращён куратору: «{{comment}}».',
     notYours: 'Отчёт ещё у куратора.',
+    atAgent: 'Отчёт на доработке у агента.',
   },
   returned: {
     title: 'Нужно поправить',

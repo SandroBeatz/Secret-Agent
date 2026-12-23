@@ -2387,9 +2387,21 @@ button.text-link {
   }
 }
 
-@media (max-width: 767px) {
+/* Агент и дата скрыты вместе со столбцами (.wide-only) — показываем их под названием. */
+@media (max-width: 1100px) {
   .review-row-sub {
     display: block;
+  }
+}
+
+.review-date {
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  /* У админа на телефоне статус лишний: вкладка и так говорит, где отчёт (макет MAdminQueue). */
+  .review-status-col {
+    display: none;
   }
 
   /* Решение всегда под рукой: над нижней навигацией, как в макете MCurReview. */

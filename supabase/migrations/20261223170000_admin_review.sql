@@ -78,8 +78,10 @@ begin
   join public.reports rep on rep.assignment_id = a.id
   left join public.profiles ag on ag.id = a.agent_id
   left join public.profiles cu on cu.id = a.curator_id
-  -- Принятые видит только админ: это его вкладка «Приняты».
-  where (a.status in ('curator_review', 'admin_review', 'returned') or (admin and a.status = 'approved'))
+  -- Принятые видит только админ: это его вкладка «Приняты». Только за последние два месяца,
+  -- чтобы список не рос без конца; старые — в реестре выплат и аналитике.
+  where (a.status in ('curator_review', 'admin_review', 'returned')
+         or (admin and a.status = 'approved' and p.ends_on >= (now() at time zone 'Asia/Bishkek')::date - 62))
     and (task is null or a.id = task)
     and (admin or a.curator_id = auth.uid())
   order by rep.submitted_at desc nulls last;
