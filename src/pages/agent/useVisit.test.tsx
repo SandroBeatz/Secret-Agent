@@ -1,267 +1,226 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Answer, Visit, VisitError } from '../../lib/visit'
-import { resetVisitWrites, useVisit } from './useVisit'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentTask } from '../../lib/agentTasks'
+import {
+  cacheVisit,
+  cachedVisit,
+  draftOf,
+  queueAnswer,
+  queueVisit,
+  resetOfflineForTests,
+  setOfflineUser,
+  sync,
+} from '../../lib/offline'
+import { visitRow, type Answer, type Visit, type VisitError } from '../../lib/visit'
+import { useVisit } from './useVisit'
 
-// Автосохранение ответов (#20, решения #74, п. 2): запись по одному вопросу идёт по порядку,
-// неудача видна как «Не сохранено», «Повторить» отправляет последний ответ.
+// Экран визита без сети (#21, решения #76, п. 2, 5, 7): загрузка из кеша, черновик поверх.
 
-const api = vi.hoisted(() => ({ loadVisit: vi.fn(), saveAnswer: vi.fn() }))
+const api = vi.hoisted(() => ({ loadVisit: vi.fn() }))
 vi.mock('../../lib/visit', async (original) => ({
   ...(await original<typeof import('../../lib/visit')>()),
   ...api,
 }))
 
-const visit = (withReport = true): Visit =>
-  ({
-    task: { id: 'g1', status: 'in_progress' },
-    report: withReport
-      ? { id: 'r1', waiter_name: null, visit_started_at: null, visit_ended_at: null, guests: null }
-      : null,
-    sections: [],
-    categories: [],
-    answers: {},
-  }) as unknown as Visit
+const lifecycle = vi.hoisted(() => ({ changeAssignment: vi.fn() }))
+vi.mock('../../lib/assignments', async (original) => ({
+  ...(await original<typeof import('../../lib/assignments')>()),
+  ...lifecycle,
+}))
 
-const pick = (option: string | null, note: string | null = null): Answer => ({
-  option_id: option,
-  not_applicable: false,
-  note,
+const db = vi.hoisted(() => ({
+  /** Пока не null, записи ждут. */
+  gate: null as Promise<void> | null,
+  writes: [] as string[],
+}))
+vi.mock('../../lib/supabase', () => ({
+  getSupabase: () => ({
+    from: (table: string) => ({
+      upsert: () => {
+        db.writes.push(table)
+        const done = (db.gate ?? Promise.resolve()).then(() => ({ error: null }))
+        return Object.assign(done, {
+          select: () => ({
+            single: () => done.then(() => ({ data: { id: 'r-new' }, error: null })),
+          }),
+        })
+      },
+    }),
+  }),
+}))
+
+const task = (status: AgentTask['status'] = 'in_progress') =>
+  ({ id: 'g1', status, questionnaire_version_id: 'v1' }) as AgentTask
+
+const visit = (patch: Partial<Visit> = {}): Visit => ({
+  task: task(),
+  report: { id: 'r1', waiter_name: null, visit_started_at: null, visit_ended_at: null, guests: 2 },
+  sections: [],
+  categories: [],
+  answers: {},
+  ...patch,
 })
 
-/** Ответ базы, который тест отпускает сам: так видно, что идёт одновременно. */
-function deferred() {
-  let resolve!: (value: VisitError | null) => void
-  const promise = new Promise<VisitError | null>((ok) => (resolve = ok))
+const yes: Answer = { option_id: 'o2', not_applicable: false, note: null }
+const no: Answer = { option_id: 'o1', not_applicable: false, note: null }
+
+const online = (value: boolean) =>
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => value })
+
+const fail = (error: VisitError) => ({ data: null, error })
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((ok) => (resolve = ok))
   return { promise, resolve }
 }
 
-const settle = () => act(async () => {})
-
-async function setup(withReport = true) {
-  api.loadVisit.mockResolvedValue({ data: visit(withReport), error: null })
+async function open() {
   const hook = renderHook(() => useVisit('g1'))
-  await waitFor(() => expect(hook.result.current.load.state).toBe('ready'))
+  await waitFor(() => expect(hook.result.current.load.state).not.toBe('loading'))
   return hook
 }
 
-const answersOf = (hook: Awaited<ReturnType<typeof setup>>) => {
+const shown = (hook: Awaited<ReturnType<typeof open>>) => {
   const load = hook.result.current.load
-  return load.state === 'ready' ? load.visit.answers : {}
+  if (load.state !== 'ready') throw new Error(`Визит не загружен: ${load.state}`)
+  return load
 }
 
 beforeEach(() => {
-  resetVisitWrites()
+  resetOfflineForTests()
+  setOfflineUser('agent-1')
+  online(true)
+  db.gate = null
+  db.writes = []
   api.loadVisit.mockReset()
-  api.saveAnswer.mockReset()
-  api.saveAnswer.mockResolvedValue(null)
+  lifecycle.changeAssignment.mockReset()
+  lifecycle.changeAssignment.mockResolvedValue({ status: 'in_progress', error: null })
 })
+afterEach(() => online(true))
 
-describe('useVisit: автосохранение', () => {
-  it('ответ виден сразу и уходит в базу; статус «сохраняется» → «сохранено»', async () => {
-    const save = deferred()
-    api.saveAnswer.mockReturnValueOnce(save.promise)
-    const hook = await setup()
-    expect(hook.result.current.save).toBe('idle')
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    expect(answersOf(hook).q1).toEqual(pick('o1'))
-    expect(hook.result.current.save).toBe('saving')
-    await settle()
-    expect(api.saveAnswer).toHaveBeenCalledWith('r1', 'q1', pick('o1'))
-    await act(async () => save.resolve(null))
-    expect(hook.result.current.save).toBe('saved')
-  })
-
-  it('ввод примечания не пишет в базу на каждую букву, а уход из поля пишет итог', async () => {
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick(null, 'Д'), { persist: false }))
-    act(() => hook.result.current.setAnswer('q1', pick(null, 'Долго'), { persist: false }))
-    expect(api.saveAnswer).not.toHaveBeenCalled()
-    act(() => hook.result.current.persist('q1'))
-    await settle()
-    expect(api.saveAnswer).toHaveBeenCalledTimes(1)
-    expect(api.saveAnswer).toHaveBeenCalledWith('r1', 'q1', pick(null, 'Долго'))
-  })
-
-  it('без отчёта ответы в базу не пишутся', async () => {
-    const hook = await setup(false)
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    act(() => hook.result.current.persist('q1'))
-    await settle()
-    expect(api.saveAnswer).not.toHaveBeenCalled()
-  })
-
-  it('записи одного вопроса идут по очереди: старый ответ не перезаписывает новый', async () => {
-    const first = deferred()
-    const second = deferred()
-    api.saveAnswer.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    act(() => hook.result.current.setAnswer('q1', pick('o2')))
-    await settle()
-    // Вторая запись ждёт первую.
-    expect(api.saveAnswer).toHaveBeenCalledTimes(1)
-    await act(async () => first.resolve(null))
-    expect(api.saveAnswer).toHaveBeenCalledTimes(2)
-    expect(api.saveAnswer.mock.calls.map((c) => (c[2] as Answer).option_id)).toEqual(['o1', 'o2'])
-    expect(hook.result.current.save).toBe('saving')
-    await act(async () => second.resolve(null))
-    expect(hook.result.current.save).toBe('saved')
-    expect(answersOf(hook).q1).toEqual(pick('o2'))
-  })
-
-  it('разные вопросы не ждут друг друга', async () => {
-    const first = deferred()
-    api.saveAnswer.mockReturnValueOnce(first.promise)
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    act(() => hook.result.current.setAnswer('q2', pick('o2')))
-    await settle()
-    expect(api.saveAnswer).toHaveBeenCalledTimes(2)
-    expect(hook.result.current.save).toBe('saving')
-    await act(async () => first.resolve(null))
-    expect(hook.result.current.save).toBe('saved')
-  })
-})
-
-describe('useVisit: «Не сохранено» и «Повторить»', () => {
-  it('неудача видна, ответ на экране остаётся, повтор отправляет его и снимает ошибку', async () => {
-    api.saveAnswer.mockResolvedValueOnce('network')
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    await settle()
-    expect(hook.result.current.save).toBe('failed')
-    expect(answersOf(hook).q1).toEqual(pick('o1'))
-    act(() => hook.result.current.retry())
-    await settle()
-    expect(api.saveAnswer).toHaveBeenCalledTimes(2)
-    expect(api.saveAnswer).toHaveBeenLastCalledWith('r1', 'q1', pick('o1'))
-    expect(hook.result.current.save).toBe('saved')
-  })
-
-  it('повтор снова не удался — снова «Не сохранено», и следующий повтор шлёт ответ ещё раз', async () => {
-    api.saveAnswer.mockResolvedValueOnce('network').mockResolvedValueOnce('network')
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    await settle()
-    act(() => hook.result.current.retry())
-    await settle()
-    expect(hook.result.current.save).toBe('failed')
-    act(() => hook.result.current.retry())
-    await settle()
-    expect(api.saveAnswer).toHaveBeenCalledTimes(3)
-    expect(hook.result.current.save).toBe('saved')
-  })
-
-  it('удачная запись другого вопроса не скрывает несохранённый ответ', async () => {
-    api.saveAnswer.mockResolvedValueOnce('network')
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    await settle()
-    act(() => hook.result.current.setAnswer('q2', pick('o2')))
-    await settle()
-    expect(hook.result.current.save).toBe('failed')
-    act(() => hook.result.current.retry())
-    await settle()
-    // Повторяется только несохранённый вопрос.
-    expect(api.saveAnswer.mock.calls.map((c) => c[1])).toEqual(['q1', 'q2', 'q1'])
-    expect(hook.result.current.save).toBe('saved')
-  })
-
-  it('новый ответ на тот же вопрос заменяет несохранённый: повтор не шлёт старый', async () => {
-    api.saveAnswer.mockResolvedValueOnce('network')
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    await settle()
-    act(() => hook.result.current.setAnswer('q1', pick('o2')))
-    await settle()
-    expect(hook.result.current.save).toBe('saved')
-    act(() => hook.result.current.retry())
-    await settle()
-    expect(api.saveAnswer.mock.calls.map((c) => (c[2] as Answer).option_id)).toEqual(['o1', 'o2'])
-  })
-
-  it('старая запись упала, а новая по тому же вопросу прошла — ошибки нет', async () => {
-    const first = deferred()
-    api.saveAnswer.mockReturnValueOnce(first.promise)
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    act(() => hook.result.current.setAnswer('q1', pick('o2')))
-    await act(async () => first.resolve('network'))
-    await settle()
-    expect(hook.result.current.save).toBe('saved')
-    act(() => hook.result.current.retry())
-    await settle()
-    expect(api.saveAnswer).toHaveBeenCalledTimes(2)
-  })
-
-  it('снятый ответ, который не удалось удалить, повтор удаляет (пустой ответ)', async () => {
-    api.saveAnswer.mockResolvedValueOnce(null).mockResolvedValueOnce('network')
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    await settle()
-    act(() => hook.result.current.setAnswer('q1', pick(null)))
-    await settle()
-    expect(hook.result.current.save).toBe('failed')
-    act(() => hook.result.current.retry())
-    await settle()
-    expect(api.saveAnswer).toHaveBeenLastCalledWith('r1', 'q1', pick(null))
-    expect(hook.result.current.save).toBe('saved')
-  })
-
-  it('«Не сохранено» и «Повторить» переживают переход на другой экран визита', async () => {
-    api.saveAnswer.mockResolvedValueOnce('network')
-    const first = await setup()
-    act(() => first.result.current.setAnswer('q1', pick('o1')))
-    await settle()
-    first.unmount()
-    // Сервер не знает об ответе, но следующий экран показывает его поверх загруженного.
-    const second = await setup()
-    expect(second.result.current.save).toBe('failed')
-    expect(answersOf(second).q1).toEqual(pick('o1'))
-    act(() => second.result.current.retry())
-    await settle()
-    expect(api.saveAnswer).toHaveBeenLastCalledWith('r1', 'q1', pick('o1'))
-    expect(second.result.current.save).toBe('saved')
-  })
-})
-
-describe('useVisit: переход между экранами', () => {
-  it('следующий экран дожидается незаконченной записи и только потом читает отчёт', async () => {
-    const save = deferred()
-    api.saveAnswer.mockReturnValueOnce(save.promise)
-    const first = await setup()
-    act(() => first.result.current.setAnswer('q1', pick('o1')))
-    await settle()
-    first.unmount()
-    api.loadVisit.mockClear()
-    const second = renderHook(() => useVisit('g1'))
-    await settle()
-    expect(second.result.current.save).toBe('saving')
+describe('useVisit без сети (tester)', () => {
+  it('телефон без сети: визит из кеша с черновиком, к серверу не идём', async () => {
+    cacheVisit(visit({ answers: { x1: no, x2: no } }))
+    online(false)
+    queueAnswer('g1', 'x1', yes)
+    const hook = await open()
     expect(api.loadVisit).not.toHaveBeenCalled()
-    await act(async () => save.resolve(null))
-    await waitFor(() => expect(second.result.current.load.state).toBe('ready'))
+    expect(shown(hook)).toMatchObject({ offline: true, visit: { answers: { x1: yes, x2: no } } })
+    expect(hook.result.current.online).toBe(false)
+    expect(hook.result.current.save).toBe('local')
+  })
+
+  it('сеть «есть», но загрузка оборвалась: визит из кеша с черновиком', async () => {
+    cacheVisit(visit())
+    online(false)
+    queueAnswer('g1', 'x1', yes)
+    await sync('g1')
+    online(true)
+    api.loadVisit.mockResolvedValue(fail('network'))
+    const hook = await open()
     expect(api.loadVisit).toHaveBeenCalledTimes(1)
-    expect(second.result.current.save).toBe('saved')
+    expect(shown(hook)).toMatchObject({ offline: true, visit: { answers: { x1: yes } } })
   })
 
-  it('записи разных заданий не смешиваются', async () => {
-    api.saveAnswer.mockResolvedValueOnce('network')
-    const hook = await setup()
-    act(() => hook.result.current.setAnswer('q1', pick('o1')))
-    await settle()
+  it('без сети и без кеша: ошибка «нет сети»', async () => {
+    online(false)
+    api.loadVisit.mockResolvedValue(fail('network'))
+    const hook = await open()
+    expect(hook.result.current.load).toEqual({ state: 'error', error: 'network' })
+  })
+
+  it('отказ сервера — не сеть: кеш не подставляется', async () => {
+    cacheVisit(visit())
+    api.loadVisit.mockResolvedValue(fail('forbidden'))
+    const hook = await open()
+    expect(hook.result.current.load).toEqual({ state: 'error', error: 'forbidden' })
+  })
+
+  it('с сетью: ответ сервера ложится в кеш, черновик поверх', async () => {
+    online(false)
+    queueAnswer('g1', 'x1', yes)
+    await sync('g1')
+    online(true)
+    // Черновик уйдёт при загрузке; держим запись, чтобы увидеть наложение.
+    db.gate = new Promise(() => {})
+    api.loadVisit.mockResolvedValue({ data: visit({ answers: { x1: no, x2: no } }), error: null })
+    const hook = await open()
+    expect(shown(hook)).toMatchObject({ offline: false, visit: { answers: { x1: yes, x2: no } } })
+    expect(cachedVisit('g1')!.answers).toEqual({ x1: no, x2: no })
+  })
+
+  it('ответ без сети: виден сразу, лежит в черновике и переживает закрытие экрана', async () => {
+    cacheVisit(visit())
+    online(false)
+    const hook = await open()
+    act(() => hook.result.current.setAnswer('x1', yes))
+    expect(shown(hook).visit.answers.x1).toEqual(yes)
+    expect(draftOf('g1').answers.x1?.answer).toEqual(yes)
     hook.unmount()
-    api.loadVisit.mockResolvedValue({ data: visit(), error: null })
-    const other = renderHook(() => useVisit('g2'))
-    await waitFor(() => expect(other.result.current.load.state).toBe('ready'))
-    expect(other.result.current.save).toBe('idle')
-    expect(answersOf(other as never).q1).toBeUndefined()
+    const again = await open()
+    expect(shown(again).visit.answers.x1).toEqual(yes)
+    expect(again.result.current.save).toBe('local')
   })
 
-  it('примечание можно записать явным значением, не дожидаясь перерисовки', async () => {
-    const hook = await setup()
-    act(() => hook.result.current.persist('q1', pick(null, 'Долго ждали')))
-    await settle()
-    expect(api.saveAnswer).toHaveBeenCalledWith('r1', 'q1', pick(null, 'Долго ждали'))
+  it('примечание при вводе не пишется в черновик, уход из поля — пишется', async () => {
+    cacheVisit(visit())
+    online(false)
+    const hook = await open()
+    act(() => hook.result.current.setAnswer('x1', { ...yes, note: 'Д' }, { persist: false }))
+    expect(draftOf('g1').answers.x1).toBeUndefined()
+    act(() => hook.result.current.persist('x1', { ...yes, note: 'Долго' }))
+    expect(draftOf('g1').answers.x1?.answer.note).toBe('Долго')
+  })
+
+  it('начатый без сети визит открывается «в работе» с отчётом из черновика', async () => {
+    const accepted = visit({ task: task('accepted'), report: null })
+    cacheVisit(accepted)
+    online(false)
+    queueVisit(
+      accepted,
+      visitRow(null, { waiterName: 'Официант', startedAt: '10:00', endedAt: '', guests: 2 }),
+    )
+    const hook = await open()
+    expect(shown(hook).visit.task.status).toBe('in_progress')
+    expect(shown(hook).visit.report).toMatchObject({ waiter_name: 'Официант', guests: 2 })
+  })
+})
+
+describe('useVisit: загрузка во время отправки (tester)', () => {
+  // Следующий экран читает сервер, пока предыдущий ещё отправляет. Снимок сервера сделан
+  // до записи, а черновик к его приходу уже стёрт: отправленное не должно пропасть с экрана.
+
+  it('ответ отправлен, пока шла загрузка: на экране он есть', async () => {
+    cacheVisit(visit())
+    const loading = deferred<{ data: Visit; error: null }>()
+    api.loadVisit.mockReturnValue(loading.promise)
+    const hook = renderHook(() => useVisit('g1'))
+    await waitFor(() => expect(api.loadVisit).toHaveBeenCalled())
+    queueAnswer('g1', 'x1', yes)
+    await sync('g1')
+    expect(draftOf('g1').answers).toEqual({})
+    // Снимок сделан до записи ответа.
+    await act(async () => loading.resolve({ data: visit(), error: null }))
+    expect(shown(hook).visit.answers.x1).toEqual(yes)
+  })
+
+  // Ошибка: начало визита записано, пока экран разделов грузился; снимок сервера без отчёта,
+  // черновик уже пуст — экран считает визит не начатым и отправляет обратно на форму начала.
+  it('начало визита отправлено, пока шла загрузка: отчёт на экране есть', async () => {
+    const accepted = visit({ task: task('accepted'), report: null })
+    cacheVisit(accepted)
+    const loading = deferred<{ data: Visit; error: null }>()
+    api.loadVisit.mockReturnValue(loading.promise)
+    const hook = renderHook(() => useVisit('g1'))
+    await waitFor(() => expect(api.loadVisit).toHaveBeenCalled())
+    queueVisit(
+      accepted,
+      visitRow(null, { waiterName: 'Официант', startedAt: '10:00', endedAt: '', guests: 2 }),
+    )
+    await sync('g1')
+    expect(draftOf('g1').visit).toBeUndefined()
+    await act(async () => loading.resolve({ data: accepted, error: null }))
+    expect(shown(hook).visit.report).toMatchObject({ id: 'r-new', waiter_name: 'Официант' })
   })
 })

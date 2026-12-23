@@ -1,5 +1,6 @@
 import { loadAgentTask, type AgentTask } from './agentTasks'
-import { changeAssignment, type AssignmentError } from './assignments'
+import type { AssignmentError } from './assignments'
+import type { VisitRow } from './offline'
 import { bishkekDay } from './format'
 import {
   loadVersionContent,
@@ -174,35 +175,20 @@ export function visitTimes(day: string, startedAt: string, endedAt: string) {
   return { started, ended }
 }
 
-/**
- * Начать визит или поправить его данные: принятое задание переходит «в работу»,
- * отчёт создаётся (или обновляется). День визита — день прихода по Бишкеку, если отчёт
- * уже есть, иначе сегодняшний.
- */
-export async function saveVisit(
-  visit: Pick<Visit, 'task' | 'report'>,
+/** Начало визита в виде строки отчёта. День считается сейчас, а отправка может быть позже. */
+export function visitRow(
+  report: VisitReport | null,
   form: VisitForm,
-  request: string,
-): Promise<{ error: VisitError | null }> {
-  if (visit.task.status === 'accepted') {
-    const started = await changeAssignment(visit.task.id, 'start', { request })
-    if (started.error) return { error: started.error }
-  }
-  const day = visitDay(form.startedAt, visit.report?.visit_started_at ?? null, new Date())
+  now: Date = new Date(),
+): VisitRow {
+  const day = visitDay(form.startedAt, report?.visit_started_at ?? null, now)
   const times = visitTimes(day, form.startedAt, form.endedAt)
-  const { error } = await getSupabase()
-    .from('reports')
-    .upsert(
-      {
-        assignment_id: visit.task.id,
-        waiter_name: form.waiterName.trim() || null,
-        visit_started_at: times.started,
-        visit_ended_at: times.ended,
-        guests: form.guests,
-      },
-      { onConflict: 'assignment_id' },
-    )
-  return { error: error ? visitError(error) : null }
+  return {
+    waiter_name: form.waiterName.trim() || null,
+    visit_started_at: times.started,
+    visit_ended_at: times.ended,
+    guests: form.guests,
+  }
 }
 
 /** Сохранить ответ на вопрос. Пустой ответ (без варианта, «Неприменимо» и примечания) удаляется. */

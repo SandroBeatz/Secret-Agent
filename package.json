@@ -50,7 +50,9 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.77.0",
     "vite": "^8.4.5",
-    "vitest": "^5.1.2"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1"
   },
   "overrides": {
     "playwright-core": "1.63.0"

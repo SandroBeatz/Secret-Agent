@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentTask } from './agentTasks'
-import { saveAnswer, saveVisit, type VisitReport } from './visit'
+import { saveAnswer } from './visit'
 
 // Запись визита и ответов (#20, решения #74, п. 3, 4, 6): что именно уходит в базу.
 
@@ -48,23 +47,6 @@ vi.mock('./supabase', () => ({
   }),
 }))
 
-const task = (status: AgentTask['status']) => ({ id: 'g1', status }) as AgentTask
-const report = (patch: Partial<VisitReport> = {}): VisitReport => ({
-  id: 'r1',
-  waiter_name: null,
-  visit_started_at: null,
-  visit_ended_at: null,
-  guests: null,
-  ...patch,
-})
-const form = (patch = {}) => ({
-  waiterName: '',
-  startedAt: '',
-  endedAt: '',
-  guests: null,
-  ...patch,
-})
-
 beforeEach(() => {
   db.calls = []
   db.error = null
@@ -73,140 +55,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
-})
-
-describe('saveVisit', () => {
-  it('принятое задание сначала переводится «в работу», потом отчёт upsert по заданию', async () => {
-    // 14:00 по Бишкеку: приход в 13:05 уже наступил — день сегодняшний.
-    vi.useFakeTimers({ now: new Date('2026-12-23T08:00:00Z'), toFake: ['Date'] })
-    const result = await saveVisit(
-      { task: task('accepted'), report: null },
-      form({ waiterName: '  Официант  ', startedAt: '13:05', endedAt: '14:10', guests: 2 }),
-      'req-1',
-    )
-    expect(result.error).toBeNull()
-    expect(lifecycle.changeAssignment).toHaveBeenCalledWith('g1', 'start', { request: 'req-1' })
-    expect(db.calls).toEqual([
-      {
-        table: 'reports',
-        op: 'upsert',
-        values: {
-          assignment_id: 'g1',
-          waiter_name: 'Официант',
-          visit_started_at: '2026-12-23T07:05:00.000Z',
-          visit_ended_at: '2026-12-23T08:10:00.000Z',
-          guests: 2,
-        },
-        options: { onConflict: 'assignment_id' },
-        filters: [],
-      },
-    ])
-  })
-
-  it('не удалось начать визит — отчёт не пишется', async () => {
-    lifecycle.changeAssignment.mockResolvedValue({ status: null, error: 'deadline_passed' })
-    const result = await saveVisit({ task: task('accepted'), report: null }, form(), 'req-1')
-    expect(result.error).toBe('deadline_passed')
-    expect(db.calls).toEqual([])
-  })
-
-  it.each(['in_progress', 'returned'] as const)(
-    'из статуса %s визит не начинается заново',
-    async (status) => {
-      await saveVisit({ task: task(status), report: report() }, form(), 'req-1')
-      expect(lifecycle.changeAssignment).not.toHaveBeenCalled()
-      expect(db.calls).toHaveLength(1)
-    },
-  )
-
-  it('пустые поля уходят как null: начало визита не обязательно заполнять целиком (#74, п. 3)', async () => {
-    await saveVisit({ task: task('in_progress'), report: null }, form({ waiterName: '   ' }), 'r')
-    expect(db.calls[0]!.values).toMatchObject({
-      waiter_name: null,
-      visit_started_at: null,
-      visit_ended_at: null,
-      guests: null,
-    })
-  })
-
-  it('новый отчёт после полуночи по Бишкеку — новый день, хотя на устройстве ещё вчера', async () => {
-    const tz = process.env.TZ
-    process.env.TZ = 'America/Los_Angeles'
-    // 00:30 24 декабря в Бишкеке = 23 декабря на устройстве.
-    vi.useFakeTimers({ now: new Date('2026-12-23T18:30:00Z'), toFake: ['Date'] })
-    try {
-      await saveVisit(
-        { task: task('in_progress'), report: null },
-        form({ startedAt: '00:10' }),
-        'r',
-      )
-      expect(db.calls[0]!.values).toMatchObject({ visit_started_at: '2026-12-23T18:10:00.000Z' })
-    } finally {
-      process.env.TZ = tz
-    }
-  })
-
-  it('вечерний визит, внесённый после полуночи, через полночь: приход вчера, уход сегодня', async () => {
-    const tz = process.env.TZ
-    process.env.TZ = 'Europe/Moscow'
-    // 00:50 24 декабря по Бишкеку.
-    vi.useFakeTimers({ now: new Date('2026-12-23T18:50:00Z'), toFake: ['Date'] })
-    try {
-      await saveVisit(
-        { task: task('in_progress'), report: null },
-        form({ startedAt: '23:10', endedAt: '00:40' }),
-        'r',
-      )
-      expect(db.calls[0]!.values).toMatchObject({
-        visit_started_at: '2026-12-23T17:10:00.000Z',
-        visit_ended_at: '2026-12-23T18:40:00.000Z',
-      })
-    } finally {
-      process.env.TZ = tz
-    }
-  })
-
-  it('конец февраля: визит через полночь переходит на 1 марта', async () => {
-    vi.useFakeTimers({ now: new Date('2027-03-01T08:00:00Z'), toFake: ['Date'] })
-    await saveVisit(
-      { task: task('returned'), report: report({ visit_started_at: '2027-02-28T16:00:00Z' }) },
-      form({ startedAt: '22:00', endedAt: '01:15' }),
-      'r',
-    )
-    expect(db.calls[0]!.values).toMatchObject({
-      visit_started_at: '2027-02-28T16:00:00.000Z',
-      visit_ended_at: '2027-02-28T19:15:00.000Z',
-    })
-  })
-
-  it('правка визита сохраняет день прихода по Бишкеку, а не сегодняшний (#74, п. 4)', async () => {
-    // Пришёл в 01:30 21 декабря по Бишкеку (по UTC это ещё 20-е), правит 23-го.
-    vi.useFakeTimers({ now: new Date('2026-12-23T07:00:00Z'), toFake: ['Date'] })
-    await saveVisit(
-      { task: task('returned'), report: report({ visit_started_at: '2026-12-20T19:30:00Z' }) },
-      form({ startedAt: '01:30', endedAt: '02:45' }),
-      'r',
-    )
-    expect(db.calls[0]!.values).toMatchObject({
-      visit_started_at: '2026-12-20T19:30:00.000Z',
-      visit_ended_at: '2026-12-20T20:45:00.000Z',
-    })
-  })
-
-  it('ошибки базы переводятся для экрана', async () => {
-    db.error = { code: '42501', message: 'new row violates row-level security policy' }
-    expect((await saveVisit({ task: task('in_progress'), report: null }, form(), 'r')).error).toBe(
-      'forbidden',
-    )
-    db.error = { message: 'TypeError: Failed to fetch' }
-    expect((await saveVisit({ task: task('in_progress'), report: null }, form(), 'r')).error).toBe(
-      'network',
-    )
-    db.error = { code: '23514', message: 'check' }
-    expect((await saveVisit({ task: task('in_progress'), report: null }, form(), 'r')).error).toBe(
-      'server',
-    )
-  })
 })
 
 describe('saveAnswer', () => {

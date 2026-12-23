@@ -1,5 +1,6 @@
 import type { AssignmentStatus } from './assignments'
 import { bishkekDay, formatDateTime, formatDay } from './format'
+import { cacheTasks, cachedTasks, isOffline, tasksWithDrafts } from './offline'
 import { getSupabase } from './supabase'
 
 // Задания агента (#19): список, карточка, принятие и отказ. Статусы меняет
@@ -133,15 +134,33 @@ export function agentTasksError(error: DbError): AgentTasksError {
 
 type Result<T> = { data: T; error: null } | { data: null; error: AgentTasksError }
 
-export async function loadAgentTasks(): Promise<Result<AgentTask[]>> {
+export async function loadAgentTasks(): Promise<Result<AgentTask[]> & { offline?: boolean }> {
+  const saved = isOffline() ? cachedTasks() : null
+  if (saved) return { data: tasksWithDrafts(saved), error: null, offline: true }
   const { data, error } = await getSupabase().rpc('agent_tasks', {})
-  if (error) return { data: null, error: agentTasksError(error) }
-  return { data: (data ?? []) as AgentTask[], error: null }
+  if (error) {
+    const failure = agentTasksError(error)
+    // Без сети — список, сохранённый на телефоне в прошлый раз (#21).
+    const cached = failure === 'network' ? cachedTasks() : null
+    if (cached) return { data: tasksWithDrafts(cached), error: null, offline: true }
+    return { data: null, error: failure }
+  }
+  const tasks = (data ?? []) as AgentTask[]
+  cacheTasks(tasks)
+  return { data: tasksWithDrafts(tasks), error: null }
 }
 
 /** Одно задание. null — его нет у этого агента (отказался, отменили, чужое). */
 export async function loadAgentTask(id: string): Promise<Result<AgentTask | null>> {
+  const saved = isOffline() ? cachedTasks() : null
+  if (saved) return { data: tasksWithDrafts(saved).find((t) => t.id === id) ?? null, error: null }
   const { data, error } = await getSupabase().rpc('agent_tasks', { task: id })
-  if (error) return { data: null, error: agentTasksError(error) }
-  return { data: ((data ?? []) as AgentTask[])[0] ?? null, error: null }
+  if (error) {
+    const failure = agentTasksError(error)
+    const cached = failure === 'network' ? cachedTasks() : null
+    if (cached)
+      return { data: tasksWithDrafts(cached).find((t) => t.id === id) ?? null, error: null }
+    return { data: null, error: failure }
+  }
+  return { data: tasksWithDrafts((data ?? []) as AgentTask[])[0] ?? null, error: null }
 }

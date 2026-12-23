@@ -13,6 +13,8 @@ export default defineConfig({
     locale: 'ru-RU',
     timezoneId: 'Asia/Bishkek',
     trace: 'retain-on-failure',
+    // Service worker (#21) не пускает запросы мимо page.route: включаем его только в тесте офлайна.
+    serviceWorkers: 'block',
     // Нужен, только если установленный Chromium не совпадает с версией Playwright.
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined },
   },

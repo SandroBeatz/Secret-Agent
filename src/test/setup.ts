@@ -4,6 +4,8 @@ import { afterEach } from 'vitest'
 import '../i18n'
 
 afterEach(cleanup)
+// Офлайн-кеш, черновики и запомненный аккаунт не переходят из теста в тест.
+afterEach(() => localStorage.clear())
 
 // В jsdom у <dialog> нет showModal и close. Ведём себя как браузер: close шлёт событие close.
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {

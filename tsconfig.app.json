@@ -3,7 +3,7 @@
     "tsBuildInfoFile": "./node_modules/.tmp/app.tsbuildinfo",
     "target": "ES2023",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"],
+    "types": ["vite/client", "vite-plugin-pwa/react"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "moduleDetection": "force",
