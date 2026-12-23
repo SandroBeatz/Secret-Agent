@@ -216,6 +216,8 @@ export function DashboardPage() {
           aria-busy={load.refreshing || undefined}
         >
           <Dashboard
+            // Новые фильтры — свёрнутый заново рейтинг.
+            key={`${period}|${city}|${brand}`}
             data={load.data}
             filtered={filtered}
             view={params.get('view') === 'categories' ? 'categories' : 'total'}
