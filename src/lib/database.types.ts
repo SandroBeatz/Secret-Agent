@@ -1084,6 +1084,54 @@ export type Database = {
           }
       }
       send_plan: { Args: { period: string }; Returns: number }
+      board_periods: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          deadline: string
+          ends_on: string
+          id: string
+          plan_sent_at: string | null
+          starts_on: string
+        }[]
+      }
+      board_tasks: {
+        Args: { period: string }
+        Returns: {
+          id: string
+          status: Database['public']['Enums']['assignment_status']
+          location_id: string
+          brand_name: string
+          address: string
+          city_name: string
+          curator_id: string
+          agent_id: string | null
+          agent_name: string | null
+          reason: string | null
+          return_comment: string | null
+          late_until: string | null
+          check_limit: number
+          requirements: string[]
+          questions: number
+          answered: number
+          score_points: number | null
+          score_max: number | null
+          receipt_amount: number | null
+          photos: number | null
+          updated_at: string
+        }[]
+      }
+      board_agents: {
+        Args: { assignment: string }
+        Returns: {
+          id: string
+          full_name: string
+          phone: string | null
+          active_tasks: number
+          last_visit_at: string | null
+        }[]
+      }
+      set_requirements: { Args: { assignment: string; requirements: string[] }; Returns: undefined }
       plan_rows: {
         Args: { period: string }
         Returns: {

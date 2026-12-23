@@ -1330,3 +1330,183 @@ button.text-link {
     width: 100%;
   }
 }
+
+/* ─── Доска периода (#18) ────────────────────────────────────────────────── */
+
+.board {
+  display: grid;
+  grid-auto-columns: minmax(250px, 1fr);
+  grid-auto-flow: column;
+  gap: 16px;
+  align-items: start;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--radius-block);
+  background: var(--surface-soft);
+}
+
+.board-column-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.board-count {
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: var(--radius-badge);
+  background: var(--surface);
+  color: var(--faint);
+  font-size: 13px;
+  text-align: center;
+}
+
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-card.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border-radius: var(--radius-inner);
+  font-size: 14px;
+}
+
+.board-card p {
+  margin: 0;
+}
+
+.board-card-head {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.board-brand {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.board-agent {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.board-state-warn {
+  color: var(--sand-ink);
+}
+
+.board-state-danger,
+.board-over {
+  color: var(--danger-ink);
+}
+
+.board-state-muted {
+  color: var(--faint);
+}
+
+.board-requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-requirements li {
+  padding: 2px 8px;
+  border-radius: var(--radius-badge);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.board-link {
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.board-link-danger {
+  color: var(--danger-ink);
+}
+
+.board-empty {
+  margin: 0;
+  padding: 4px 6px;
+  font-size: 14px;
+}
+
+.board-more {
+  align-self: flex-start;
+  padding: 4px 6px;
+  font-size: 14px;
+}
+
+.board-alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.board-period .select {
+  min-width: 200px;
+}
+
+.board-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.board-agent-repeat .field-hint {
+  color: var(--sand-ink);
+}
+
+@media (max-width: 767px) {
+  .board-column {
+    padding: 0;
+    background: none;
+  }
+
+  .board-alert .btn {
+    width: 100%;
+  }
+}

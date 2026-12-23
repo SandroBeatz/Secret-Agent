@@ -96,7 +96,8 @@ end $$;
 
 create temp table matrix_rules (act text, from_statuses text[], roles text[], target text);
 insert into matrix_rules values
-  ('assign', '{planned,assigned,accepted,declined}', '{admin,curator}', 'assigned'),
+  -- Просроченное тоже переназначают (#18).
+  ('assign', '{planned,assigned,accepted,declined,overdue}', '{admin,curator}', 'assigned'),
   ('unassign', '{assigned,accepted,declined}', '{admin,curator}', 'planned'),
   ('accept', '{assigned}', '{agent}', 'accepted'),
   ('decline', '{assigned,accepted}', '{agent}', 'declined'),
@@ -109,7 +110,8 @@ insert into matrix_rules values
   -- Отчёт уже начат — агент продолжает работу.
   ('reopen', '{overdue}', '{admin,curator}', 'in_progress'),
   -- Сданный отчёт (на проверке, на доработке) не отменяется: куратор должен его видеть.
-  ('cancel', '{planned,assigned,accepted,in_progress,declined,overdue}', '{admin}', 'cancelled');
+  -- Отменяет и куратор задания (#18).
+  ('cancel', '{planned,assigned,accepted,in_progress,declined,overdue}', '{admin,curator}', 'cancelled');
 
 create temp table matrix_actors (label text, id uuid);
 insert into matrix_actors values
@@ -137,8 +139,8 @@ cross join matrix_rules r;
 
 select pg_temp.ok((select count(*) from matrix) = 11 * 8 * 12, 'матрица перебрала все сочетания');
 -- Расхождения матрицы проверяются в конце файла, чтобы не заслонять остальные проверки.
-select pg_temp.ok((select count(*) from matrix where expected = got and expected !~ '^[0-9]') = 34,
-  'все 34 разрешённых сочетаний статус × действие × роль прошли');
+select pg_temp.ok((select count(*) from matrix where expected = got and expected !~ '^[0-9]') = 42,
+  'все 42 разрешённых сочетания статус × действие × роль прошли');
 select pg_temp.ok(pg_temp.status(1) = 'assigned', 'матрица ничего не оставила после себя');
 select pg_temp.ok(not exists (select 1 from public.reports where assignment_id = (select t1 from t)),
   'и отчёта по заданию 1 нет');
@@ -212,8 +214,8 @@ select pg_temp.fails($q$select public.change_assignment((select t1 from t), 'una
 select pg_temp.as_user('30000000-0000-0000-0000-000000000004');
 select pg_temp.fails($q$select public.change_assignment((select t1 from t), 'accept')$q$, '42501');
 
--- Отмена — только админ и с причиной.
-select pg_temp.as_user('20000000-0000-0000-0000-000000000001');
+-- Отмена — админ или куратор задания (#18), с причиной. Куратор другого города — нет.
+select pg_temp.as_user('20000000-0000-0000-0000-000000000003');
 select pg_temp.fails($q$select public.change_assignment((select t1 from t), 'cancel', 'Закрылись')$q$, '42501');
 select pg_temp.as_user('10000000-0000-0000-0000-000000000001');
 select pg_temp.fails($q$select public.change_assignment((select t1 from t), 'cancel')$q$, '23514', 'comment_required');
