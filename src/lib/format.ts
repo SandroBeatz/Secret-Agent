@@ -109,3 +109,11 @@ export function formatDelta(value: number): string {
   if (rounded < 0) return `−${Math.abs(rounded)}%`
   return '0%'
 }
+
+/** Период с годом: «1–15 февраля 2026»; через год — «16 декабря 2026 – 15 января 2027». */
+export function formatPeriodYear(startsOn: string, endsOn: string): string {
+  if (startsOn.slice(0, 4) === endsOn.slice(0, 4)) {
+    return `${formatPeriod(startsOn, endsOn)} ${startsOn.slice(0, 4)}`
+  }
+  return `${formatDay(startsOn)} ${startsOn.slice(0, 4)} \u2013 ${formatDay(endsOn)} ${endsOn.slice(0, 4)}`
+}

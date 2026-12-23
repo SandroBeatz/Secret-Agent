@@ -215,9 +215,10 @@ export async function loadTrend(
   return { data: (r.data ?? []).map((p) => ({ ...p, percent: num(p.percent) })), error: null }
 }
 
-/** Изменение к прошлому периоду в процентных пунктах. null — сравнивать не с чем. */
+/** Изменение к прошлому периоду в процентных пунктах, как на экране. null — сравнивать не с чем. */
 export function delta(current: number | null, previous: number | null): number | null {
-  return current === null || previous === null ? null : current - previous
+  // Считаем по показанным (округлённым) процентам: «78%» и «78%» — это «0%», а не «+1%».
+  return current === null || previous === null ? null : Math.round(current) - Math.round(previous)
 }
 
 /** Показатель по малому числу отчётов: экран помечает его «мало данных». */

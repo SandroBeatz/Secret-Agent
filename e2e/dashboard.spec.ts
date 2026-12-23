@@ -140,7 +140,7 @@ test('дашборд: сводка, рейтинг, системы, пробле
 
   const summary = page.getByRole('region', { name: 'Ключевые показатели' })
   await expect(summary.locator('.metric').first()).toHaveText('78%')
-  await expect(summary.getByText('+4%')).toBeVisible()
+  await expect(summary.getByText('+4%', { exact: true })).toBeVisible()
   await expect(summary.getByText('156 из 200 баллов в среднем')).toBeVisible()
   await expect(summary.getByText('2 у куратора · 2 у вас')).toBeVisible()
   await expect(summary.getByText('14 компенсаций ждут отправки')).toBeVisible()
