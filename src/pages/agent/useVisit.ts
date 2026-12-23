@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   cacheVisit,
   cachedVisit,
+  currentPhotos,
   freshVisit,
   isOffline,
   loadMark,
@@ -74,5 +75,11 @@ export function useVisit(taskId: string) {
   )
 
   const save: SyncState = syncState(taskId)
-  return { load, reload, save, online: offline.online, setAnswer, persist }
+  // Фото уходят на сервер в фоне: список берём из сохранённого визита, он обновляется
+  // после каждой загрузки и удаления (#22).
+  const shown: VisitLoad =
+    load.state === 'ready'
+      ? { ...load, visit: { ...load.visit, photos: currentPhotos(taskId, load.visit.photos) } }
+      : load
+  return { load: shown, reload, save, online: offline.online, setAnswer, persist }
 }

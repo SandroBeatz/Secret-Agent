@@ -1,6 +1,7 @@
 import { loadAgentTask, type AgentTask } from './agentTasks'
 import type { AssignmentError } from './assignments'
 import type { VisitRow } from './offline'
+import type { PhotoRef } from './photos'
 import { bishkekDay } from './format'
 import {
   loadVersionContent,
@@ -38,6 +39,8 @@ export interface Visit {
   sections: FullSection[]
   categories: CategoryRef[]
   answers: AnswerMap
+  /** Фото, уже загруженные на сервер (#22). В старом кеше поля нет. */
+  photos?: PhotoRef[]
 }
 
 export type VisitError = 'not_found' | 'forbidden' | 'network' | 'server' | AssignmentError
@@ -75,12 +78,22 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
     return { data: null, error: content.error === 'network' ? 'network' : 'server' }
   if (categories.error) return { data: null, error: visitError(categories.error) }
   let answers: AnswerMap = {}
+  let photos: PhotoRef[] = []
   if (report.data) {
-    const rows = await db
-      .from('answers')
-      .select('question_id, option_id, not_applicable, note')
-      .eq('report_id', report.data.id)
+    const [rows, files] = await Promise.all([
+      db
+        .from('answers')
+        .select('question_id, option_id, not_applicable, note')
+        .eq('report_id', report.data.id),
+      db
+        .from('photos')
+        .select('id, question_id, storage_path')
+        .eq('report_id', report.data.id)
+        .order('created_at'),
+    ])
     if (rows.error) return { data: null, error: visitError(rows.error) }
+    if (files.error) return { data: null, error: visitError(files.error) }
+    photos = files.data ?? []
     answers = Object.fromEntries(
       (rows.data ?? []).map((r) => [
         r.question_id,
@@ -95,6 +108,7 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
       sections: content.data,
       categories: (categories.data ?? []) as CategoryRef[],
       answers,
+      photos,
     },
     error: null,
   }
@@ -257,7 +271,12 @@ export interface SectionProgress {
 }
 
 /** Прогресс по разделам и в целом: считаются только видимые вопросы. */
-export function progress(sections: readonly FullSection[], answers: AnswerMap) {
+export function progress(
+  sections: readonly FullSection[],
+  answers: AnswerMap,
+  /** Вопросы, к которым есть фото (на сервере или на телефоне). */
+  withPhotos: ReadonlySet<string> = new Set(),
+) {
   const result = score(sections, answers)
   const hidden = new Set(result.hidden)
   const unanswered = new Set(result.unanswered)
@@ -269,8 +288,7 @@ export function progress(sections: readonly FullSection[], answers: AnswerMap) {
       answered: shown.filter((q) => !unanswered.has(q.id)).length,
       unanswered: shown.filter((q) => unanswered.has(q.id)).map((q) => q.id),
       notes: shown.filter((q) => needsNote(q, answers[q.id])).map((q) => q.id),
-      // Фото прикрепляются в #22: пока обязательное фото всегда «нужно».
-      photos: shown.filter((q) => q.photo === 'required').map((q) => q.id),
+      photos: shown.filter((q) => q.photo === 'required' && !withPhotos.has(q.id)).map((q) => q.id),
     })
   }
   const all = [...bySection.values()]
@@ -290,7 +308,7 @@ export function continueSection(
 ): FullSection | null {
   const open = (s: FullSection) => {
     const p = bySection.get(s.id)
-    return !!p && (p.unanswered.length > 0 || p.notes.length > 0)
+    return !!p && (p.unanswered.length > 0 || p.notes.length > 0 || p.photos.length > 0)
   }
   const remembered = sections.find((s) => s.id === last)
   if (remembered && open(remembered)) return remembered

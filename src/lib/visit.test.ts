@@ -127,8 +127,19 @@ describe('продолжить с раздела', () => {
       c: answer('c-3'),
       d: answer(null, { not_applicable: true }),
     }
-    const p = progress(sections, all)
+    const p = progress(sections, all, new Set(['c']))
     expect(continueSection(sections, p.bySection, null)).toBeNull()
+  })
+
+  it('обязательное фото без снимка держит раздел открытым (#22)', () => {
+    const all = {
+      a: answer('a-0', { note: 'x' }),
+      c: answer('c-3'),
+      d: answer(null, { not_applicable: true }),
+    }
+    const p = progress(sections, all)
+    expect(p.bySection.get('s2')?.photos).toEqual(['c'])
+    expect(continueSection(sections, p.bySection, null)?.id).toBe('s2')
   })
 })
 
@@ -207,7 +218,7 @@ describe('прогресс: только видимые вопросы (#74, п.
   })
 
   it('раздел из одних скрытых вопросов не считается незаполненным', () => {
-    const p = progress(chain, { a: answer('a-3'), e: answer('e-0', { note: 'x' }) })
+    const p = progress(chain, { a: answer('a-3'), e: answer('e-0', { note: 'x' }) }, new Set(['e']))
     expect(continueSection(chain, p.bySection, 's2')).toBeNull()
   })
 
@@ -263,11 +274,15 @@ describe('прогресс: только видимые вопросы (#74, п.
   })
 
   it('незаполненное примечание держит раздел открытым для «Продолжить»', () => {
-    const p = progress(sections, {
-      a: answer('a-0'),
-      c: answer('c-3'),
-      d: answer(null, { not_applicable: true }),
-    })
+    const p = progress(
+      sections,
+      {
+        a: answer('a-0'),
+        c: answer('c-3'),
+        d: answer(null, { not_applicable: true }),
+      },
+      new Set(['c']),
+    )
     expect(p.bySection.get('s1')).toMatchObject({ unanswered: [], notes: ['a'] })
     expect(continueSection(sections, p.bySection, 's2')?.id).toBe('s1')
     expect(continueSection(sections, p.bySection, null)?.id).toBe('s1')

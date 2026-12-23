@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -20,7 +20,16 @@ import {
   type Visit,
 } from '../../lib/visit'
 import type { FullQuestion } from '../../lib/questionnaires'
-import { draftOf, queueVisit, retryRejected, type SyncState } from '../../lib/offline'
+import {
+  draftOf,
+  photoQuestions,
+  queueVisit,
+  retryRejected,
+  uploadProgress,
+  type SyncState,
+} from '../../lib/offline'
+import type { PhotoRef } from '../../lib/photos'
+import { QuestionPhotos } from './QuestionPhotos'
 import { EDITABLE, useVisit } from './useVisit'
 
 // Заполнение опросника агентом (#20): начало визита, разделы с прогрессом, вопросы раздела.
@@ -119,6 +128,7 @@ function SaveStatus({
 }) {
   const { t } = useTranslation()
   const reason = draftOf(taskId).rejected
+  const progress = uploadProgress(taskId)
   return (
     <div className="visit-status">
       {!online && (
@@ -127,7 +137,12 @@ function SaveStatus({
         </p>
       )}
       {/* Без сети плашка уже говорит, что ответы на телефоне: строку статуса не дублируем. */}
-      {online && save !== 'idle' && save !== 'rejected' && (
+      {progress && (
+        <span className="visit-save" role="status">
+          {t('photos.uploading', { done: progress.done, total: progress.total })}
+        </span>
+      )}
+      {!progress && online && save !== 'idle' && save !== 'rejected' && (
         <span className={`visit-save visit-save-${save}`} role="status">
           {t(`visit.save.${save}`)}
         </span>
@@ -302,9 +317,10 @@ function Sections({ visit }: { visit: Visit }) {
   useEffect(() => {
     if (!report) void navigate(`/agent/tasks/${visit.task.id}/visit`, { replace: true })
   }, [report, navigate, visit.task.id])
-  const { bySection, total, answered } = useMemo(
-    () => progress(visit.sections, visit.answers),
-    [visit.sections, visit.answers],
+  const { bySection, total, answered } = progress(
+    visit.sections,
+    visit.answers,
+    photoQuestions(visit),
   )
   if (!report) return null
   const next = continueSection(visit.sections, bySection, lastSection(visit.task.id))
@@ -339,7 +355,8 @@ function Sections({ visit }: { visit: Visit }) {
       <ol className="visit-section-list">
         {visit.sections.map((section, index) => {
           const p = bySection.get(section.id)!
-          const complete = p.unanswered.length === 0 && p.notes.length === 0
+          const complete =
+            p.unanswered.length === 0 && p.notes.length === 0 && p.photos.length === 0
           return (
             <li key={section.id}>
               <Link className="card visit-section-link" to={`${base}/form/${section.id}`}>
@@ -463,10 +480,7 @@ function SectionForm({
   useEffect(() => {
     if (!report) void navigate(`/agent/tasks/${visit.task.id}/visit`, { replace: true })
   }, [report, navigate, visit.task.id])
-  const { result } = useMemo(
-    () => progress(visit.sections, visit.answers),
-    [visit.sections, visit.answers],
-  )
+  const { result } = progress(visit.sections, visit.answers)
   const index = visit.sections.findIndex((s) => s.id === sectionId)
   const section = visit.sections[index]
   const next = visit.sections[index + 1] ?? null
@@ -490,6 +504,8 @@ function SectionForm({
             answer={visit.answers[question.id]}
             onChange={(answer, options) => setAnswer(question.id, answer, options)}
             onNoteSave={(answer) => persist(question.id, answer)}
+            taskId={visit.task.id}
+            photos={visit.photos ?? []}
           />
         ),
       )}
@@ -516,7 +532,11 @@ function QuestionCard({
   answer,
   onChange,
   onNoteSave,
+  taskId,
+  photos,
 }: {
+  taskId: string
+  photos: PhotoRef[]
   question: FullQuestion
   number: number
   code: string
@@ -601,7 +621,14 @@ function QuestionCard({
           )
         })}
       </div>
-      {question.photo !== 'none' && <p className="muted">{t('visit.form.photoSoon')}</p>}
+      {question.photo !== 'none' && (
+        <QuestionPhotos
+          taskId={taskId}
+          questionId={question.id}
+          uploaded={photos}
+          required={question.photo === 'required'}
+        />
+      )}
       {noteOpen || noteMissing ? (
         <TextAreaField
           label={t('visit.form.note')}
