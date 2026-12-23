@@ -192,7 +192,11 @@ export function TeamPage() {
                       </span>
                       {a.stat && a.joined && (
                         <span className="muted small agent-stats-line">
-                          {t('team.statsLine', { returns: returnShare(a), score: '' })}
+                          {t('team.statsLine', {
+                            overdue: overdueCount(a),
+                            returns: returnShare(a),
+                            score: '',
+                          })}
                           <AgentScore agent={a} />
                         </span>
                       )}

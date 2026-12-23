@@ -189,10 +189,10 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
               <th scope="col" className="num">
                 {t('team.col.visits')}
               </th>
-              <th scope="col" className="num wide-only">
+              <th scope="col" className="num">
                 {t('team.col.overdue')}
               </th>
-              <th scope="col" className="num wide-only">
+              <th scope="col" className="num">
                 {t('team.col.returns')}
               </th>
               <th scope="col" className="num">
@@ -211,8 +211,8 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
                 <td className="nowrap muted wide-only">{formatPhone(a.phone)}</td>
                 <td>{agentNow(a, t)}</td>
                 <td className="num">{a.joined ? a.visits : '—'}</td>
-                <td className="num wide-only">{a.joined ? overdueCount(a) : '—'}</td>
-                <td className="num wide-only">{a.joined ? returnShare(a) : '—'}</td>
+                <td className="num">{a.joined ? overdueCount(a) : '—'}</td>
+                <td className="num">{a.joined ? returnShare(a) : '—'}</td>
                 <td className="num">{a.joined ? <AgentScore agent={a} /> : '—'}</td>
                 <td>
                   <StatusBadge agent={a} />
@@ -254,7 +254,11 @@ function AgentCards({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
             </span>
             {a.stat && a.joined && (
               <span className="muted small agent-stats-line">
-                {t('team.statsLine', { returns: returnShare(a), score: '' })}
+                {t('team.statsLine', {
+                  overdue: overdueCount(a),
+                  returns: returnShare(a),
+                  score: '',
+                })}
                 <AgentScore agent={a} />
               </span>
             )}
