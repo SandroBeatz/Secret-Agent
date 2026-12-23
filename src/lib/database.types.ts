@@ -806,6 +806,7 @@ export type Database = {
           category_id: string
           hints: string[]
           id: string
+          lineage_id: string
           not_applicable: Database["public"]["Enums"]["not_applicable_rule"]
           note_required_below: number | null
           photo: Database["public"]["Enums"]["photo_rule"]
@@ -821,6 +822,7 @@ export type Database = {
           category_id: string
           hints?: string[]
           id?: string
+          lineage_id?: string
           not_applicable?: Database["public"]["Enums"]["not_applicable_rule"]
           note_required_below?: number | null
           photo?: Database["public"]["Enums"]["photo_rule"]
@@ -835,6 +837,7 @@ export type Database = {
           category_id?: string
           hints?: string[]
           id?: string
+          lineage_id?: string
           not_applicable?: Database["public"]["Enums"]["not_applicable_rule"]
           note_required_below?: number | null
           photo?: Database["public"]["Enums"]["photo_rule"]
@@ -1246,6 +1249,55 @@ export type Database = {
           }
       }
       send_plan: { Args: { period: string }; Returns: number }
+      analytics_periods: {
+        Args: Record<PropertyKey, never>
+        Returns: { id: string; starts_on: string; ends_on: string; reports: number }[]
+      }
+      analytics_overview: {
+        Args: { period: string; city?: string; brand?: string }
+        Returns: Json
+      }
+      analytics_locations: {
+        Args: { period: string; city?: string; brand?: string }
+        Returns: {
+          location_id: string
+          brand_name: string
+          address: string
+          city_name: string
+          percent: number | null
+          points: number | null
+          maximum: number | null
+          reports: number
+          previous: number | null
+          categories: Json
+          place: number
+        }[]
+      }
+      analytics_questions: {
+        Args: { period: string; city?: string; brand?: string; location?: string }
+        Returns: {
+          lineage_id: string
+          question_text: string
+          category_id: string
+          category_code: string
+          section_title: string
+          percent: number | null
+          previous: number | null
+          answers: number
+          locations: number
+          low_locations: number
+        }[]
+      }
+      analytics_trend: {
+        Args: { period: string; city?: string; brand?: string; location?: string; size?: number }
+        Returns: {
+          period_id: string
+          starts_on: string
+          ends_on: string
+          percent: number | null
+          reports: number
+        }[]
+      }
       board_periods: {
         Args: Record<PropertyKey, never>
         Returns: {
