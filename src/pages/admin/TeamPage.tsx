@@ -22,7 +22,8 @@ import {
   type TeamError,
 } from '../../lib/team'
 import { LinkCard } from '../team/LinkCard'
-import { agentState, STATE_TONE } from '../team/agentView'
+import { agentState, overdueCount, returnShare, STATE_TONE } from '../team/agentView'
+import { AgentScore } from '../team/AgentStats'
 
 type Load =
   | { state: 'loading' }
@@ -189,6 +190,16 @@ export function TeamPage() {
                         {cityName.get(a.city_id)} · {curatorName.get(a.curator_id)} ·{' '}
                         {t('team.visits', { count: a.visits })}
                       </span>
+                      {a.stat && a.joined && (
+                        <span className="muted small agent-stats-line">
+                          {t('team.statsLine', {
+                            overdue: overdueCount(a),
+                            returns: returnShare(a),
+                            score: '',
+                          })}
+                          <AgentScore agent={a} />
+                        </span>
+                      )}
                     </li>
                   )
                 })}
@@ -205,6 +216,15 @@ export function TeamPage() {
                       <th scope="col" className="num">
                         {t('team.col.visits')}
                       </th>
+                      <th scope="col" className="num">
+                        {t('team.col.overdue')}
+                      </th>
+                      <th scope="col" className="num">
+                        {t('team.col.returns')}
+                      </th>
+                      <th scope="col" className="num">
+                        {t('team.col.score')}
+                      </th>
                       <th scope="col">{t('team.col.status')}</th>
                     </tr>
                   </thead>
@@ -217,6 +237,9 @@ export function TeamPage() {
                           <td className="muted">{cityName.get(a.city_id)}</td>
                           <td>{curatorName.get(a.curator_id)}</td>
                           <td className="num">{a.joined ? a.visits : '—'}</td>
+                          <td className="num">{a.joined ? overdueCount(a) : '—'}</td>
+                          <td className="num">{a.joined ? returnShare(a) : '—'}</td>
+                          <td className="num">{a.joined ? <AgentScore agent={a} /> : '—'}</td>
                           <td>
                             <Badge tone={STATE_TONE[state]}>{t(`team.status.${state}`)}</Badge>
                           </td>

@@ -117,3 +117,12 @@ export function formatPeriodYear(startsOn: string, endsOn: string): string {
   }
   return `${formatDay(startsOn)} ${startsOn.slice(0, 4)} \u2013 ${formatDay(endsOn)} ${endsOn.slice(0, 4)}`
 }
+
+/**
+ * Серийный номер даты Excel по времени Бишкека (UTC+6, без перехода на летнее время):
+ * в таблице видно то же время, что и на экране, в каком бы поясе ни открыли файл.
+ */
+export function excelDate(value: Date | string): number {
+  const ms = new Date(value).getTime() + 6 * 3600 * 1000
+  return ms / 86_400_000 + 25569
+}

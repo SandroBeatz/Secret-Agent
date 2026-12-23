@@ -518,6 +518,41 @@ export async function fakeSupabase(page: Page) {
       const mine = team.agents.filter((a) => sub !== USERS.curator.id || a.curator_id === sub)
       return json(route, 200, mine)
     }
+    if (url.pathname === '/rest/v1/rpc/analytics_agents') {
+      // Статистика агентов (#34): Арсен щедрый, у Алины метки нет. Агенту база отказывает.
+      const token = (request.headers()['authorization'] ?? '').split('.')[1] ?? ''
+      const sub = (
+        JSON.parse(Buffer.from(token, 'base64url').toString() || '{}') as { sub?: string }
+      ).sub
+      if (sub === USERS.agent.id) return json(route, 403, { code: '42501', message: 'x' })
+      const stat = (id: string) =>
+        id === USERS.agent.id
+          ? {
+              overdue: 1,
+              returned: 1,
+              submitted: 12,
+              percent: 92,
+              compared: 7,
+              bias: 14,
+              label: 'generous',
+            }
+          : {
+              overdue: 0,
+              returned: 0,
+              submitted: 9,
+              percent: 81,
+              compared: 2,
+              bias: -3,
+              label: null,
+            }
+      return json(
+        route,
+        200,
+        team.agents
+          .filter((a) => sub !== USERS.curator.id || a.curator_id === sub)
+          .map((a) => ({ agent_id: a.id, declined: 0, visits: a.visits, ...stat(a.id) })),
+      )
+    }
     if (url.pathname === '/rest/v1/rpc/team_curators') return json(route, 200, team.curators)
     if (url.pathname === '/rest/v1/rpc/deactivate_curator') {
       const { curator, successor } = request.postDataJSON() as Record<string, string>

@@ -18,6 +18,23 @@ export interface TeamAgent {
   task_label: string | null
   task_status: AssignmentStatus | null
   visits: number
+  /** Статистика из analytics_agents (#34); нет — не загрузилась, список всё равно виден. */
+  stat?: AgentStat
+}
+
+/** Статистика агента (#34). Метку видят только админ и куратор: агенту функция отказывает. */
+export interface AgentStat {
+  overdue: number
+  declined: number
+  submitted: number
+  returned: number
+  /** Средний процент принятых отчётов; null — принятых нет. */
+  percent: number | null
+  /** Отчёты, которые сравнивались с другими агентами в тех же локациях. */
+  compared: number
+  /** На сколько пунктов агент ставит выше (+) или ниже (−) других. */
+  bias: number | null
+  label: 'generous' | 'strict' | null
 }
 
 export interface TeamCurator {
@@ -86,14 +103,43 @@ type Result<T> = { data: T; error: null } | { data: null; error: TeamError }
 /** Агенты: админу — все, куратору — свои. Плюс города для подписей и фильтра. */
 export async function loadAgents(): Promise<Result<{ agents: TeamAgent[]; cities: City[] }>> {
   const db = getSupabase()
-  const [agents, cities] = await Promise.all([
+  const [agents, cities, stats] = await Promise.all([
     db.rpc('team_agents'),
     db.from('cities').select('id, name').order('name'),
+    // Статистика не мешает списку: при сбое агенты показываются без неё.
+    Promise.resolve(db.rpc('analytics_agents')).catch(() => ({ data: null, error: true })),
   ])
   const failed = agents.error ?? cities.error
   if (failed) return { data: null, error: teamError(failed) }
+  const byId = new Map(
+    (stats.error ? [] : ((stats.data ?? []) as (AgentStat & { agent_id: string })[])).map((s) => [
+      s.agent_id,
+      s,
+    ]),
+  )
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v))
   return {
-    data: { agents: (agents.data ?? []) as TeamAgent[], cities: cities.data ?? [] },
+    data: {
+      agents: ((agents.data ?? []) as TeamAgent[]).map((a) => {
+        const s = byId.get(a.id)
+        return s
+          ? {
+              ...a,
+              stat: {
+                overdue: s.overdue,
+                declined: s.declined,
+                submitted: s.submitted,
+                returned: s.returned,
+                percent: num(s.percent),
+                compared: s.compared,
+                bias: num(s.bias),
+                label: s.label,
+              },
+            }
+          : a
+      }),
+      cities: cities.data ?? [],
+    },
     error: null,
   }
 }

@@ -1,3 +1,4 @@
+import { formatPercent } from '../../lib/format'
 import type { TFunction } from 'i18next'
 import type { BadgeTone } from '../../components/Badge'
 import type { TeamAgent } from '../../lib/team'
@@ -30,4 +31,16 @@ export function agentNow(agent: TeamAgent, t: TFunction): string {
   if (agentState(agent) === 'invited') return t('team.notJoined')
   if (agentState(agent) === 'off') return '—'
   return t('team.free')
+}
+
+/** Доля сданных отчётов, которые хоть раз возвращались на доработку. */
+export function returnShare(agent: TeamAgent): string {
+  const stat = agent.stat
+  if (!stat || stat.submitted === 0) return '—'
+  return formatPercent((stat.returned * 100) / stat.submitted)
+}
+
+/** Срывы сроков: просрочки. */
+export function overdueCount(agent: TeamAgent): string {
+  return agent.stat ? String(agent.stat.overdue) : '—'
 }

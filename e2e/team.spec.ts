@@ -8,6 +8,9 @@ test.describe('команда', () => {
     await page.goto('/curator/agents')
     await expect(page.getByRole('heading', { level: 1, name: 'Агенты' })).toBeVisible()
     await expect(page.getByText('Нават · Ахунбаева, 129 · в работе').first()).toBeVisible()
+    // Статистика (#34): средний балл и метка «щедрый» видны куратору.
+    await expect(page.getByText('щедрый').first()).toBeVisible()
+    await expect(page.getByText('92%').first()).toBeVisible()
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
