@@ -728,6 +728,42 @@ export async function fakeSupabase(page: Page) {
       const { task } = request.postDataJSON() as { task?: string }
       return json(route, 200, task ? agentTasks.filter((x) => x.id === task) : agentTasks)
     }
+    // Аналитика (#31, #32): пустой период. Показатели со значениями подставляет dashboard.spec.ts.
+    if (url.pathname === '/rest/v1/rpc/analytics_periods')
+      return json(route, 200, [
+        { id: 'ap1', starts_on: '2026-02-01', ends_on: '2026-02-15', reports: 0 },
+      ])
+    if (url.pathname === '/rest/v1/rpc/analytics_overview')
+      return json(route, 200, {
+        period: 'ap1',
+        previousPeriod: null,
+        score: {
+          percent: null,
+          points: null,
+          maximum: null,
+          reports: 0,
+          previous: null,
+          previousReports: 0,
+        },
+        visits: {
+          total: 0,
+          planned: 0,
+          inWork: 0,
+          submitted: 0,
+          curatorReview: 0,
+          adminReview: 0,
+          approved: 0,
+          returned: 0,
+          declined: 0,
+          overdue: 0,
+        },
+        payouts: { pending: 0, amount: 0 },
+        cities: [],
+        brands: [],
+        categories: [],
+      })
+    if (/^\/rest\/v1\/rpc\/analytics_(locations|questions|trend)$/.test(url.pathname))
+      return json(route, 200, [])
     if (url.pathname === '/rest/v1/rpc/board_periods')
       return json(route, 200, [{ ...plan.periods[0], overdue: 0 }])
     if (url.pathname === '/rest/v1/rpc/board_tasks') return json(route, 200, board.tasks)

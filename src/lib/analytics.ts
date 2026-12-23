@@ -215,9 +215,10 @@ export async function loadTrend(
   return { data: (r.data ?? []).map((p) => ({ ...p, percent: num(p.percent) })), error: null }
 }
 
-/** Изменение к прошлому периоду в процентных пунктах. null — сравнивать не с чем. */
+/** Изменение к прошлому периоду в процентных пунктах, как на экране. null — сравнивать не с чем. */
 export function delta(current: number | null, previous: number | null): number | null {
-  return current === null || previous === null ? null : current - previous
+  // Считаем по показанным (округлённым) процентам: «78%» и «78%» — это «0%», а не «+1%».
+  return current === null || previous === null ? null : Math.round(current) - Math.round(previous)
 }
 
 /** Показатель по малому числу отчётов: экран помечает его «мало данных». */
@@ -228,4 +229,32 @@ export function fewData(reports: number): boolean {
 /** Процент для показа: целое, без знака процента. null — прочерк. */
 export function roundPercent(value: number | null): number | null {
   return value === null || Number.isNaN(value) ? null : Math.round(value)
+}
+
+export interface FilterOption {
+  id: string
+  name: string
+}
+
+/** Города и бренды для фильтров. Читает справочники напрямую: их видит любой сотрудник. */
+export async function loadFilterOptions(): Promise<
+  Result<{ cities: FilterOption[]; brands: FilterOption[] }>
+> {
+  try {
+    const db = getSupabase()
+    const [cities, brands] = await Promise.all([
+      db.from('cities').select('id, name').order('name'),
+      db.from('brands').select('id, name').order('name'),
+    ])
+    const failed = cities.error ?? brands.error
+    if (failed) return { data: null, error: analyticsError(failed) }
+    return { data: { cities: cities.data ?? [], brands: brands.data ?? [] }, error: null }
+  } catch {
+    return { data: null, error: 'network' }
+  }
+}
+
+/** Период, который открыть первым: последний с принятыми отчётами, иначе текущий. */
+export function defaultAnalyticsPeriod(periods: readonly AnalyticsPeriod[]) {
+  return periods.find((p) => p.reports > 0) ?? periods[0]
 }

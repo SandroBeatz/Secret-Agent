@@ -42,7 +42,7 @@ test('админ входит и доходит до опросников чер
   await page.getByLabel('Email').fill(CREDENTIALS.admin.email)
   await page.getByLabel('Пароль').fill(CREDENTIALS.admin.password)
   await page.getByRole('button', { name: 'Войти' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Аналитика' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Аналитика сети' })).toBeVisible()
 
   const menu = page.getByRole('navigation', { name: 'Главное меню' })
   if (info.project.name === 'phone') await menu.getByRole('link', { name: 'Ещё' }).click()

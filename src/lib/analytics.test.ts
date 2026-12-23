@@ -5,7 +5,8 @@ import { scoreReport, type NotApplicableRule, type ScoreQuestion } from './scori
 describe('показатели аналитики', () => {
   it('изменение к прошлому периоду — в процентных пунктах, без прошлого — нет', () => {
     expect(delta(78, 74)).toBe(4)
-    expect(delta(60, 66.5)).toBeCloseTo(-6.5)
+    expect(delta(60, 66.5)).toBe(-7)
+    expect(delta(78.4, 77.6)).toBe(0)
     expect(delta(78, null)).toBeNull()
     expect(delta(null, 50)).toBeNull()
   })
