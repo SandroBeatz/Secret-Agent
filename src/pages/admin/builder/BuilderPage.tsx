@@ -1,3 +1,4 @@
+import { plain, type Translate } from '../../../i18n'
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -354,7 +355,7 @@ function Builder({
         <ul className="problem-list">
           {problems.map((p, i) => (
             <li key={`${p.kind}-${p.questionId ?? p.sectionId ?? i}`}>
-              <span>{problemText(p, draft, t)}</span>
+              <span>{problemText(p, draft, plain(t))}</span>
               {(p.sectionId || p.questionId) && (
                 <Button size="sm" variant="light" onClick={() => goTo(p)}>
                   {t(`${b}.goTo`)}
@@ -455,7 +456,7 @@ function Builder({
   )
 }
 
-function problemText(p: Problem, draft: Draft, t: ReturnType<typeof useTranslation>['t']) {
+function problemText(p: Problem, draft: Draft, t: Translate): string {
   const sectionIndex = draft.findIndex((s) => s.id === p.sectionId)
   const section = draft[sectionIndex]
   let question = 0

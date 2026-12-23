@@ -1,3 +1,4 @@
+import { plain, type Translate } from '../../i18n'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
@@ -238,7 +239,7 @@ function AgentCards({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
   )
 }
 
-function inviteError(error: InviteError, t: ReturnType<typeof useTranslation>['t']) {
+function inviteError(error: InviteError, t: Translate): string {
   return t(`invite.errors.${error}`, { min: 8 })
 }
 
@@ -269,7 +270,7 @@ function NewAgentDialog({ onClose, onCreated }: { onClose: () => void; onCreated
     const result = await createAgent({ full_name: name.trim(), phone })
     setPending(false)
     if (result.error) {
-      setProblem(inviteError(result.error, t))
+      setProblem(inviteError(result.error, plain(t)))
       return
     }
     setLink(inviteUrl(result.data.code))
@@ -351,7 +352,7 @@ function AgentDialog({
     setProblem(null)
     const result = await issueInvite(agent.id)
     setPending(null)
-    if (result.error) return setProblem(inviteError(result.error, t))
+    if (result.error) return setProblem(inviteError(result.error, plain(t)))
     setLink(inviteUrl(result.data.code))
     onChanged()
   }

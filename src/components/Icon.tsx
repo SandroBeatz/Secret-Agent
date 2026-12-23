@@ -91,6 +91,7 @@ const ICONS = {
   ),
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  send: <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />,
   phone: (
     <>
       <rect x="7" y="3" width="10" height="18" rx="2" />

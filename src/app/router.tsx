@@ -8,6 +8,7 @@ import { ShowcasePage } from '../pages/ShowcasePage'
 import { CatalogPage } from '../pages/admin/CatalogPage'
 import { BuilderPage } from '../pages/admin/builder/BuilderPage'
 import { QuestionnairePage } from '../pages/admin/QuestionnairePage'
+import { PlanPage } from '../pages/admin/PlanPage'
 import { QuestionnairesPage } from '../pages/admin/QuestionnairesPage'
 import { TeamPage } from '../pages/admin/TeamPage'
 import { AgentsPage } from '../pages/curator/AgentsPage'
@@ -26,6 +27,7 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     locations: <CatalogPage />,
     team: <TeamPage />,
     questionnaires: <QuestionnairesPage />,
+    plan: <PlanPage />,
   },
   curator: { agents: <AgentsPage /> },
 }

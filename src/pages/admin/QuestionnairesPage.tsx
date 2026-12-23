@@ -1,3 +1,4 @@
+import { plain, type Translate } from '../../i18n'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -276,8 +277,8 @@ function brandHint(
   brand: BrandRef,
   list: QuestionnaireSummary[],
   own: string | null,
-  t: ReturnType<typeof useTranslation>['t'],
-) {
+  t: Translate,
+): string {
   const name = (id: string | null) => list.find((q) => q.id === id)?.name
   // Ждёт другой опросник — об этом важнее сказать: выбор здесь отменит ожидание.
   if (brand.next_questionnaire_id && brand.next_questionnaire_id !== own) {
@@ -385,7 +386,7 @@ function CreateDialog({
             <CheckField
               key={b.id}
               label={b.name}
-              hint={brandHint(b, list, null, t)}
+              hint={brandHint(b, list, null, plain(t))}
               checked={chosen.includes(b.id)}
               onChange={(e) =>
                 setChosen((old) =>
@@ -465,7 +466,7 @@ function AssignDialog({
               hint={
                 mine(b) && b.questionnaire_id !== questionnaire.id
                   ? t('questionnaires.brandWaits', { name: questionnaire.name })
-                  : brandHint(b, list, questionnaire.id, t)
+                  : brandHint(b, list, questionnaire.id, plain(t))
               }
               checked={mine(b) || chosen.includes(b.id)}
               disabled={mine(b)}

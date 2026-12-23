@@ -720,11 +720,11 @@ select pg_temp.throws($q$insert into assignments (period_id, location_id)
   select id, '10c00000-0000-0000-0000-000000000001' from periods where starts_on = '2030-01-01'$q$,
   'row-level security');
 select pg_temp.throws($q$insert into periods (starts_on, ends_on, deadline)
-  values ('2030-02-01', '2030-02-15', '2030-02-15 18:00+00')$q$, 'row-level security');
-select pg_temp.ok(pg_temp.rows($q$update periods set deadline = now()$q$) = 0, 'куратор не двигает дедлайн');
+  values ('2030-02-01', '2030-02-15', '2030-02-15 18:00+00')$q$, 'permission denied');
+select pg_temp.throws($q$update periods set deadline = now()$q$, 'permission denied');
 set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
 select pg_temp.throws($q$insert into periods (starts_on, ends_on, deadline)
-  values ('2030-02-01', '2030-02-15', '2030-02-15 18:00+00')$q$, 'row-level security');
+  values ('2030-02-01', '2030-02-15', '2030-02-15 18:00+00')$q$, 'permission denied');
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
 select pg_temp.throws($q$delete from periods$q$, 'permission denied');
 reset role;
