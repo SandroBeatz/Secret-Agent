@@ -5,7 +5,12 @@
 // POST { notification_id } с заголовком x-push-secret. Ответ: { sent, removed } или { error }.
 
 import { ru } from '../../../src/i18n/ru.ts'
-import { notificationHref, shouldPush, type NotifyPrefs, type PushRole } from '../../../src/lib/pushRules.ts'
+import {
+  notificationHref,
+  shouldPush,
+  type NotifyPrefs,
+  type PushRole,
+} from '../../../src/lib/pushRules.ts'
 
 export interface Subscription {
   endpoint: string
@@ -18,8 +23,12 @@ export type Send = (subscription: Subscription, payload: string) => Promise<void
 
 /** То, что нужно функции от клиента service_role. */
 export interface Store {
-  notification(id: string): Promise<{ id: string; user_id: string; type: string; payload: Record<string, unknown> } | null>
-  profile(id: string): Promise<{ role: PushRole; status: string; notify_prefs: NotifyPrefs | null } | null>
+  notification(
+    id: string,
+  ): Promise<{ id: string; user_id: string; type: string; payload: Record<string, unknown> } | null>
+  profile(
+    id: string,
+  ): Promise<{ role: PushRole; status: string; notify_prefs: NotifyPrefs | null } | null>
   subscriptions(userId: string): Promise<Subscription[]>
   removeSubscription(endpoint: string): Promise<void>
 }
@@ -30,7 +39,10 @@ const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 /** Что увидит человек: заголовок события и общий текст. Названий и имён на экране блокировки нет. */
-export function pushMessage(role: PushRole, n: { id: string; type: string; payload: Record<string, unknown> }) {
+export function pushMessage(
+  role: PushRole,
+  n: { id: string; type: string; payload: Record<string, unknown> },
+) {
   const titles = ru.push.title as Record<string, string>
   return {
     title: titles[n.type] ?? ru.app.name,
@@ -57,7 +69,11 @@ export function createHandler(store: Store, send: Send, secret: string) {
     const note = await store.notification(id)
     if (!note) return reply(404, { error: 'not_found' })
     const profile = await store.profile(note.user_id)
-    if (!profile || profile.status !== 'active' || !shouldPush(profile.role, profile.notify_prefs, note.type)) {
+    if (
+      !profile ||
+      profile.status !== 'active' ||
+      !shouldPush(profile.role, profile.notify_prefs, note.type)
+    ) {
       return reply(200, { sent: 0, removed: 0 })
     }
     const message = JSON.stringify(pushMessage(profile.role, note))

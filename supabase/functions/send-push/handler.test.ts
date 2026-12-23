@@ -5,7 +5,9 @@ const USER = '30000000-0000-0000-0000-000000000001'
 const NOTE = 'b0000000-0000-0000-0000-000000000001'
 const SECRET = 'test-secret'
 
-function setup(options: { prefs?: Record<string, unknown> | null; type?: string; status?: string } = {}) {
+function setup(
+  options: { prefs?: Record<string, unknown> | null; type?: string; status?: string } = {},
+) {
   const subs: Subscription[] = [
     { endpoint: 'https://push.test/ok', p256dh: 'k', auth: 'a' },
     { endpoint: 'https://push.test/gone', p256dh: 'k', auth: 'a' },
@@ -64,23 +66,29 @@ Deno.test('без секрета — отказ', async () => {
 Deno.test('неверный запрос и неизвестное уведомление', async () => {
   const { call } = setup()
   assertEquals((await call({ notification_id: 'x' })).status, 400)
-  assertEquals((await call({ notification_id: 'b0000000-0000-0000-0000-000000000009' })).status, 404)
+  assertEquals(
+    (await call({ notification_id: 'b0000000-0000-0000-0000-000000000009' })).status,
+    404,
+  )
 })
 
-Deno.test('отправляет на все подписки, недействительную удаляет, временный отказ оставляет', async () => {
-  const { call, sent, subs } = setup()
-  const response = await call({ notification_id: NOTE })
-  assertEquals(await response.json(), { sent: 1, removed: 1 })
-  assertEquals(
-    subs.map((s) => s.endpoint),
-    ['https://push.test/ok', 'https://push.test/flaky'],
-  )
-  const message = JSON.parse(sent[0]!.payload)
-  assertEquals(message.title, 'Новое задание')
-  assertEquals(message.url, '/agent/tasks/task-1')
-  // На заблокированном экране нет названия заведения.
-  assertEquals(JSON.stringify(message).includes('Нават'), false)
-})
+Deno.test(
+  'отправляет на все подписки, недействительную удаляет, временный отказ оставляет',
+  async () => {
+    const { call, sent, subs } = setup()
+    const response = await call({ notification_id: NOTE })
+    assertEquals(await response.json(), { sent: 1, removed: 1 })
+    assertEquals(
+      subs.map((s) => s.endpoint),
+      ['https://push.test/ok', 'https://push.test/flaky'],
+    )
+    const message = JSON.parse(sent[0]!.payload)
+    assertEquals(message.title, 'Новое задание')
+    assertEquals(message.url, '/agent/tasks/task-1')
+    // На заблокированном экране нет названия заведения.
+    assertEquals(JSON.stringify(message).includes('Нават'), false)
+  },
+)
 
 Deno.test('пуши выключены или событие выключено — не отправляет', async () => {
   for (const prefs of [{ push: false }, { events: { task_assigned: false } }]) {
@@ -91,12 +99,22 @@ Deno.test('пуши выключены или событие выключено 
 })
 
 Deno.test('событие только для колокольчика и отключённый человек — без пуша', async () => {
-  assertEquals((await (await setup({ type: 'report_approved' }).call({ notification_id: NOTE })).json()).sent, 0)
-  assertEquals((await (await setup({ status: 'deactivated' }).call({ notification_id: NOTE })).json()).sent, 0)
+  assertEquals(
+    (await (await setup({ type: 'report_approved' }).call({ notification_id: NOTE })).json()).sent,
+    0,
+  )
+  assertEquals(
+    (await (await setup({ status: 'deactivated' }).call({ notification_id: NOTE })).json()).sent,
+    0,
+  )
 })
 
 Deno.test('текст пуша по типу и ссылка по роли', () => {
-  const m = pushMessage('curator', { id: 'n', type: 'report_submitted', payload: { assignmentId: 't' } })
+  const m = pushMessage('curator', {
+    id: 'n',
+    type: 'report_submitted',
+    payload: { assignmentId: 't' },
+  })
   assertEquals(m.title, 'Отчёт ждёт проверки')
   assertEquals(m.url, '/curator/review/t')
   assertEquals(pushMessage('agent', { id: 'n', type: 'новое', payload: {} }).title, 'Тайный гость')
