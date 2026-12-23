@@ -35,7 +35,7 @@ test.describe('задания агента', () => {
     await expect(dialog.getByRole('button', { name: 'Отказаться' })).toBeDisabled()
     await dialog.getByText('Другое').click()
     await dialog.getByRole('button', { name: 'Отказаться' }).click()
-    await expect(dialog.getByText('Напишите причину или комментарий.')).toBeVisible()
+    await expect(dialog.getByText('Для «Другое» напишите, что случилось.')).toBeVisible()
     await dialog.getByText('Меня там знают в лицо').click()
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     await dialog.getByRole('button', { name: 'Отказаться' }).click()

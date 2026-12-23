@@ -650,7 +650,10 @@ function AssignDialog({
     <Dialog
       open
       wide
-      onClose={onClose}
+      onClose={() => {
+        // Пока идёт запрос, окно не закрывается: иначе действие уйдёт без ведома человека.
+        if (!busy) onClose()
+      }}
       title={t('board.assignDialog.title')}
       description={`${task.brand_name}, ${task.address}`}
       actions={
@@ -815,7 +818,10 @@ function RequirementsDialog({
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={() => {
+        // Пока идёт запрос, окно не закрывается: иначе действие уйдёт без ведома человека.
+        if (!busy) onClose()
+      }}
       title={t('board.requirementsDialog.title')}
       description={`${task.brand_name}, ${task.address}`}
       actions={
@@ -889,7 +895,10 @@ function ActionDialog({
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={() => {
+        // Пока идёт запрос, окно не закрывается: иначе действие уйдёт без ведома человека.
+        if (!busy) onClose()
+      }}
       title={t(`board.${kind}Dialog.title`)}
       description={t(`board.${kind}Dialog.text`, vars)}
       actions={

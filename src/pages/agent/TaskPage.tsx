@@ -68,7 +68,12 @@ export function TaskPage() {
     setError(null)
     const result = await changeAssignment(task.id, 'accept', { request: request.current })
     setBusy(false)
-    if (result.error) return setError(t(`assignment.errors.${result.error}`))
+    if (result.error) {
+      setError(t(`assignment.errors.${result.error}`))
+      // Задание изменилось (просрочено, переназначено): показываем, каким оно стало.
+      if (result.error !== 'network') await reload()
+      return
+    }
     setNotice(t('agentTasks.detail.accepted'))
     await reload()
     requestAnimationFrame(() => document.getElementById('task-title')?.focus())
@@ -84,12 +89,14 @@ export function TaskPage() {
         <div className="page-title">
           {task && (
             <p className="muted">
-              {task.status === 'assigned'
-                ? t('agentTasks.detail.newUntil', { date: lastDay(task.deadline) })
-                : t('agentTasks.detail.taskUntil', {
-                    status: t(`agentTasks.status.${task.status as 'accepted'}`),
-                    date: lastDay(task.deadline),
-                  })}
+              {!task.deadline
+                ? t(`agentTasks.status.${task.status as 'accepted'}`)
+                : task.status === 'assigned'
+                  ? t('agentTasks.detail.newUntil', { date: lastDay(task.deadline) })
+                  : t('agentTasks.detail.taskUntil', {
+                      status: t(`agentTasks.status.${task.status as 'accepted'}`),
+                      date: lastDay(task.deadline),
+                    })}
             </p>
           )}
           <h1 id="task-title" tabIndex={-1}>
@@ -211,6 +218,13 @@ export function TaskPage() {
             </p>
           )}
 
+          {task.status === 'accepted' && (
+            <div className="agent-detail-actions">
+              <Button ref={declineButton} variant="light" onClick={() => setDeclining(true)}>
+                {t('agentTasks.decline')}
+              </Button>
+            </div>
+          )}
           {task.status === 'assigned' && (
             <div className="agent-detail-actions">
               <Button
@@ -236,6 +250,7 @@ export function TaskPage() {
             setDeclining(false)
             requestAnimationFrame(() => declineButton.current?.focus())
           }}
+          onStale={() => void reload()}
           onDone={() =>
             navigate('/agent', { state: { notice: t('agentTasks.declineDialog.done') } })
           }

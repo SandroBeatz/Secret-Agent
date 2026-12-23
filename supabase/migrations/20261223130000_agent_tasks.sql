@@ -30,7 +30,9 @@ begin
   return query
   select a.id, a.status, p.starts_on, p.ends_on,
     -- Срок агента: продление (48 часов после «Разрешить сдать») или дедлайн периода.
-    coalesce(a.late_until, p.deadline),
+    -- На доработке и на проверке срок не действует (доработку сдают и после дедлайна).
+    case when a.status in ('returned', 'curator_review', 'admin_review') then null
+         else coalesce(a.late_until, p.deadline) end,
     b.name, l.address, c.name, a.check_limit, a.questionnaire_version_id,
     (select count(*)::integer from public.questions q where q.version_id = a.questionnaire_version_id),
     (select count(*)::integer from public.answers x join public.reports r on r.id = x.report_id

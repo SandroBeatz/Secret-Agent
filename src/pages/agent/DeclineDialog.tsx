@@ -16,10 +16,13 @@ export function DeclineDialog({
   task,
   onClose,
   onDone,
+  onStale,
 }: {
   task: AgentTask
   onClose: () => void
   onDone: () => void
+  /** Задание успело измениться (просрочено, переназначено): экрану стоит перезагрузить его. */
+  onStale?: () => void
 }) {
   const { t } = useTranslation()
   const [reason, setReason] = useState<DeclineReason | null>(null)
@@ -46,14 +49,21 @@ export function DeclineDialog({
       request: request.current,
     })
     setBusy(false)
-    if (result.error) return setError(t(`assignment.errors.${result.error}`))
+    if (result.error) {
+      setError(t(`assignment.errors.${result.error}`))
+      if (result.error !== 'network') onStale?.()
+      return
+    }
     onDone()
   }
 
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={() => {
+        // Пока идёт запрос, окно не закрывается: иначе действие уйдёт без ведома человека.
+        if (!busy) onClose()
+      }}
       title={t('agentTasks.declineDialog.title')}
       description={
         task.curator_name
@@ -104,7 +114,7 @@ export function DeclineDialog({
               : t('agentTasks.declineDialog.comment')
           }
           hint={reason === 'other' ? t('agentTasks.declineDialog.commentHint') : undefined}
-          error={commentError ? t('assignment.errors.comment_required') : undefined}
+          error={commentError ? t('agentTasks.declineDialog.commentHint') : undefined}
           required={reason === 'other'}
           value={comment}
           onChange={(event) => {

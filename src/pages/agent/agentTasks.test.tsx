@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../../i18n/ru'
 import type { AgentTask } from '../../lib/agentTasks'
 import { TaskPage } from './TaskPage'
@@ -169,6 +169,25 @@ describe('мои задания', () => {
   })
 })
 
+describe('окно отказа во время запроса', () => {
+  it('Escape не закрывает окно, пока отказ отправляется', async () => {
+    let finish: (value: unknown) => void = () => {}
+    lifecycle.changeAssignment.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const user = userEvent.setup()
+    open('/agent')
+    await user.click(
+      await screen.findByRole('button', { name: 'Отказаться от задания: Скайберри, Исанова, 2' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: a.declineDialog.title })
+    await user.click(within(dialog).getByRole('radio', { name: a.declineDialog.reasons.known }))
+    await user.click(within(dialog).getByRole('button', { name: a.declineDialog.confirm }))
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: a.declineDialog.title })).toBeInTheDocument()
+    finish({ status: 'declined', error: null })
+    expect(await screen.findByText(a.declineDialog.done)).toBeInTheDocument()
+  })
+})
+
 describe('карточка задания', () => {
   it('требования, опросник для чтения, принятие', async () => {
     lifecycle.changeAssignment.mockResolvedValue({ status: 'accepted', error: null })
@@ -211,5 +230,149 @@ describe('карточка задания', () => {
     await user.click(within(dialog).getByRole('button', { name: a.declineDialog.confirm }))
     expect(await screen.findByText(a.declineDialog.done)).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/agent')
+  })
+})
+
+type Options = { comment?: string; request?: string }
+
+describe('задания агента: повторы и сроки (tester)', () => {
+  it('повтор отказа после ошибки сети уходит с тем же request id', async () => {
+    lifecycle.changeAssignment
+      .mockResolvedValueOnce({ status: null, error: 'network' })
+      .mockResolvedValueOnce({ status: 'declined', error: null })
+    const user = userEvent.setup()
+    open('/agent/tasks/g1')
+    await user.click(await screen.findByRole('button', { name: a.decline }))
+    const dialog = await screen.findByRole('dialog', { name: a.declineDialog.title })
+    await user.click(within(dialog).getByRole('radio', { name: a.declineDialog.reasons.deadline }))
+    const confirm = within(dialog).getByRole('button', { name: a.declineDialog.confirm })
+    await user.click(confirm)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(ru.assignment.errors.network)
+    await user.click(confirm)
+    expect(await screen.findByText(a.declineDialog.done)).toBeInTheDocument()
+    const calls = lifecycle.changeAssignment.mock.calls as [string, string, Options][]
+    expect(calls).toHaveLength(2)
+    expect(calls[0]?.[2].request).toEqual(expect.any(String))
+    expect(calls[1]?.[2].request).toBe(calls[0]?.[2].request)
+    expect(calls[1]?.[2].comment).toBe(a.declineDialog.reasons.deadline)
+  })
+
+  it('повтор принятия после ошибки сети уходит с тем же request id', async () => {
+    lifecycle.changeAssignment
+      .mockResolvedValueOnce({ status: null, error: 'network' })
+      .mockResolvedValueOnce({ status: 'accepted', error: null })
+    const user = userEvent.setup()
+    open('/agent/tasks/g1')
+    await user.click(await screen.findByRole('button', { name: a.accept }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(ru.assignment.errors.network)
+    api.loadAgentTask.mockResolvedValueOnce({ data: task({ status: 'accepted' }), error: null })
+    await user.click(screen.getByRole('button', { name: a.accept }))
+    expect(await screen.findByText(a.detail.accepted)).toBeInTheDocument()
+    const calls = lifecycle.changeAssignment.mock.calls as [string, string, Options][]
+    expect(calls).toHaveLength(2)
+    expect(calls[1]?.[2].request).toBe(calls[0]?.[2].request)
+  })
+
+  it('отказ с ошибкой базы оставляет диалог открытым и показывает причину', async () => {
+    lifecycle.changeAssignment.mockResolvedValue({ status: null, error: 'invalid_transition' })
+    const user = userEvent.setup()
+    open('/agent')
+    await user.click(
+      await screen.findByRole('button', { name: 'Отказаться от задания: Скайберри, Исанова, 2' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: a.declineDialog.title })
+    await user.click(within(dialog).getByRole('radio', { name: a.declineDialog.reasons.known }))
+    await user.click(within(dialog).getByRole('button', { name: a.declineDialog.confirm }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      ru.assignment.errors.invalid_transition,
+    )
+    expect(screen.queryByText(a.declineDialog.done)).not.toBeInTheDocument()
+  })
+
+  it('без куратора в диалоге — общий текст', async () => {
+    api.loadAgentTasks.mockResolvedValue({ data: [task({ curator_name: null })], error: null })
+    const user = userEvent.setup()
+    open('/agent')
+    await user.click(
+      await screen.findByRole('button', { name: 'Отказаться от задания: Скайберри, Исанова, 2' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: a.declineDialog.title })
+    expect(within(dialog).getByText(a.declineDialog.textNoCurator)).toBeInTheDocument()
+  })
+
+  it('отказаться и принять можно только у нового задания в списке', async () => {
+    api.loadAgentTasks.mockResolvedValue({
+      data: [
+        task({ id: 'o', status: 'overdue', brand_name: 'Нават', address: 'Ахунбаева, 129' }),
+        task({ id: 'r', status: 'curator_review', brand_name: 'Капито', address: 'Чуй, 155' }),
+      ],
+      error: null,
+    })
+    open('/agent')
+    const overdue = await screen.findByRole('region', { name: a.groups.overdue })
+    expect(within(overdue).getByText(a.overdueText)).toBeInTheDocument()
+    const review = screen.getByRole('region', { name: a.groups.review })
+    expect(within(review).getByText(a.reviewText)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Отказаться/ })).not.toBeInTheDocument()
+  })
+
+  it('опросник для чтения без баллов; ошибка загрузки видна', async () => {
+    const user = userEvent.setup()
+    open('/agent/tasks/g1')
+    await user.click(await screen.findByRole('button', { name: a.detail.readQuestionnaire }))
+    expect(await screen.findByText('Да')).toBeInTheDocument()
+    // У варианта «Да» 2 балла: агенту баллы не показываются (#72, п. 2).
+    expect(document.getElementById('task-questionnaire')).not.toHaveTextContent(/\b2\b|балл/i)
+    await user.click(screen.getByRole('button', { name: a.detail.hideQuestionnaire }))
+    content.loadVersionContent.mockResolvedValueOnce({ data: null, error: 'network' })
+    await user.click(screen.getByRole('button', { name: a.detail.readQuestionnaire }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(a.detail.questionnaireError)
+  })
+})
+
+describe('дни до срока в шапке (tester)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('по ближайшему сроку среди заданий, которые надо сдать', async () => {
+    // 31 декабря 01:00 по Бишкеку.
+    vi.setSystemTime(new Date('2026-12-30T19:00:00Z'))
+    api.loadAgentTasks.mockResolvedValue({
+      data: [
+        // Принятое с продлением до 3 января — позже нового.
+        task({ id: 'c', status: 'accepted', deadline: '2027-01-02T18:00:00Z' }),
+        // Новое: срок — конец периода, сегодня.
+        task({ id: 'n', status: 'assigned', brand_name: 'Нават' }),
+      ],
+      error: null,
+    })
+    open('/agent')
+    expect(await screen.findByText(a.today)).toBeInTheDocument()
+  })
+
+  it('доработка с прошедшим дедлайном периода не даёт «Срок прошёл» в шапке', async () => {
+    vi.setSystemTime(new Date('2027-01-03T06:00:00Z'))
+    api.loadAgentTasks.mockResolvedValue({
+      data: [
+        task({ id: 'r', status: 'returned', return_comment: 'Нет фото чека' }),
+        task({
+          id: 'n',
+          status: 'assigned',
+          deadline: '2027-01-15T18:00:00Z',
+          brand_name: 'Нават',
+        }),
+      ],
+      error: null,
+    })
+    open('/agent')
+    const fresh = await screen.findByRole('region', { name: a.groups.new })
+    expect(within(fresh).getByText('до 15 января')).toBeInTheDocument()
+    // 3 января: до 15-го включительно 13 дней, из них «осталось» 12 после сегодняшнего.
+    expect(screen.getByText('осталось 12 дней')).toBeInTheDocument()
+    expect(screen.queryByText(a.status.overdue)).not.toBeInTheDocument()
   })
 })

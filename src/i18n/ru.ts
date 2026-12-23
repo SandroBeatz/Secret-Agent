@@ -931,9 +931,9 @@ export const ru = {
     hello: 'Привет, {{name}}',
     title: 'Мои задания',
     period: 'Период {{period}}',
-    daysLeft_one: '{{count}} день',
-    daysLeft_few: '{{count}} дня',
-    daysLeft_many: '{{count}} дней',
+    daysLeft_one: 'осталось {{count}} день',
+    daysLeft_few: 'осталось {{count}} дня',
+    daysLeft_many: 'осталось {{count}} дней',
     today: 'сдать сегодня',
     until: 'до {{date}}',
     groups: {
@@ -980,7 +980,6 @@ export const ru = {
       check: 'Что проверить',
       checkText:
         'Пройдите опросник целиком: в нём разделы, вопросы и стандарты заведения. Прочитайте его до визита.',
-      sections: 'Разделы опросника',
       readQuestionnaire: 'Прочитать опросник',
       hideQuestionnaire: 'Скрыть опросник',
       questionnaireError: 'Не удалось загрузить опросник.',
@@ -1010,7 +1009,6 @@ export const ru = {
       confirm: 'Отказаться',
       done: 'Вы отказались от задания. Куратор передаст его другому агенту.',
     },
-    accepted: 'Задание принято',
   },
   placeholder: {
     title: 'Раздел в работе',

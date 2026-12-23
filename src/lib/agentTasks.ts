@@ -1,5 +1,5 @@
 import type { AssignmentStatus } from './assignments'
-import { bishkekDay, formatDay } from './format'
+import { bishkekDay, formatDateTime, formatDay } from './format'
 import { getSupabase } from './supabase'
 
 // Задания агента (#19): список, карточка, принятие и отказ. Статусы меняет
@@ -10,8 +10,11 @@ export interface AgentTask {
   status: AssignmentStatus
   period_starts_on: string
   period_ends_on: string
-  /** Срок агента: продление после «Разрешить сдать» или дедлайн периода. */
-  deadline: string
+  /**
+   * Срок агента: продление после «Разрешить сдать» или дедлайн периода. null — срок не
+   * действует: отчёт на доработке или на проверке.
+   */
+  deadline: string | null
   brand_name: string
   address: string
   city_name: string
@@ -61,22 +64,44 @@ export function groupTasks(tasks: AgentTask[]) {
   for (const list of Object.values(groups))
     list.sort(
       (a, b) =>
-        a.deadline.localeCompare(b.deadline) || a.brand_name.localeCompare(b.brand_name, 'ru'),
+        // На доработке — первым: комментарий куратора ждёт ответа.
+        Number(b.status === 'returned') - Number(a.status === 'returned') ||
+        (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999') ||
+        a.brand_name.localeCompare(b.brand_name, 'ru'),
     )
   return groups
 }
 
-/**
- * Сколько дней осталось до срока, считая сегодняшний: срок — начало следующего дня
- * по Бишкеку, поэтому «1» — сдать нужно сегодня. 0 и меньше — срок прошёл.
- */
-export function daysLeft(deadline: string, now: number): number {
-  return Math.ceil((new Date(deadline).getTime() - now) / 86_400_000)
+/** Ближайший срок среди заданий, которые ещё надо сдать (назначено, принято, в работе). */
+export function nearestDeadline(tasks: AgentTask[]): AgentTask | null {
+  return (
+    tasks
+      .filter((t) => t.deadline && ['assigned', 'accepted', 'in_progress'].includes(t.status))
+      .sort((a, b) => a.deadline!.localeCompare(b.deadline!))[0] ?? null
+  )
 }
 
-/** Последний день сдачи («15 февраля»): срок — начало следующего дня по Бишкеку. */
-export const lastDay = (deadline: string) =>
-  formatDay(bishkekDay(new Date(new Date(deadline).getTime() - 1)))
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000
+
+/**
+ * Сколько календарных дней по Бишкеку осталось, считая сегодняшний: «1» — сдать сегодня.
+ * 0 — срок прошёл. Продлённый срок кончается посреди дня, поэтому считаем по дням, а не часам.
+ */
+export function daysLeft(deadline: string, now: number): number {
+  const end = new Date(deadline).getTime()
+  if (end <= now) return 0
+  return dayNumber(bishkekDay(new Date(end - 1))) - dayNumber(bishkekDay(new Date(now))) + 1
+}
+
+/**
+ * Последний момент сдачи. Дедлайн периода — полночь по Бишкеку: «31 декабря» (весь день).
+ * Продление на 48 часов кончается посреди дня: «16 февраля в 14:37».
+ */
+export function lastDay(deadline: string): string {
+  const end = new Date(deadline)
+  const midnight = bishkekDay(end) !== bishkekDay(new Date(end.getTime() - 1))
+  return midnight ? formatDay(bishkekDay(new Date(end.getTime() - 1))) : formatDateTime(end)
+}
 
 /** Причины отказа на экране. Текст причины уходит куратору вместе с комментарием. */
 export const DECLINE_REASONS = ['deadline', 'known', 'away', 'other'] as const
@@ -89,7 +114,7 @@ export function declineText(
   comment: string,
 ): string | null {
   const note = comment.trim()
-  if (reason === 'other') return note || null
+  if (reason === 'other') return note ? `${reasonLabel}: ${note}` : null
   return note ? `${reasonLabel}: ${note}` : reasonLabel
 }
 

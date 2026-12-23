@@ -1127,7 +1127,7 @@ export type Database = {
           status: Database['public']['Enums']['assignment_status']
           period_starts_on: string
           period_ends_on: string
-          deadline: string
+          deadline: string | null
           brand_name: string
           address: string
           city_name: string

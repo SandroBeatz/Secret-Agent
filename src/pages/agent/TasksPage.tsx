@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import {
   daysLeft,
   groupTasks,
+  nearestDeadline,
   lastDay,
   loadAgentTasks,
   type AgentTask,
@@ -32,9 +33,15 @@ export function TasksPage() {
   const [declining, setDeclining] = useState<AgentTask | null>(null)
   // Сообщение с карточки задания (например, после отказа).
   const location = useLocation()
+  const navigate = useNavigate()
   const [notice, setNotice] = useState<string | null>(
     (location.state as { notice?: string } | null)?.notice ?? null,
   )
+  // Сообщение показано: убираем его из истории, иначе оно вернётся после обновления страницы.
+  useEffect(() => {
+    if ((location.state as { notice?: string } | null)?.notice)
+      void navigate('.', { replace: true, state: null })
+  }, [location.state, navigate])
   const opener = useRef<HTMLElement | null>(null)
 
   const reload = useCallback(async () => {
@@ -56,7 +63,7 @@ export function TasksPage() {
   const tasks = load.state === 'ready' ? load.tasks : []
   const groups = groupTasks(tasks)
   // Период и дни до срока — по ближайшему заданию, которое ещё надо сдать.
-  const next = [...groups.current, ...groups.new][0] ?? null
+  const next = nearestDeadline(tasks)
 
   return (
     <>
@@ -98,7 +105,7 @@ export function TasksPage() {
                 })}
               </span>
               <Badge tone="sand">
-                <DaysLeft deadline={next.deadline} />
+                <DaysLeft deadline={next.deadline!} />
               </Badge>
             </p>
           )}
@@ -141,6 +148,7 @@ export function TasksPage() {
       {declining && (
         <DeclineDialog
           task={declining}
+          onStale={() => void reload()}
           onClose={() => {
             setDeclining(null)
             requestAnimationFrame(() => opener.current?.focus())
@@ -189,7 +197,7 @@ function TaskCard({
         <Badge
           tone={task.status === 'assigned' ? 'new' : task.status === 'overdue' ? 'danger' : 'soft'}
         >
-          {task.status === 'assigned'
+          {task.status === 'assigned' && task.deadline
             ? t('agentTasks.until', { date: lastDay(task.deadline) })
             : t(`agentTasks.status.${task.status as 'accepted'}`)}
         </Badge>

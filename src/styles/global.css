@@ -1574,6 +1574,25 @@ button.text-link {
   font-size: 20px;
 }
 
+/* Длинное название без пробелов переносится, а не растягивает страницу вбок. */
+.agent-task-head > div {
+  min-width: 0;
+}
+
+.agent-task-head .badge {
+  flex-shrink: 0;
+}
+
+.agent-task,
+.agent-detail,
+.page-title h1 {
+  overflow-wrap: anywhere;
+}
+
+.agent-requirements {
+  list-style: disc;
+}
+
 .agent-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
