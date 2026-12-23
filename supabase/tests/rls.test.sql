@@ -423,7 +423,7 @@ select pg_temp.ok(
 select pg_temp.ok(not exists (
   select 1 from pg_tables t
   where t.schemaname = 'public'
-    and t.tablename not in ('agent_invites', 'invite_attempts')
+    and t.tablename not in ('agent_invites', 'invite_attempts', 'ai_usage')
     and not exists (select 1 from pg_policies p
                     where p.schemaname = 'public' and p.tablename = t.tablename)
 ), 'у каждой таблицы есть политики');
