@@ -202,7 +202,11 @@ export function QuestionnairePage() {
             <p className="inset muted">
               {version.status === 'draft'
                 ? t('questionnaires.detail.draftNote')
-                : `${t('questionnaires.detail.publishedOn', {
+                : // Срок действия — и здесь: в закрытом списке версий на телефоне он обрезается.
+                  `${t('questionnaires.detail.versionState', {
+                    number: version.number,
+                    state: stateOf(version),
+                  })} ${t('questionnaires.detail.publishedOn', {
                     date: formatDate(version.published_at!),
                   })} ${t('questionnaires.detail.readOnly')}`}
             </p>

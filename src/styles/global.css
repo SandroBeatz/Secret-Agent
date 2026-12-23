@@ -791,6 +791,10 @@ a {
     min-height: 44px;
   }
 
+  .page-actions .btn {
+    flex: 1;
+  }
+
   .text-link {
     display: inline-flex;
     align-items: center;

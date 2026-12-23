@@ -408,6 +408,7 @@ export const ru = {
       back: 'Все опросники',
       version: 'Версия',
       versionOption: 'Версия {{number}} · {{state}}',
+      versionState: 'Версия {{number}} {{state}}.',
       publishedOn: 'Опубликована {{date}}',
       inEffect: 'действует с {{date}}',
       startsOn: 'начнёт действовать {{date}}',
