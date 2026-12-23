@@ -115,31 +115,45 @@ export function TextAreaField({
   )
 }
 
-type CheckProps = Described & Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type'>
+type CheckProps = Described &
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type'> & {
+    /** Один из нескольких (радиокнопка), а не флажок. */
+    radio?: boolean
+  }
 
-/** Флажок с подписью: выбрать несколько из списка (например, бренды опросника). */
+/** Флажок (или радиокнопка) с подписью: выбрать из списка, например бренды опросника. */
 export function CheckField({
   label,
   hint,
   error,
   className,
+  radio,
   'aria-describedby': describedBy,
   ...input
 }: CheckProps) {
-  const { id, description, noteElement } = useDescribed({ label, hint, error }, describedBy)
+  const id = useId()
+  const noteId = `${id}-note`
+  const note = error || hint
+  const description = [note && noteId, describedBy].filter(Boolean).join(' ') || undefined
+  // Вся строка — подпись: нажать можно и на подсказку, и на пустое место справа.
+  // Подсказка скрыта от имени флажка (aria-hidden), но читается как его описание.
   return (
-    <div className={['check', className].filter(Boolean).join(' ')}>
+    <label className={['check', className].filter(Boolean).join(' ')} htmlFor={id}>
       <input
         {...input}
         id={id}
-        type="checkbox"
+        type={radio ? 'radio' : 'checkbox'}
         aria-invalid={error ? true : undefined}
         aria-describedby={description}
       />
-      <div className="check-text">
-        <label htmlFor={id}>{label}</label>
-        {noteElement}
-      </div>
-    </div>
+      <span className="check-text">
+        <span className="check-label">{label}</span>
+        {note && (
+          <span id={noteId} aria-hidden="true" className={error ? 'field-error' : 'field-hint'}>
+            {note}
+          </span>
+        )}
+      </span>
+    </label>
   )
 }

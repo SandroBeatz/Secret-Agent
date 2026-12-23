@@ -110,11 +110,15 @@ describe('список опросников', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: qn.createCopy }))
     const dialog = await screen.findByRole('dialog', { name: qn.copyTitle })
-    const source = within(dialog).getByLabelText(qn.source)
-    expect(source).toHaveValue('q1')
-    expect(within(dialog).getByText('7 разделов · 56 вопросов · максимум 200')).toBeInTheDocument()
-    await user.selectOptions(source, 'q2')
-    expect(within(dialog).getByText('7 разделов · 52 вопроса · максимум 190')).toBeInTheDocument()
+    const source = within(dialog).getByRole('group', { name: qn.source })
+    const first = within(source).getByRole('radio', { name: 'Нават — основной · v3' })
+    expect(first).toBeChecked()
+    expect(first).toHaveAccessibleDescription('7 разделов · 56 вопросов · максимум 200')
+    const second = within(source).getByRole('radio', { name: 'Скайберри · v1' })
+    expect(second).toHaveAccessibleDescription('7 разделов · 52 вопроса · максимум 190')
+    // Нажатие на подсказку выбирает вариант: подпись — вся строка.
+    await user.click(within(source).getByText('7 разделов · 52 вопроса · максимум 190'))
+    expect(second).toBeChecked()
 
     await user.click(within(dialog).getByRole('button', { name: qn.createDraft }))
     expect(within(dialog).getByText(qn.errors.name_required)).toBeInTheDocument()
@@ -143,7 +147,9 @@ describe('список опросников', () => {
     open()
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Копия: Скайберри' }))
-    expect(within(await screen.findByRole('dialog')).getByLabelText(qn.source)).toHaveValue('q2')
+    expect(
+      within(await screen.findByRole('dialog')).getByRole('radio', { name: 'Скайберри · v1' }),
+    ).toBeChecked()
   })
 
   it('новый опросник — без источника', async () => {
@@ -152,7 +158,7 @@ describe('список опросников', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: qn.createNew }))
     const dialog = await screen.findByRole('dialog', { name: qn.newTitle })
-    expect(within(dialog).queryByLabelText(qn.source)).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('group', { name: qn.source })).not.toBeInTheDocument()
     await user.type(within(dialog).getByLabelText(qn.name), 'Новый')
     await user.click(within(dialog).getByRole('button', { name: qn.createDraft }))
     expect(api.createQuestionnaire).toHaveBeenCalledWith({
@@ -324,7 +330,27 @@ describe('просмотр опросника', () => {
     api.loadVersionContent.mockResolvedValue({ data: CONTENT, error: null })
   })
 
+  it('подписи версий зависят от сегодняшнего дня', async () => {
+    // Подменяем только часы: таймеры настоящие, user-event и ожидания работают как обычно.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2027-03-01T06:00:00Z'))
+      open('/admin/questionnaires/q1')
+      const select = await screen.findByLabelText(qn.detail.version)
+      expect(within(select).getByRole('option', { name: /Версия 3/ })).toHaveTextContent(
+        'Версия 3 · действует с 1 февраля 2027 г.',
+      )
+      expect(within(select).getByRole('option', { name: /Версия 1/ })).toHaveTextContent(
+        'Версия 1 · действовала с 2 декабря 2026 г. до 1 февраля 2027 г.',
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('по умолчанию — последняя опубликованная версия: разделы, вопросы, правила, максимумы', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-23T06:00:00Z'))
     open('/admin/questionnaires/q1')
     expect(await screen.findByRole('heading', { level: 1, name: 'Нават — основной' }))
     const select = screen.getByLabelText(qn.detail.version)
@@ -335,9 +361,10 @@ describe('просмотр опросника', () => {
         .map((o) => o.textContent),
     ).toEqual([
       'Версия 4 · черновик',
-      'Версия 3 · действует с 1 февраля 2027 г.',
+      'Версия 3 · начнёт действовать 1 февраля 2027 г.',
       'Версия 1 · действует с 2 декабря 2026 г.',
     ])
+    vi.useRealTimers()
     expect(api.loadVersionContent).toHaveBeenCalledWith('v3')
     expect(await screen.findByText('Максимум: 8')).toBeInTheDocument()
     expect(screen.getByText('СО · 5')).toBeInTheDocument()
@@ -346,7 +373,7 @@ describe('просмотр опросника', () => {
     const service = screen.getByRole('region', { name: '1. Обслуживание' })
     expect(within(service).getByText('2 вопроса · максимум 5')).toBeInTheDocument()
     expect(within(service).getByText('5 — С рекомендацией')).toBeInTheDocument()
-    expect(within(service).getByText('-5 — Да · штраф')).toBeInTheDocument()
+    expect(within(service).getByText('−5 — Да · штраф')).toBeInTheDocument()
     expect(within(service).getByText(qn.detail.naExclude)).toBeInTheDocument()
     expect(within(service).getByText('Примечание, если меньше 3')).toBeInTheDocument()
     expect(within(service).getByText(qn.detail.photoRequired)).toBeInTheDocument()
@@ -377,7 +404,10 @@ describe('просмотр опросника', () => {
   it('нет такого опросника', async () => {
     api.loadQuestionnaire.mockResolvedValue({ data: null, error: 'not_found' })
     open('/admin/questionnaires/zz')
-    expect(await screen.findByText(qn.detail.notFound)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: qn.detail.notFound }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(qn.detail.notFoundText)).toBeInTheDocument()
   })
 
   it('«Повторить» после сбоя загрузки версии загружает её снова', async () => {

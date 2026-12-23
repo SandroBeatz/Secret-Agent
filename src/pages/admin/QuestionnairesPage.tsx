@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
-import { CheckField, SelectField, TextField } from '../../components/Field'
+import { CheckField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { formatDate } from '../../lib/format'
@@ -95,7 +95,7 @@ export function QuestionnairesPage() {
           <Button
             variant="secondary"
             onClick={() => open({ kind: 'copy' })}
-            disabled={!ready || ready.list.length === 0}
+            disabled={!ready || !ready.list.some((q) => q.stats.sections > 0)}
           >
             {t('questionnaires.createCopy')}
           </Button>
@@ -199,7 +199,7 @@ function QuestionnaireCard({
   return (
     <article className="stack-tight" aria-labelledby={`q-${q.id}`}>
       <div className="catalog-card-head">
-        <Badge tone={q.published ? 'teal' : 'sand'}>
+        <Badge tone={q.published ? 'soft' : 'new'}>
           {t(`questionnaires.status.${q.published ? 'published' : 'draft'}`)}
         </Badge>
         <span className="muted">{line}</span>
@@ -242,6 +242,7 @@ function QuestionnaireCard({
           size="sm"
           variant="secondary"
           onClick={onCopy}
+          disabled={q.stats.sections === 0}
           aria-label={t('questionnaires.copyLabel', { name: q.name })}
         >
           {t('questionnaires.copy')}
@@ -299,8 +300,11 @@ function CreateDialog({
   onCreated: (id: string) => void
 }) {
   const { t } = useTranslation()
-  const sources = list.filter((q) => q.published ?? q.draft)
-  const [source, setSource] = useState(initialSource ?? sources[0]?.id ?? '')
+  // Копировать есть смысл только версию с разделами.
+  const sources = list.filter((q) => (q.published ?? q.draft) && q.stats.sections > 0)
+  const [source, setSource] = useState(
+    sources.find((q) => q.id === initialSource)?.id ?? sources[0]?.id ?? '',
+  )
   const [name, setName] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
   const [error, setError] = useState<string | undefined>()
@@ -338,29 +342,27 @@ function CreateDialog({
     >
       <form className="stack" onSubmit={(e) => void submit(e)} noValidate>
         {copy && (
-          <SelectField
-            label={t('questionnaires.source')}
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-            hint={
-              from
-                ? t('questionnaires.sourceLine', {
-                    sections: t('questionnaires.sectionsCount', { count: from.stats.sections }),
-                    questions: t('questionnaires.questionsCount', { count: from.stats.questions }),
-                    max: from.stats.max,
-                  })
-                : undefined
-            }
-          >
+          <fieldset className="check-group choice-list">
+            <legend>{t('questionnaires.source')}</legend>
             {sources.map((q) => (
-              <option key={q.id} value={q.id}>
-                {t('questionnaires.sourceOption', {
+              <CheckField
+                key={q.id}
+                radio
+                name="source"
+                checked={source === q.id}
+                onChange={() => setSource(q.id)}
+                label={t('questionnaires.sourceOption', {
                   name: q.name,
                   number: (q.published ?? q.draft)?.number,
                 })}
-              </option>
+                hint={t('questionnaires.sourceLine', {
+                  sections: t('questionnaires.sectionsCount', { count: q.stats.sections }),
+                  questions: t('questionnaires.questionsCount', { count: q.stats.questions }),
+                  max: q.stats.max,
+                })}
+              />
             ))}
-          </SelectField>
+          </fieldset>
         )}
         <TextField
           label={t('questionnaires.name')}

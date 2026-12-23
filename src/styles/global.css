@@ -566,7 +566,10 @@ a {
 }
 
 .row-wrap {
+  display: flex;
   flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* Люди в команде: карточка целиком — кнопка, открывающая окно управления. */
@@ -691,7 +694,10 @@ a {
 
 .q-stats dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .q-stats dd {
@@ -753,6 +759,7 @@ a {
 
 .check-group legend {
   margin-bottom: 4px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -775,4 +782,40 @@ a {
 
 .text-link:hover {
   text-decoration: underline;
+}
+
+@media (max-width: 767px) {
+  /* Кнопки карточек опросника и ссылка «назад» — под палец. */
+  .q-actions .btn,
+  .page-actions .btn {
+    min-height: 44px;
+  }
+
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .section-filter {
+    flex-basis: 100%;
+  }
+}
+
+/* Выбор источника копии — карточки-радиокнопки, как в макете QCopy. */
+.choice-list .check {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+}
+
+.choice-list .check:has(input:checked) {
+  border-color: var(--teal);
+  background: var(--teal-tint);
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

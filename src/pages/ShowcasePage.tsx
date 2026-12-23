@@ -85,6 +85,17 @@ export function ShowcasePage() {
             <CheckField label={t('showcase.checkOff')} hint={t('showcase.checkHint')} />
             <CheckField label={t('showcase.checkLocked')} checked disabled readOnly />
           </div>
+          <fieldset className="check-group">
+            <legend>{t('showcase.radioLegend')}</legend>
+            <CheckField
+              radio
+              name="showcase-radio"
+              label={t('showcase.radioA')}
+              hint={t('showcase.radioHint')}
+              defaultChecked
+            />
+            <CheckField radio name="showcase-radio" label={t('showcase.radioB')} />
+          </fieldset>
         </div>
       </section>
 

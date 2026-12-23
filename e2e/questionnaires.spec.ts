@@ -39,6 +39,6 @@ test.describe('опросники', () => {
     await expect(page.getByLabel('Версия')).toHaveValue('q1-v2')
     await page.getByLabel('Версия').selectOption('v1')
     await expect(page.getByText(/Опубликованную версию не изменить/)).toBeVisible()
-    await expect(page.getByText('-5 — Да · штраф')).toBeVisible()
+    await expect(page.getByText('−5 — Да · штраф')).toBeVisible()
   })
 })

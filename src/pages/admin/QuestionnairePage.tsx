@@ -5,7 +5,7 @@ import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { SelectField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
-import { formatDate } from '../../lib/format'
+import { formatDate, formatPoints } from '../../lib/format'
 import {
   editQuestionnaire,
   effectiveFrom,
@@ -35,6 +35,8 @@ export function QuestionnairePage() {
   const [problem, setProblem] = useState<QuestionnaireError | null>(null)
   // «Повторить» после сбоя загрузки содержимого перезапускает загрузку той же версии.
   const [attempt, setAttempt] = useState(0)
+  // «Сейчас» для подписей версий: какая действует, какая только начнёт.
+  const [now] = useState(() => Date.now())
 
   const reload = useCallback(async () => {
     const result = await loadQuestionnaire(id)
@@ -94,17 +96,29 @@ export function QuestionnairePage() {
     </Link>
   )
 
-  if (detail.state === 'loading') return <LoadingState />
-  if (detail.state === 'error') {
+  if (detail.state === 'loading') {
     return (
       <>
-        <p>{back}</p>
+        <title>{`${t('nav.questionnaires')} · ${t('app.name')}`}</title>
+        <LoadingState />
+      </>
+    )
+  }
+  if (detail.state === 'error') {
+    const heading =
+      detail.error === 'not_found' ? t('questionnaires.detail.notFound') : t('nav.questionnaires')
+    return (
+      <>
+        <title>{`${heading} · ${t('app.name')}`}</title>
+        <header className="page-header">
+          <div className="page-title">
+            <p className="muted">{back}</p>
+            <h1>{heading}</h1>
+          </div>
+        </header>
         <section className="card">
           {detail.error === 'not_found' ? (
-            <EmptyState
-              title={t('questionnaires.detail.notFound')}
-              text={t('questionnaires.detail.notFoundText')}
-            />
+            <EmptyState title={t('questionnaires.detail.notFoundText')} />
           ) : (
             <ErrorState
               text={t(
@@ -121,10 +135,21 @@ export function QuestionnairePage() {
   }
 
   const q = detail.data
+  // Когда действовала каждая опубликованная версия: с её начала до начала следующей.
+  const starts = new Map(
+    published.map((v, i) => [v.id, effectiveFrom(v, i === published.length - 1)]),
+  )
   const stateOf = (v: Version) => {
     if (v.status === 'draft') return t('questionnaires.detail.draft')
-    const from = effectiveFrom(v, v.id === published[published.length - 1]?.id)
-    return t('questionnaires.detail.inEffect', { date: from ? formatDate(from) : '' })
+    const from = starts.get(v.id)
+    if (!from) return ''
+    if (from.getTime() > now) return t('questionnaires.detail.startsOn', { date: formatDate(from) })
+    // Список версий — от новых к старым: следующая по времени стоит перед этой.
+    const index = published.findIndex((x) => x.id === v.id)
+    const next = index > 0 ? starts.get(published[index - 1]!.id) : null
+    return next && next.getTime() <= now
+      ? t('questionnaires.detail.wasInEffect', { from: formatDate(from), to: formatDate(next) })
+      : t('questionnaires.detail.inEffect', { date: formatDate(from) })
   }
 
   return (
@@ -135,9 +160,14 @@ export function QuestionnairePage() {
           <p className="muted">{back}</p>
           <h1>{q.name}</h1>
         </div>
-        <Button onClick={() => void edit()} loading={editing}>
-          {t('questionnaires.edit')}
-        </Button>
+        {/* На черновике правка уже открыта: кнопка нужна, только чтобы перейти к черновику. */}
+        {version?.status !== 'draft' && (
+          <div className="page-actions">
+            <Button onClick={() => void edit()} loading={editing}>
+              {t('questionnaires.edit')}
+            </Button>
+          </div>
+        )}
       </header>
 
       <div className="stack-section">
@@ -174,7 +204,7 @@ export function QuestionnairePage() {
                 ? t('questionnaires.detail.draftNote')
                 : `${t('questionnaires.detail.publishedOn', {
                     date: formatDate(version.published_at!),
-                  })}. ${t('questionnaires.detail.readOnly')}`}
+                  })} ${t('questionnaires.detail.readOnly')}`}
             </p>
           )}
           {problem && (
@@ -193,7 +223,11 @@ export function QuestionnairePage() {
         ) : content.state === 'error' ? (
           <section className="card">
             <ErrorState
-              text={t('questionnaires.errors.load')}
+              text={t(
+                content.error === 'network'
+                  ? 'questionnaires.errors.network'
+                  : 'questionnaires.errors.loadVersion',
+              )}
               onRetry={() => setAttempt((n) => n + 1)}
             />
           </section>
@@ -313,8 +347,11 @@ function QuestionView({
         {question.question_options.map((o) => (
           <li key={o.id} className={o.points < 0 ? 'q-penalty' : undefined}>
             {o.label
-              ? t('questionnaires.detail.option', { points: o.points, label: o.label })
-              : o.points}
+              ? t('questionnaires.detail.option', {
+                  points: formatPoints(o.points),
+                  label: o.label,
+                })
+              : formatPoints(o.points)}
             {o.points < 0 && ` · ${t('questionnaires.detail.penalty')}`}
           </li>
         ))}
