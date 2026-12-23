@@ -17,15 +17,19 @@ export function VenuePreview({ report }: { report: VenueReport }) {
   const { t } = useTranslation()
   const periods = report.periods.filter((p) => p.selected)
   const notes = visibleNotes(report.notes)
-  const photos = notes.flatMap((n) => n.photos.map((p) => ({ ...p, note: n })))
+  const photos = notes.flatMap((n) =>
+    n.photos.flatMap((p) => (p.storage_path ? [{ ...p, path: p.storage_path, note: n }] : [])),
+  )
   const change = monthDelta(report.percent, report.previous)
-  const previousMonth = new Date(`${report.month.slice(0, 10)}T12:00:00+06:00`)
-  previousMonth.setMonth(previousMonth.getMonth() - 1)
+  // Прошлый месяц считаем по строке «2026-02-01», без Date: пояс устройства не влияет.
+  const [year, mon] = report.month.slice(0, 7).split('-').map(Number) as [number, number]
+  const previousMonth =
+    mon === 1 ? `${year - 1}-12-01` : `${year}-${String(mon - 1).padStart(2, '0')}-01`
   const comparisons = [
     change !== null &&
       t('venuePreview.toPrevious', {
         delta: formatDelta(change),
-        month: formatMonth(previousMonth.toISOString().slice(0, 10)),
+        month: formatMonth(previousMonth),
       }),
     report.brand !== null &&
       t('venuePreview.brand', {
@@ -153,7 +157,7 @@ export function VenuePreview({ report }: { report: VenueReport }) {
             <li key={p.id}>
               <StoredImage
                 className="venue-paper-photo"
-                path={p.storage_path}
+                path={p.path}
                 alt={t('venuePreview.photo', {
                   number: index + 1,
                   question: p.note.question ?? t('venuePreview.review'),

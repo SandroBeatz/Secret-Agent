@@ -44,6 +44,8 @@ function applyPatch(r: VenueReport, p: VenuePatch): VenueReport {
     status: p.status ?? r.status,
     reviewed: p.reviewed ?? r.reviewed,
     show_time: p.show_time ?? r.show_time,
+    hidden_notes: p.hidden_notes ?? r.hidden_notes,
+    hidden_photos: p.hidden_photos ?? r.hidden_photos,
     periods: p.period_ids
       ? r.periods.map((x) => ({
           ...x,
@@ -61,6 +63,8 @@ function applyPatch(r: VenueReport, p: VenuePatch): VenueReport {
   }
 }
 
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+
 const blank = (value: string) => (value.trim() === '' ? null : value.trim())
 
 /** Отчёт заведению за месяц (#37, макеты VenueReportPdf и MAdminVenue): что войдёт, текст, предпросмотр. */
@@ -73,6 +77,11 @@ export function VenueReportPage() {
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
   const [confirm, setConfirm] = useState(false)
   const latest = useRef(0)
+  // Кнопки статуса сменяют друг друга: фокус переносим на сообщение о результате.
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus()
+  }, [notice])
 
   const reload = useCallback(
     async (keepTexts = false) => {
@@ -125,6 +134,8 @@ export function VenueReportPage() {
 
   /** Сохранить изменения и перечитать отчёт: от периодов зависят баллы. */
   async function save(patch: VenuePatch, done?: string) {
+    // Элементы не отключаем, чтобы не терять фокус: повторное нажатие просто ждёт.
+    if (busy) return
     setBusy(true)
     setNotice(null)
     // Флажок переключается сразу, баллы досчитает перечитывание.
@@ -135,7 +146,7 @@ export function VenueReportPage() {
       setBusy(false)
       return setNotice({ error: true, text: t(`venueReports.errors.${error}`) })
     }
-    await reload(!dirty)
+    await reload(true)
     setBusy(false)
     if (done) setNotice({ error: false, text: done })
   }
@@ -144,16 +155,25 @@ export function VenueReportPage() {
     return on ? list.filter((x) => x !== value) : [...list, value]
   }
 
-  const hiddenNotes = report.notes.filter((n) => n.hidden).map((n) => n.key)
-  const hiddenPhotos = report.notes.flatMap((n) =>
-    n.photos.filter((p) => p.hidden).map((p) => p.id),
-  )
+  // Списки скрытого целиком, и из невыбранных периодов: иначе переключение их бы стёрло.
+  const hiddenNotes = report.hidden_notes
+  const hiddenPhotos = report.hidden_photos
+  const emailOk = EMAIL.test(texts.email.trim())
   const selected = report.periods.filter((p) => p.selected).map((p) => p.id)
 
   async function send() {
     setConfirm(false)
+    if (busy) return
     setBusy(true)
     setNotice(null)
+    // Несохранённый текст и адрес сначала сохраняем: иначе в снимок ушли бы старые.
+    if (dirty) {
+      const error = await saveVenueReport(id, textPatch)
+      if (error) {
+        setBusy(false)
+        return setNotice({ error: true, text: t(`venueReports.errors.${error}`) })
+      }
+    }
     const r = await markVenueReportSent(id)
     setBusy(false)
     if (r.error) return setNotice({ error: true, text: t(`venueReports.errors.${r.error}`) })
@@ -182,6 +202,8 @@ export function VenueReportPage() {
 
       {notice && (
         <p
+          ref={noticeRef}
+          tabIndex={-1}
           className={`auth-notice${notice.error ? ' auth-notice-error' : ''}`}
           role={notice.error ? 'alert' : 'status'}
         >
@@ -209,7 +231,7 @@ export function VenueReportPage() {
                   label={t('venueReport.summary')}
                   rows={4}
                   value={texts.summary}
-                  disabled={busy}
+                  aria-disabled={busy || undefined}
                   onChange={(e) => setTexts({ ...texts, summary: e.target.value })}
                 />
                 <TextAreaField
@@ -217,14 +239,14 @@ export function VenueReportPage() {
                   hint={t('venueReport.recommendationsHint')}
                   rows={4}
                   value={texts.recommendations}
-                  disabled={busy}
+                  aria-disabled={busy || undefined}
                   onChange={(e) => setTexts({ ...texts, recommendations: e.target.value })}
                 />
                 <CheckField
                   label={t('venueReport.reviewed')}
                   hint={t('venueReport.reviewedHint')}
                   checked={report.reviewed}
-                  disabled={busy}
+                  aria-disabled={busy || undefined}
                   onChange={(e) =>
                     void save(
                       // Без проверки текста отчёт не может оставаться готовым.
@@ -236,7 +258,7 @@ export function VenueReportPage() {
                   <div className="venue-actions">
                     <Button
                       variant="secondary"
-                      disabled={busy}
+                      aria-disabled={busy || undefined}
                       onClick={() => void save({}, t('venueReport.saved'))}
                     >
                       {t('venueReport.save')}
@@ -256,7 +278,8 @@ export function VenueReportPage() {
                         label={formatPeriod(p.starts_on, p.ends_on)}
                         checked={p.selected}
                         // Хотя бы один период должен остаться.
-                        disabled={busy || (p.selected && selected.length === 1)}
+                        disabled={p.selected && selected.length === 1}
+                        aria-disabled={busy || undefined}
                         onChange={(e) => {
                           const next = e.target.checked
                             ? [...selected, p.id]
@@ -274,7 +297,7 @@ export function VenueReportPage() {
                   label={t('venueReport.showTime')}
                   hint={t('venueReport.showTimeHint')}
                   checked={report.show_time}
-                  disabled={busy}
+                  aria-disabled={busy || undefined}
                   onChange={(e) => void save({ show_time: e.target.checked })}
                 />
                 {report.notes.length === 0 ? (
@@ -289,7 +312,7 @@ export function VenueReportPage() {
                             label={n.note ?? t('venueReport.photoOnly')}
                             hint={`${formatDate(n.visited_at)} · ${n.question ?? t('venuePreview.review')}`}
                             checked={!n.hidden}
-                            disabled={busy}
+                            aria-disabled={busy || undefined}
                             onChange={(e) =>
                               void save({
                                 hidden_notes: toggle(hiddenNotes, n.key, e.target.checked),
@@ -299,11 +322,17 @@ export function VenueReportPage() {
                           {n.photos.length > 0 && !n.hidden && (
                             <div className="venue-note-photos">
                               <ReportPhotos
-                                photos={n.photos.map((p) => ({
-                                  id: p.id,
-                                  question_id: null,
-                                  storage_path: p.storage_path,
-                                }))}
+                                photos={n.photos.flatMap((p) =>
+                                  p.storage_path
+                                    ? [
+                                        {
+                                          id: p.id,
+                                          question_id: null,
+                                          storage_path: p.storage_path,
+                                        },
+                                      ]
+                                    : [],
+                                )}
                                 label={t('venueReport.photosOf', {
                                   question: n.question ?? t('venuePreview.review'),
                                 })}
@@ -313,7 +342,7 @@ export function VenueReportPage() {
                                   key={p.id}
                                   label={t('venueReport.photoInclude', { number: index + 1 })}
                                   checked={!p.hidden}
-                                  disabled={busy}
+                                  aria-disabled={busy || undefined}
                                   onChange={(e) =>
                                     void save({
                                       hidden_photos: toggle(hiddenPhotos, p.id, e.target.checked),
@@ -337,7 +366,7 @@ export function VenueReportPage() {
                   type="email"
                   autoComplete="off"
                   value={texts.email}
-                  disabled={busy}
+                  aria-disabled={busy || undefined}
                   onChange={(e) => setTexts({ ...texts, email: e.target.value })}
                 />
                 <p className="muted">{t('venueReport.privacy')}</p>
@@ -345,20 +374,25 @@ export function VenueReportPage() {
                   {report.status === 'draft' ? (
                     <Button
                       variant="primary"
-                      disabled={busy || !report.reviewed}
-                      aria-describedby={report.reviewed ? undefined : 'venue-ready-hint'}
+                      disabled={!report.reviewed || !emailOk}
+                      aria-disabled={busy || undefined}
+                      aria-describedby={report.reviewed && emailOk ? undefined : 'venue-ready-hint'}
                       onClick={() => void save({ status: 'ready' }, t('venueReport.readyDone'))}
                     >
                       {t('venueReport.markReady')}
                     </Button>
                   ) : (
                     <>
-                      <Button variant="primary" disabled={busy} onClick={() => setConfirm(true)}>
+                      <Button
+                        variant="primary"
+                        aria-disabled={busy || undefined}
+                        onClick={() => setConfirm(true)}
+                      >
                         {t('venueReport.markSent')}
                       </Button>
                       <Button
                         variant="secondary"
-                        disabled={busy}
+                        aria-disabled={busy || undefined}
                         onClick={() => void save({ status: 'draft' })}
                       >
                         {t('venueReport.toDraft')}
@@ -366,9 +400,9 @@ export function VenueReportPage() {
                     </>
                   )}
                 </div>
-                {report.status === 'draft' && !report.reviewed && (
+                {report.status === 'draft' && (!report.reviewed || !emailOk) && (
                   <p id="venue-ready-hint" className="muted">
-                    {t('venueReport.readyHint')}
+                    {t(report.reviewed ? 'venueReport.emailHint' : 'venueReport.readyHint')}
                   </p>
                 )}
               </section>
@@ -395,7 +429,7 @@ export function VenueReportPage() {
         open={confirm}
         onClose={() => setConfirm(false)}
         title={t('venueReport.confirmTitle')}
-        description={t('venueReport.confirmText', { email: report.manager_email ?? '—' })}
+        description={t('venueReport.confirmText', { email: texts.email.trim() || '—' })}
         actions={
           <>
             <Button variant="secondary" onClick={() => setConfirm(false)}>

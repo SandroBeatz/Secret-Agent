@@ -30,7 +30,8 @@ export interface VenueRow {
 
 export interface VenuePhoto {
   id: string
-  storage_path: string
+  /** Путь в хранилище для показа админу. База его в отчёт не отдаёт: в пути есть id агента. */
+  storage_path?: string
   hidden: boolean
 }
 
@@ -72,6 +73,8 @@ export interface VenueReport {
   recommendations: string | null
   reviewed: boolean
   show_time: boolean
+  hidden_notes: string[]
+  hidden_photos: string[]
   manager_email: string | null
   sent_at: string | null
 }
@@ -138,6 +141,8 @@ function normalize(d: VenueReport): VenueReport {
     visits: d.visits.map((v) => ({ ...v, percent: num(v.percent) })),
     strengths: d.strengths.map((s) => ({ ...s, percent: num(s.percent) })),
     weaknesses: d.weaknesses.map((s) => ({ ...s, percent: num(s.percent) })),
+    hidden_notes: d.hidden_notes ?? [],
+    hidden_photos: d.hidden_photos ?? [],
     notes: d.notes.map((n) => ({
       ...n,
       hidden: Boolean(n.hidden),
@@ -146,9 +151,29 @@ function normalize(d: VenueReport): VenueReport {
   }
 }
 
+/** Пути фото для показа на экране: только у админа, в данные отчёта не попадают. */
+async function withPaths(report: VenueReport): Promise<VenueReport> {
+  const ids = report.notes.flatMap((n) => n.photos.map((p) => p.id))
+  if (ids.length === 0) return report
+  try {
+    const { data } = await getSupabase().from('photos').select('id, storage_path').in('id', ids)
+    const paths = new Map((data ?? []).map((p) => [p.id, p.storage_path]))
+    return {
+      ...report,
+      notes: report.notes.map((n) => ({
+        ...n,
+        photos: n.photos.map((p) => ({ ...p, storage_path: paths.get(p.id) })),
+      })),
+    }
+  } catch {
+    // Без путей фото просто не покажутся: отчёт всё равно открывается.
+    return report
+  }
+}
+
 export async function loadVenueReport(id: string): Promise<Result<VenueReport>> {
   const r = await call<VenueReport>('venue_report', { report: id })
-  return r.error ? r : { data: normalize(r.data), error: null }
+  return r.error ? r : { data: await withPaths(normalize(r.data)), error: null }
 }
 
 export async function saveVenueReport(id: string, patch: VenuePatch): Promise<VenueError | null> {
@@ -166,7 +191,7 @@ export async function saveVenueReport(id: string, patch: VenuePatch): Promise<Ve
 /** Отметить отправленным: данные замораживаются. Письмо управляющему — в #40. */
 export async function markVenueReportSent(id: string): Promise<Result<VenueReport>> {
   const r = await call<VenueReport>('venue_report_mark_sent', { report: id })
-  return r.error ? r : { data: normalize(r.data), error: null }
+  return r.error ? r : { data: await withPaths(normalize(r.data)), error: null }
 }
 
 /** Изменение к прошлому месяцу по округлённым процентам, как на дашборде. */

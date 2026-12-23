@@ -52,6 +52,7 @@
   --paper-teal: #1b3e3d;
   --paper-low: #8a2a0a;
   --paper-desk: #e7e3db;
+  --paper-shadow: 0 10px 40px rgb(20 20 20 / 10%);
 
   --shadow-float: 0 6px 20px rgb(20 20 20 / 8%);
   --scrim: rgb(20 20 20 / 35%);
@@ -112,6 +113,7 @@
     --paper-teal: #1b3e3d;
     --paper-low: #8a2a0a;
     --paper-desk: #18191b;
+    --paper-shadow: 0 10px 40px rgb(0 0 0 / 50%);
 
     --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
     --scrim: rgb(0 0 0 / 55%);
@@ -165,6 +167,7 @@
   --paper-low: #8a2a0a;
   --paper-desk: #18191b;
 
+  --paper-shadow: 0 10px 40px rgb(0 0 0 / 50%);
   --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
   --scrim: rgb(0 0 0 / 55%);
   --show-light: none;

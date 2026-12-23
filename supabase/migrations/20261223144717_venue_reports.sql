@@ -33,6 +33,10 @@ create table public.venue_reports (
   unique (location_id, month),
   -- Готовым и отправленным отчёт становится только после проверки текста админом.
   constraint venue_reports_reviewed check (status = 'draft' or reviewed),
+  -- Отправлять есть куда: у готового отчёта адрес обязателен.
+  constraint venue_reports_email check (
+    (manager_email is null or manager_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$')
+    and (status = 'draft' or manager_email is not null)),
   constraint venue_reports_sent check ((status = 'sent') = (snapshot is not null and sent_at is not null))
 );
 
@@ -57,7 +61,7 @@ for each row execute function public.venue_reports_freeze();
 
 alter table public.venue_reports enable row level security;
 revoke all on public.venue_reports from anon, authenticated;
-grant select, delete on public.venue_reports to authenticated;
+grant select on public.venue_reports to authenticated;
 grant update (period_ids, status, hidden_notes, hidden_photos, summary, recommendations, reviewed,
   show_time, manager_email) on public.venue_reports to authenticated;
 
@@ -153,7 +157,9 @@ begin
     raise exception 'Нет доступа' using errcode = '42501';
   end if;
   insert into public.venue_reports (location_id, month, manager_email)
-  select m.location_id, venue_reports_generate.month, m.manager_email
+  select m.location_id, venue_reports_generate.month,
+    -- Неверный адрес из справочника не переносим: админ впишет верный.
+    case when m.manager_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then m.manager_email end
   from public.venue_month(venue_reports_generate.month) m
   where m.report_id is null and m.visits > 0
     and (location is null and m.state = 'draft' or m.location_id = location)
@@ -228,7 +234,8 @@ language sql stable security definer set search_path = '' as $$
   note as (
     select r.assignment_id::text || ':' || q.id::text as key, r.visit_started_at,
       r.submitted_at, q.text as question, sn.title as section, nullif(btrim(x.note), '') as note,
-      coalesce((select jsonb_agg(jsonb_build_object('id', ph.id, 'storage_path', ph.storage_path,
+      -- Только id фото: в пути хранилища есть id агента, его в отчёт не отдаём.
+      coalesce((select jsonb_agg(jsonb_build_object('id', ph.id,
           'hidden', ph.id = any (v.hidden_photos)) order by ph.created_at)
         from public.photos ph where ph.report_id = r.report_id and ph.question_id = q.id), '[]')
         as photos,
@@ -283,6 +290,9 @@ language sql stable security definer set search_path = '' as $$
     'recommendations', v.recommendations,
     'reviewed', v.reviewed,
     'show_time', v.show_time,
+    -- Всё скрытое, и из невыбранных периодов тоже: клиент переключает по этим спискам.
+    'hidden_notes', to_jsonb(v.hidden_notes),
+    'hidden_photos', to_jsonb(v.hidden_photos),
     'manager_email', coalesce(v.manager_email, (select manager_email from public.locations
       where id = v.location_id)),
     'sent_at', v.sent_at
@@ -331,7 +341,7 @@ begin
     raise exception 'Отправить можно только готовый отчёт' using errcode = '23514';
   end if;
   data := public.venue_report_live(report);
-  data := data
+  data := (data - 'hidden_notes' - 'hidden_photos')
     || jsonb_build_object('status', 'sent', 'sent_at', now(),
       'notes', coalesce((
         select jsonb_agg(n.value || jsonb_build_object('photos', coalesce((
@@ -348,38 +358,60 @@ end $$;
 
 -- ─── Месяц готов к отчётам ──────────────────────────────────────────────────
 
--- Когда закрыто последнее задание месяца (принято, просрочено или отказ) и все периоды месяца
--- закончились — одно уведомление каждому админу.
-create function public.venue_month_ready() returns trigger
+-- Месяц готов к отчётам: все периоды месяца закончились и все задания закрыты (принято,
+-- просрочено, отказ, отмена). Тогда — одно уведомление каждому админу.
+create function public.venue_month_check(month date) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
-  m date;
-  month_ids uuid[];
+  month_ids uuid[] := public.month_periods(month);
 begin
-  if new.status not in ('approved', 'declined', 'overdue', 'cancelled')
-     or new.status is not distinct from old.status then
-    return null;
-  end if;
-  select date_trunc('month', p.starts_on)::date into m from public.periods p where p.id = new.period_id;
-  month_ids := public.month_periods(m);
-  if exists (select 1 from public.periods p where p.id = any (month_ids)
-               and p.ends_on >= (now() at time zone 'Asia/Bishkek')::date)
+  if cardinality(month_ids) = 0
+     or exists (select 1 from public.periods p where p.id = any (month_ids)
+                  and p.ends_on >= (now() at time zone 'Asia/Bishkek')::date)
      or (select max(ends_on) from public.periods where id = any (month_ids))
-          < (date_trunc('month', m) + interval '1 month - 1 day')::date
+          < (month + interval '1 month - 1 day')::date
      or exists (select 1 from public.assignments a where a.period_id = any (month_ids)
                   and a.status not in ('approved', 'declined', 'overdue', 'cancelled')) then
-    return null;
+    return;
   end if;
-  perform public.notify(p.id, 'venue_month_ready', jsonb_build_object('month', m),
-    'venue_month_ready:' || m)
+  perform public.notify(p.id, 'venue_month_ready', jsonb_build_object('month', month),
+    'venue_month_ready:' || month)
   from public.profiles p
   where p.role = 'admin' and p.status = 'active';
+end $$;
+
+-- Закрыто задание — может быть, это было последнее в месяце.
+create function public.venue_month_ready() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.status in ('approved', 'declined', 'overdue', 'cancelled')
+     and new.status is distinct from old.status then
+    perform public.venue_month_check(
+      (select date_trunc('month', p.starts_on)::date from public.periods p where p.id = new.period_id));
+  end if;
   return null;
 end $$;
 
 create trigger assignments_venue_month_ready after update of status on public.assignments
 for each row execute function public.venue_month_ready();
 
+-- Всё закрыли раньше конца месяца — триггер тогда промолчал. Раз в сутки проверяем прошлый месяц.
+create function public.venue_months_due() returns void
+language sql security definer set search_path = '' as $$
+  select public.venue_month_check(
+    (date_trunc('month', (now() at time zone 'Asia/Bishkek')::date) - interval '1 month')::date)
+$$;
+
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('venue-months-due', '15 0 * * *', 'select public.venue_months_due()');
+  end if;
+end $$;
+
+revoke execute on function public.venue_month_check(date), public.venue_months_due()
+  from public, anon, authenticated;
 revoke execute on function public.month_periods(date), public.venue_months(), public.venue_month(date),
   public.venue_reports_generate(date, uuid), public.venue_report_live(uuid),
   public.venue_report(uuid), public.venue_report_mark_sent(uuid) from public, anon;

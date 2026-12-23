@@ -110,6 +110,8 @@ const REPORT = {
   recommendations: null,
   reviewed: false,
   show_time: false,
+  hidden_notes: ['a2:review', 'old:q9'],
+  hidden_photos: [],
   manager_email: 'ahunbaeva@example.com',
   sent_at: null,
 }
@@ -187,11 +189,14 @@ test('отчёт: текст, проверка, скрытое примечан�
   await page.getByRole('button', { name: 'Готов к отправке' }).click()
   expect(patches.at(-1)).toMatchObject({ status: 'ready' })
 
+  // Текст поправили и сразу отправляют: правка не должна потеряться.
+  await page.getByLabel('Резюме', { exact: true }).fill('Итог месяца.')
   await page.getByRole('button', { name: 'Отметить отправленным' }).click()
   const dialog = page.getByRole('dialog', { name: 'Отметить отчёт отправленным?' })
   await expect(dialog).toContainText('ahunbaeva@example.com')
   await dialog.getByRole('button', { name: 'Отметить отправленным' }).click()
   await expect(page.getByRole('heading', { name: 'Отчёт отправлен' })).toBeVisible()
+  expect(patches.at(-1)).toMatchObject({ summary: 'Итог месяца.' })
   await expect(page.getByRole('textbox')).toHaveCount(0)
 
   const axe = await new AxeBuilder({ page }).analyze()
@@ -202,6 +207,9 @@ test('отчёт: время визитов по желанию, один пер
   await signInAs(page, 'admin')
   const patches = await mock(page)
   await page.goto('/admin/venue-reports/r1')
+  // Скрытое из другого периода не теряется при переключении.
+  await page.getByRole('checkbox', { name: 'Меню через 7 минут' }).uncheck()
+  expect(patches.at(-1)).toMatchObject({ hidden_notes: ['a2:review', 'old:q9', 'a1:q1'] })
   await page.getByRole('switch', { name: 'Показать время визитов' }).check()
   expect(patches.at(-1)).toMatchObject({ show_time: true })
   await page.getByRole('checkbox', { name: '16–28 февраля' }).uncheck()

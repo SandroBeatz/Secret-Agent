@@ -76,7 +76,7 @@ export function VenueReportsPage() {
   const toGenerate = rows.filter((r) => r.state === 'draft' && !r.report_id).length
 
   async function generateAll() {
-    if (!month) return
+    if (!month || busy) return
     setBusy('all')
     setNotice(null)
     const r = await generateVenueReports(month)
@@ -88,7 +88,7 @@ export function VenueReportsPage() {
 
   async function open(row: VenueRow) {
     if (row.report_id) return navigate(`/admin/venue-reports/${row.report_id}`)
-    if (!month) return
+    if (!month || busy) return
     setBusy(row.location_id)
     setNotice(null)
     const r = await generateVenueReports(month, row.location_id)
@@ -115,7 +115,7 @@ export function VenueReportsPage() {
       <button
         type="button"
         className="link-button"
-        disabled={busy !== null}
+        aria-disabled={busy !== null || undefined}
         aria-busy={busy === row.location_id || undefined}
         onClick={() => void open(row)}
       >
@@ -170,7 +170,8 @@ export function VenueReportsPage() {
             </SelectField>
             <Button
               variant="primary"
-              disabled={busy !== null || toGenerate === 0}
+              disabled={toGenerate === 0}
+              aria-disabled={busy !== null || undefined}
               aria-busy={busy === 'all' || undefined}
               onClick={() => void generateAll()}
             >

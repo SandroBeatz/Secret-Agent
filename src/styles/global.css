@@ -3503,7 +3503,7 @@ button.text-link {
   border-radius: 8px;
   background: var(--paper);
   color: var(--paper-ink);
-  box-shadow: 0 10px 40px rgb(20 20 20 / 10%);
+  box-shadow: var(--paper-shadow);
   display: flex;
   flex-direction: column;
   gap: 18px;
