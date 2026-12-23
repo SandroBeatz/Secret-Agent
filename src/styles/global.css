@@ -2046,3 +2046,80 @@ button.text-link {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ─── Чек и отправка (#23) ───────────────────────────────────────────────── */
+
+.check-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.check-receipt .field {
+  flex: 1 1 180px;
+}
+
+.check-money {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.check-money div,
+.check-total,
+.submitted-money {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.check-money dt {
+  color: var(--muted);
+}
+
+.check-money dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.check-over dd {
+  color: var(--danger-ink);
+}
+
+.check-total strong {
+  font-size: 20px;
+}
+
+.check-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: var(--muted);
+}
+
+.submitted {
+  align-items: center;
+  text-align: center;
+}
+
+.submitted-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+}
+
+.submitted-money {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}

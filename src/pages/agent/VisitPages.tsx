@@ -40,7 +40,7 @@ function useTaskId() {
 }
 
 /** Шапка экранов визита: назад, место и заголовок. */
-function VisitHeader({
+export function VisitHeader({
   back,
   visit,
   title,
@@ -76,7 +76,7 @@ function VisitHeader({
 }
 
 /** Загрузка, ошибка и «нельзя заполнять» — общее у всех экранов визита. */
-function VisitGate({
+export function VisitGate({
   load,
   reload,
   children,
@@ -117,7 +117,7 @@ function VisitGate({
 }
 
 /** Где ответы: на телефоне, отправляются, на сервере, или сервер их не принял. */
-function SaveStatus({
+export function SaveStatus({
   taskId,
   save,
   online,
@@ -407,8 +407,6 @@ function Sections({ visit }: { visit: Visit }) {
         </section>
       )}
 
-      <p className="muted">{t('visit.sections.sendSoon')}</p>
-
       <div className="visit-actions">
         <ButtonLink variant="light" to={`${base}/visit`}>
           {t('visit.start.edit')}
@@ -420,6 +418,9 @@ function Sections({ visit }: { visit: Visit }) {
         ) : (
           <p className="visit-done">{t('visit.sections.done')}</p>
         )}
+        <ButtonLink variant={next ? 'light' : 'primary'} to={`${base}/check`}>
+          {t('submit.toCheck')}
+        </ButtonLink>
       </div>
     </div>
   )

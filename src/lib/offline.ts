@@ -38,11 +38,24 @@ export interface Draft {
   visit?: { row: VisitRow; start: boolean; request: string; at: number }
   /** Ответы по вопросам, которые ещё не на сервере. */
   answers: Record<string, { answer: Answer; at: number }>
+  /** Чек и отзыв (#23): только изменённые поля. */
+  details?: { row: ReportDetails; at: number }
+  /** Отметки «выполнено» по требованиям к визиту (#23). */
+  requirements?: Record<string, { done: boolean; at: number }>
   /** Фото, уже загруженные на сервер, которые агент удалил (#22). */
   deletedPhotos?: PhotoRef[]
   /** Сервер отказал (задание сдано, отменено, нет прав): сами больше не повторяем. */
   rejected?: VisitError
 }
+
+/** Поля отчёта, которые агент заполняет на последнем шаге. */
+export interface ReportDetails {
+  review?: string | null
+  receipt_amount?: number | null
+}
+
+/** Ключ фото чека в очереди фото: у чека нет вопроса. */
+export const RECEIPT = 'receipt'
 
 export type SyncState = 'idle' | 'local' | 'sending' | 'saved' | 'rejected'
 
@@ -143,7 +156,11 @@ export async function queuePhoto(
   } catch {
     return 'storage'
   }
-  local.set(taskId, [...localPhotosOf(taskId), photo])
+  // Новый чек заменяет ещё не отправленный прежний.
+  const replaced =
+    questionId === RECEIPT ? localPhotosOf(taskId).filter((p) => p.questionId === RECEIPT) : []
+  for (const old of replaced) await deleteLocalPhoto(old.id).catch(() => undefined)
+  local.set(taskId, [...localPhotosOf(taskId).filter((p) => !replaced.includes(p)), photo])
   notify()
   void sync(taskId)
   return null
@@ -169,6 +186,17 @@ export async function removePhoto(taskId: string, photoId: string) {
   delete draft.rejected
   saveDraft(taskId, draft)
   void sync(taskId)
+}
+
+/** Сколько изменений в черновике ждёт сети. */
+function draftSize(taskId: string, draft: Draft) {
+  return (
+    Object.keys(draft.answers).length +
+    (draft.visit ? 1 : 0) +
+    (draft.details ? 1 : 0) +
+    Object.keys(draft.requirements ?? {}).length +
+    photoCount(taskId, draft)
+  )
 }
 
 function photoCount(taskId: string, draft: Draft) {
@@ -238,7 +266,9 @@ export function draftOf(taskId: string): Draft {
 function saveDraft(taskId: string, draft: Draft) {
   const empty =
     !draft.visit &&
+    !draft.details &&
     Object.keys(draft.answers).length === 0 &&
+    Object.keys(draft.requirements ?? {}).length === 0 &&
     !draft.deletedPhotos?.length &&
     !draft.rejected
   write(key('draft', taskId), empty ? null : draft)
@@ -274,7 +304,7 @@ export function pendingCount(): number {
   return pendingTasks().reduce((sum, id) => {
     const draft = draftOf(id)
     if (draft.rejected) return sum
-    return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0) + photoCount(id, draft)
+    return sum + draftSize(id, draft)
   }, 0)
 }
 
@@ -287,7 +317,7 @@ export function rejectedTasks(): string[] {
 export function unsentCount(): number {
   return pendingTasks().reduce((sum, id) => {
     const draft = draftOf(id)
-    return sum + Object.keys(draft.answers).length + (draft.visit ? 1 : 0) + photoCount(id, draft)
+    return sum + draftSize(id, draft)
   }, 0)
 }
 
@@ -322,9 +352,14 @@ export function withDraft(visit: Visit): Visit {
     if (draft.visit.start && task.status === 'accepted')
       task = { ...task, status: 'in_progress' as const }
   }
+  if (draft.details && report) report = { ...report, ...draft.details.row }
+  const marks = draft.requirements ?? {}
+  const requirements = visit.requirements?.map((r) =>
+    marks[r.id] ? { ...r, is_done: marks[r.id]!.done } : r,
+  )
   const deleted = new Set(draft.deletedPhotos?.map((p) => p.id))
   const photos = (visit.photos ?? []).filter((p) => !deleted.has(p.id))
-  return { ...visit, task, report, answers, photos }
+  return { ...visit, task, report, answers, photos, requirements }
 }
 
 /** Задания с учётом неотправленного: начатый без сети визит уже «в работе». */
@@ -357,6 +392,33 @@ export function queueVisit(visit: Visit, row: VisitRow) {
   delete draft.rejected
   saveDraft(visit.task.id, draft)
   void sync(visit.task.id)
+}
+
+/** Отчёт отправлен (#23): задание у куратора и в сохранённом визите, и в списке. */
+export function rememberSubmitted(taskId: string, status: AgentTask['status']) {
+  const visit = cachedVisit(taskId)
+  if (visit) cacheVisit({ ...visit, task: { ...visit.task, status } })
+  const tasks = cachedTasks()
+  if (tasks) cacheTasks(tasks.map((t) => (t.id === taskId ? { ...t, status } : t)))
+  notify()
+}
+
+/** Записать чек и отзыв в черновик и отправить, когда получится. */
+export function queueDetails(taskId: string, row: ReportDetails) {
+  const draft = draftOf(taskId)
+  draft.details = { row: { ...draft.details?.row, ...row }, at: stamp() }
+  delete draft.rejected
+  saveDraft(taskId, draft)
+  void sync(taskId)
+}
+
+/** Отметить требование к визиту выполненным или нет. */
+export function queueRequirement(taskId: string, id: string, done: boolean) {
+  const draft = draftOf(taskId)
+  draft.requirements = { ...draft.requirements, [id]: { done, at: stamp() } }
+  delete draft.rejected
+  saveDraft(taskId, draft)
+  void sync(taskId)
 }
 
 /** Записать ответ в черновик и отправить, когда получится. */
@@ -407,11 +469,7 @@ export function sync(taskId: string): Promise<void> {
 
 async function send(taskId: string) {
   let draft = draftOf(taskId)
-  if (
-    draft.rejected ||
-    (!draft.visit && Object.keys(draft.answers).length === 0 && photoCount(taskId, draft) === 0)
-  )
-    return
+  if (draft.rejected || draftSize(taskId, draft) === 0) return
   if (typeof navigator !== 'undefined' && !navigator.onLine) return
   const db = getSupabase()
   let reportId = cachedVisit(taskId)?.report?.id || null
@@ -450,6 +508,28 @@ async function send(taskId: string) {
     // Отчёта нет: ответы ждут начала визита.
     if (!data) return
     reportId = data.id
+  }
+
+  const details = draftOf(taskId).details
+  if (details) {
+    const { error } = await db.from('reports').update(details.row).eq('id', reportId)
+    if (error) return failed(taskId, error)
+    rememberDetails(taskId, details.row)
+    draft = draftOf(taskId)
+    if (draft.details?.at === details.at) delete draft.details
+    saveDraft(taskId, draft)
+  }
+
+  for (const [id, entry] of Object.entries(draftOf(taskId).requirements ?? {})) {
+    const { error } = await db
+      .from('assignment_requirements')
+      .update({ is_done: entry.done })
+      .eq('id', id)
+    if (error) return failed(taskId, error)
+    rememberRequirement(taskId, id, entry.done)
+    draft = draftOf(taskId)
+    if (draft.requirements?.[id]?.at === entry.at) delete draft.requirements[id]
+    saveDraft(taskId, draft)
   }
 
   for (const [questionId, entry] of Object.entries(draftOf(taskId).answers)) {
@@ -505,6 +585,13 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
         if (reason) reject(taskId, reason)
         return false
       }
+      if (photo.questionId === RECEIPT) {
+        const done = await saveReceipt(taskId, reportId, photo.id, path)
+        if (!done) return false
+        progress.done += 1
+        notify()
+        continue
+      }
       // Повтор после обрыва: строка уже есть — не дублируем.
       const row = {
         id: photo.id,
@@ -539,6 +626,22 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
     uploads.delete(taskId)
     notify()
   }
+}
+
+/** Чек загружен: ссылка в отчёте, прежний файл чека — удалить. */
+async function saveReceipt(taskId: string, reportId: string, photoId: string, path: string) {
+  const db = getSupabase()
+  const before = cachedVisit(taskId)?.report?.receipt_path ?? null
+  const { error } = await db.from('reports').update({ receipt_path: path }).eq('id', reportId)
+  if (error) return (failed(taskId, error), false)
+  await deleteLocalPhoto(photoId).catch(() => undefined)
+  local.set(
+    taskId,
+    localPhotosOf(taskId).filter((p) => p.id !== photoId),
+  )
+  rememberDetails(taskId, { receipt_path: path })
+  if (before && before !== path) await db.storage.from('reports').remove([before])
+  return true
 }
 
 /** Отказ хранилища, который повтор не исправит: нет прав, файл не того типа или размера. */
@@ -588,10 +691,10 @@ function reject(taskId: string, reason: VisitError) {
 
 /** Отправленное переносим в кеш: после обновления без сети оно не пропадёт. */
 function rememberReport(taskId: string, id: string, row: VisitRow) {
-  const report: VisitReport = { id, ...row }
+  const visit = cachedVisit(taskId)
+  const report: VisitReport = { ...visit?.report, id, ...row }
   tick += 1
   sentReports.set(taskId, { report, tick })
-  const visit = cachedVisit(taskId)
   if (!visit) return
   const task =
     visit.task.status === 'accepted'
@@ -631,7 +734,20 @@ export function freshVisit(visit: Visit, mark: number): Visit {
       visit.task.status === 'accepted'
         ? { ...visit.task, status: 'in_progress' as const }
         : visit.task
-    result = { ...result, task, report: started.report }
+    result = { ...result, task, report: { ...result.report, ...started.report } }
+  }
+  const details = sentDetails.get(visit.task.id)
+  if (details && details.tick > mark && result.report)
+    result = { ...result, report: { ...result.report, ...details.row } }
+  const marks = [...(sentRequirements.get(visit.task.id) ?? [])].filter(([, e]) => e.tick > mark)
+  if (marks.length > 0 && result.requirements) {
+    const done = new Map(marks.map(([id, e]) => [id, e.done]))
+    result = {
+      ...result,
+      requirements: result.requirements.map((r) =>
+        done.has(r.id) ? { ...r, is_done: done.get(r.id)! } : r,
+      ),
+    }
   }
   if (result.photos?.some((p) => removedPhotos.has(p.id)))
     result = { ...result, photos: result.photos.filter((p) => !removedPhotos.has(p.id)) }
@@ -653,6 +769,28 @@ export function freshVisit(visit: Visit, mark: number): Visit {
 }
 
 const sentReports = new Map<string, { report: VisitReport; tick: number }>()
+const sentDetails = new Map<string, { row: Partial<VisitReport>; tick: number }>()
+const sentRequirements = new Map<string, Map<string, { done: boolean; tick: number }>>()
+
+function rememberDetails(taskId: string, row: Partial<VisitReport>) {
+  tick += 1
+  const previous = sentDetails.get(taskId)?.row
+  sentDetails.set(taskId, { row: { ...previous, ...row }, tick })
+  const visit = cachedVisit(taskId)
+  if (visit?.report) cacheVisit({ ...visit, report: { ...visit.report, ...row } })
+}
+
+function rememberRequirement(taskId: string, id: string, done: boolean) {
+  tick += 1
+  if (!sentRequirements.has(taskId)) sentRequirements.set(taskId, new Map())
+  sentRequirements.get(taskId)!.set(id, { done, tick })
+  const visit = cachedVisit(taskId)
+  if (visit?.requirements)
+    cacheVisit({
+      ...visit,
+      requirements: visit.requirements.map((r) => (r.id === id ? { ...r, is_done: done } : r)),
+    })
+}
 
 const sentPhotos = new Map<string, { photo: PhotoRef; tick: number }[]>()
 
@@ -747,8 +885,7 @@ function subscribe(listener: () => void) {
 export function syncState(taskId: string): SyncState {
   const draft = draftOf(taskId)
   if (draft.rejected) return 'rejected'
-  const pending =
-    !!draft.visit || Object.keys(draft.answers).length > 0 || photoCount(taskId, draft) > 0
+  const pending = draftSize(taskId, draft) > 0
   if (running.has(taskId) && pending && navigator.onLine) return 'sending'
   if (pending) return 'local'
   return saved.has(taskId) ? 'saved' : 'idle'
@@ -785,6 +922,8 @@ export function resetOfflineForTests() {
   sent.clear()
   sentReports.clear()
   sentPhotos.clear()
+  sentDetails.clear()
+  sentRequirements.clear()
   removedPhotos.clear()
   local.clear()
   uploads.clear()

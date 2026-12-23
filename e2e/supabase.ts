@@ -289,6 +289,8 @@ export async function fakeSupabase(page: Page) {
     answers: Record<string, unknown>[]
     photos: Record<string, unknown>[]
     files: string[]
+    requirements: Row[]
+    submits: Record<string, unknown>[]
   } = {
     reports: [
       {
@@ -305,6 +307,17 @@ export async function fakeSupabase(page: Page) {
     ],
     photos: [],
     files: [],
+    requirements: [
+      {
+        id: 'q-r1',
+        assignment_id: 'g1',
+        text: 'Горячее + десерт + напиток',
+        position: 1,
+        is_done: false,
+      },
+      { id: 'q-r2', assignment_id: 'g1', text: 'Оплатить картой', position: 2, is_done: false },
+    ],
+    submits: [],
   }
   // Пароль агента меняется после активации приглашения.
   const passwords = new Map(
@@ -514,6 +527,13 @@ export async function fakeSupabase(page: Page) {
         return json(route, 200, row ?? null)
       }
       const body = request.postDataJSON() as Row
+      // Правка чека и отзыва (#23): update по id отчёта.
+      if (request.method() === 'PATCH') {
+        const id = url.searchParams.get('id')?.replace('eq.', '')
+        const target = visits.reports.find((r) => r.id === id)
+        if (target) Object.assign(target, body)
+        return route.fulfill({ status: 204 })
+      }
       const row = visits.reports.find((r) => r.assignment_id === body.assignment_id)
       const saved = row
         ? Object.assign(row, body)
@@ -576,6 +596,42 @@ export async function fakeSupabase(page: Page) {
       )
       visits.answers.push(body)
       return route.fulfill({ status: 201 })
+    }
+    // Требования к визиту (#23): агент отмечает выполнение.
+    if (url.pathname === '/rest/v1/assignment_requirements') {
+      const assignment = url.searchParams.get('assignment_id')?.replace('eq.', '')
+      if (request.method() === 'GET')
+        return json(
+          route,
+          200,
+          visits.requirements.filter((r) => r.assignment_id === assignment),
+        )
+      const id = url.searchParams.get('id')?.replace('eq.', '')
+      const target = visits.requirements.find((r) => r.id === id)
+      if (target) Object.assign(target, request.postDataJSON())
+      return route.fulfill({ status: 204 })
+    }
+    // Отправка отчёта (#23): сервер проверяет чек и отзыв, переводит задание к куратору.
+    if (url.pathname === '/functions/v1/submit-report') {
+      const body = request.postDataJSON() as { assignment: string; request: string }
+      visits.submits.push(body)
+      const report = visits.reports.find((r) => r.assignment_id === body.assignment)
+      if (!report?.receipt_path || !report.receipt_amount || !report.review)
+        return json(route, 422, {
+          error: 'incomplete',
+          missing: {
+            visit: false,
+            answers: [],
+            notes: [],
+            photos: [],
+            receiptPhoto: !report?.receipt_path,
+            receiptAmount: !report?.receipt_amount,
+            review: !report?.review,
+          },
+        })
+      const task = agentTasks.find((x) => x.id === body.assignment)
+      if (task) task.status = 'curator_review'
+      return json(route, 200, { status: 'curator_review' })
     }
     if (url.pathname === '/rest/v1/rpc/agent_tasks') {
       const { task } = request.postDataJSON() as { task?: string }
@@ -646,6 +702,8 @@ const stores = new WeakMap<
     answers: Record<string, unknown>[]
     photos: Record<string, unknown>[]
     files: string[]
+    requirements: Row[]
+    submits: Record<string, unknown>[]
   }
 >()
 

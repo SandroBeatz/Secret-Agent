@@ -23,6 +23,18 @@ export interface VisitReport {
   visit_started_at: string | null
   visit_ended_at: string | null
   guests: number | null
+  /** Чек и отзыв (#23). В старом кеше полей нет. */
+  review?: string | null
+  receipt_amount?: number | null
+  receipt_path?: string | null
+}
+
+/** Требование к визиту: агент отмечает выполнение перед отправкой (#23). */
+export interface Requirement {
+  id: string
+  text: string
+  position: number
+  is_done: boolean
 }
 
 export interface Answer {
@@ -41,6 +53,8 @@ export interface Visit {
   answers: AnswerMap
   /** Фото, уже загруженные на сервер (#22). В старом кеше поля нет. */
   photos?: PhotoRef[]
+  /** Требования к визиту (#23). В старом кеше поля нет. */
+  requirements?: Requirement[]
 }
 
 export type VisitError = 'not_found' | 'forbidden' | 'network' | 'server' | AssignmentError
@@ -64,19 +78,27 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
   if (task.error) return { data: null, error: task.error }
   if (!task.data) return { data: null, error: 'not_found' }
   const db = getSupabase()
-  const [report, content, categories] = await Promise.all([
+  const [report, content, categories, requirements] = await Promise.all([
     db
       .from('reports')
-      .select('id, waiter_name, visit_started_at, visit_ended_at, guests')
+      .select(
+        'id, waiter_name, visit_started_at, visit_ended_at, guests, review, receipt_amount, receipt_path',
+      )
       .eq('assignment_id', taskId)
       .maybeSingle(),
     loadVersionContent(task.data.questionnaire_version_id),
     db.from('categories').select('id, code, name'),
+    db
+      .from('assignment_requirements')
+      .select('id, text, position, is_done')
+      .eq('assignment_id', taskId)
+      .order('position'),
   ])
   if (report.error) return { data: null, error: visitError(report.error) }
   if (content.error)
     return { data: null, error: content.error === 'network' ? 'network' : 'server' }
   if (categories.error) return { data: null, error: visitError(categories.error) }
+  if (requirements.error) return { data: null, error: visitError(requirements.error) }
   let answers: AnswerMap = {}
   let photos: PhotoRef[] = []
   if (report.data) {
@@ -109,6 +131,7 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
       categories: (categories.data ?? []) as CategoryRef[],
       answers,
       photos,
+      requirements: requirements.data ?? [],
     },
     error: null,
   }
