@@ -63,10 +63,19 @@ export function ReviewPage() {
   }, [reload])
 
   function failure(error: AssignmentError) {
+    // Ответ мог потеряться после записи: следующее действие идёт с новым номером запроса.
+    if (error !== 'network') request.current = crypto.randomUUID()
     const key: ActionError = (ACTION_ERRORS as readonly string[]).includes(error)
       ? (error as ActionError)
       : 'server'
     setNotice({ tone: 'error', text: t(`reviewReport.errors.${key}`) })
+  }
+
+  /** Действие не прошло: отчёт уже в другом статусе. Показываем, что есть на самом деле. */
+  async function stale() {
+    request.current = crypto.randomUUID()
+    await reload()
+    setNotice({ tone: 'error', text: t('reviewReport.errors.invalid_transition') })
   }
 
   async function finish(text: string) {
@@ -83,6 +92,8 @@ export function ReviewPage() {
     const result = await approveReport(id, request.current)
     setBusy(false)
     if (result.error) return failure(result.error)
+    // Повтор номера запроса после потерянного ответа вернёт статус прежнего действия.
+    if (result.status !== 'admin_review') return stale()
     await finish(t('reviewReport.approved'))
   }
 
@@ -96,6 +107,7 @@ export function ReviewPage() {
       return failure(result.error)
     }
     setReturning(false)
+    if (result.status !== 'returned') return stale()
     await finish(t('reviewReport.returned'))
   }
 
@@ -211,12 +223,9 @@ function StatusNotice({ review }: { review: Review }) {
   )
   if (task.status === 'admin_review')
     return <p className="auth-notice">{t('reviewReport.atAdmin')}</p>
-  if (task.status === 'returned' && lastReturn)
-    return (
-      <p className="auth-notice auth-notice-warn">
-        {t('reviewReport.atAgent', { comment: lastReturn.comment })}
-      </p>
-    )
+  const comment = task.return_comment ?? lastReturn?.comment
+  if (task.status === 'returned' && comment)
+    return <p className="auth-notice auth-notice-warn">{t('reviewReport.atAgent', { comment })}</p>
   if (task.status === 'curator_review' && lastReturn)
     return (
       <p className="auth-notice auth-notice-warn">

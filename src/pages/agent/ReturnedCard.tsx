@@ -9,8 +9,9 @@ import type { Visit } from '../../lib/visit'
 /** Возврат на доработку (#24): комментарий куратора и отмеченные вопросы с текущими ответами. */
 export function ReturnedCard({ visit }: { visit: Visit }) {
   const { t } = useTranslation()
-  const back = visit.returned
-  const comment = back?.comment ?? visit.task.return_comment
+  const comment = visit.task.return_comment ?? visit.returned?.comment
+  // Возврат без снимка (прямой change_assignment): старые отметки к нему не относятся.
+  const back = visit.returned && visit.returned.comment === comment ? visit.returned : null
   if (visit.task.status !== 'returned' || !comment) return null
   const base = `/agent/tasks/${visit.task.id}`
   const codes = new Map(visit.categories.map((c) => [c.id, c.code]))

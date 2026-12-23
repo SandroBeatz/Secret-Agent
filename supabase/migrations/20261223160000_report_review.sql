@@ -41,7 +41,10 @@ declare
 begin
   -- Права, статус «у куратора» и обязательный комментарий проверяет change_assignment.
   result := public.change_assignment(assignment, 'curator_return', comment, null, request);
-  if request is not null and exists (select 1 from public.report_returns where request_id = request) then
+  -- Повтор запроса: возврат уже записан. Статус не «на доработке» — этот номер запроса уже
+  -- ушёл на другое действие (например, одобрение), и снимок писать нельзя.
+  if result <> 'returned'
+     or (request is not null and exists (select 1 from public.report_returns where request_id = request)) then
     return result;
   end if;
   select * into report from public.reports where assignment_id = assignment;
@@ -130,7 +133,9 @@ create function public.assignment_history(task uuid) returns table (
 )
 language plpgsql stable security definer set search_path = '' as $$
 begin
-  if not public.can_see_report(task) then
+  -- Только проверяющим: в журнале имена и причины отказа прежних агентов.
+  if not ((public.has_permission('reports.review_curator') or public.has_permission('reports.review_admin'))
+          and public.can_see_report(task)) then
     raise exception 'Нет доступа' using errcode = '42501';
   end if;
   return query

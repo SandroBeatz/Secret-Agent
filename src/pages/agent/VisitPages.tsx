@@ -500,7 +500,9 @@ function SectionForm({
   const score = result.bySection[sectionId] ?? { points: 0, max: 0 }
   const base = `/agent/tasks/${visit.task.id}`
   const flagged = new Set(
-    visit.task.status === 'returned' ? (visit.returned?.question_ids ?? []) : [],
+    visit.task.status === 'returned' && visit.returned?.comment === visit.task.return_comment
+      ? visit.returned.question_ids
+      : [],
   )
   // Переход из списка отмеченных куратором вопросов: сразу к нужному вопросу.
   const { hash } = useLocation()
