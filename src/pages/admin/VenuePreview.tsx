@@ -10,6 +10,7 @@ import {
 } from '../../lib/venueReports'
 import { StoredImage } from '../agent/Photos'
 import { ManagerImage } from '../manager/ManagerImage'
+import { VenueLogo } from './VenueLogo'
 
 /**
  * Отчёт заведению, каким его увидит управляющий (макет VenueReportPdf, правая часть).
@@ -58,8 +59,7 @@ export function VenuePreview({
   return (
     <article className="venue-paper" lang="ru" aria-label={t('venuePreview.label')}>
       <header className="venue-paper-top">
-        {/* Бумага всегда светлая, поэтому логотип светлой темы и в тёмной. */}
-        <img className="venue-paper-logo" src="/navat-logo.svg" alt={t('app.brand')} height={32} />
+        <VenueLogo report={managerReport ?? report.id} brand={report.location.brand_name} />
         <p className="venue-paper-kicker">
           {t('venuePreview.kicker', { month: formatMonth(report.month) })}
         </p>

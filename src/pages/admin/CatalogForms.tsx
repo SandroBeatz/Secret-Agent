@@ -1,12 +1,16 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { SelectField, TextAreaField, TextField } from '../../components/Field'
+import { downloadLogo, prepareLogo, type LogoChange, type LogoProblem } from '../../lib/brandLogos'
 import {
+  deleteBrand,
   deleteRecord,
   isEmail,
   parseRequirements,
+  saveBrand,
   saveRecord,
   type Brand,
   type Catalog,
@@ -17,7 +21,9 @@ import {
   curatorsOf,
 } from '../../lib/catalog'
 import { formatMoney } from '../../lib/format'
+import { useBlobUrl } from '../../lib/blobUrl'
 import { focusFirstInvalid } from '../../lib/forms'
+import { queryKeys, unwrap } from '../../lib/query'
 
 export type CatalogTable = 'locations' | 'brands' | 'cities' | 'categories'
 
@@ -231,6 +237,9 @@ export function BrandForm({ record, catalog, onClose, onDone }: FormProps<Brand>
   const [questionnaire, setQuestionnaire] = useState(record?.questionnaire_id ?? '')
   const [limit, setLimit] = useState(String(record?.check_limit ?? 2000))
   const [requirements, setRequirements] = useState((record?.visit_requirements ?? []).join('\n'))
+  const [logo, setLogo] = useState<LogoChange>({ kind: 'keep' })
+  // Каждый выбранный файл — новое значение: окно спросит, закрывать ли без сохранения.
+  const [logoPicks, setLogoPicks] = useState(0)
   const [errors, setErrors] = useState<Errors>({})
 
   return (
@@ -239,8 +248,8 @@ export function BrandForm({ record, catalog, onClose, onDone }: FormProps<Brand>
       name={record?.name ?? null}
       onClose={onClose}
       onDone={onDone}
-      onDelete={() => deleteRecord('brands', record!.id)}
-      values={[name, questionnaire, limit, requirements]}
+      onDelete={() => deleteBrand(record!)}
+      values={[name, questionnaire, limit, requirements, logo.kind, logoPicks]}
       onSave={async () => {
         const checkLimit = parseLimit(limit)
         const next = {
@@ -249,12 +258,16 @@ export function BrandForm({ record, catalog, onClose, onDone }: FormProps<Brand>
         }
         setErrors(next)
         if (hasErrors(next) || typeof checkLimit !== 'number') return 'invalid_form'
-        return saveRecord('brands', record?.id ?? null, {
-          name: name.trim(),
-          questionnaire_id: questionnaire || null,
-          check_limit: checkLimit,
-          visit_requirements: parseRequirements(requirements),
-        })
+        return saveBrand(
+          record,
+          {
+            name: name.trim(),
+            questionnaire_id: questionnaire || null,
+            check_limit: checkLimit,
+            visit_requirements: parseRequirements(requirements),
+          },
+          logo,
+        )
       }}
     >
       <TextField
@@ -284,7 +297,113 @@ export function BrandForm({ record, catalog, onClose, onDone }: FormProps<Brand>
         value={requirements}
         onChange={(e) => setRequirements(e.target.value)}
       />
+      <LogoField
+        current={record?.logo_path ?? null}
+        change={logo}
+        onChange={(next) => {
+          setLogo(next)
+          setLogoPicks((n) => n + 1)
+        }}
+      />
     </FormShell>
+  )
+}
+
+/** Логотип бренда для отчёта заведению: превью, загрузить, заменить, удалить. */
+function LogoField({
+  current,
+  change,
+  onChange,
+}: {
+  current: string | null
+  change: LogoChange
+  onChange: (change: LogoChange) => void
+}) {
+  const { t } = useTranslation()
+  const labelId = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const [preparing, setPreparing] = useState(false)
+  const [problem, setProblem] = useState<LogoProblem | null>(null)
+  const saved = useQuery({
+    queryKey: queryKeys.catalog.logo(current ?? ''),
+    queryFn: () => unwrap(downloadLogo(current!)),
+    enabled: Boolean(current) && change.kind === 'keep',
+    staleTime: Infinity,
+  })
+  const blob =
+    change.kind === 'replace' ? change.file.blob : change.kind === 'keep' ? saved.data : null
+  const url = useBlobUrl(blob)
+  const has = change.kind === 'replace' || (change.kind === 'keep' && Boolean(current))
+
+  async function pick(files: FileList | null) {
+    const file = files?.[0]
+    if (input.current) input.current.value = ''
+    if (!file) return
+    setPreparing(true)
+    setProblem(null)
+    const ready = await prepareLogo(file)
+    setPreparing(false)
+    if (ready.problem) return setProblem(ready.problem)
+    onChange({ kind: 'replace', file: ready.file })
+  }
+
+  return (
+    <div className="field" role="group" aria-labelledby={labelId}>
+      <p id={labelId} className="field-label">
+        {t('catalog.field.logo')}
+      </p>
+      <div className="brand-logo">
+        <div className="brand-logo-preview">
+          {has && url ? (
+            <img src={url} alt={t('catalog.field.logoAlt')} />
+          ) : has ? (
+            <span className="brand-logo-empty" role="img" aria-label={t('catalog.field.logoAlt')} />
+          ) : (
+            <span className="field-hint">{t('catalog.field.logoNone')}</span>
+          )}
+        </div>
+        <div className="row">
+          <input
+            ref={input}
+            type="file"
+            accept="image/png,image/jpeg,image/svg+xml"
+            className="visually-hidden"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(event) => void pick(event.target.files)}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={preparing}
+            onClick={() => input.current?.click()}
+          >
+            {preparing
+              ? t('catalog.field.logoPreparing')
+              : t(has ? 'catalog.field.logoReplace' : 'catalog.field.logoUpload')}
+          </Button>
+          {has && (
+            <Button
+              variant="light"
+              size="sm"
+              onClick={() => {
+                setProblem(null)
+                onChange(current ? { kind: 'remove' } : { kind: 'keep' })
+              }}
+            >
+              {t('catalog.field.logoRemove')}
+            </Button>
+          )}
+        </div>
+      </div>
+      {problem ? (
+        <p className="field-error" role="alert">
+          {t(`catalog.field.logoProblem.${problem}`)}
+        </p>
+      ) : (
+        <p className="field-hint">{t('catalog.field.logoHint')}</p>
+      )}
+    </div>
   )
 }
 

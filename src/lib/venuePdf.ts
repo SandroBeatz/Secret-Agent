@@ -8,13 +8,14 @@ import type { TFunction } from 'i18next'
 import { formatDelta, formatPercent, formatsFor } from './format'
 import { monthDelta, previousMonth, visibleNotes, type VenueReport } from './venueReports'
 
-/** Что нужно кроме данных: шрифты, логотип и сжатые фото по id. */
+/** Что нужно кроме данных: шрифты, логотип бренда (PNG или JPEG) и сжатые фото по id. */
 export interface PdfAssets {
   regular: Uint8Array
   bold: Uint8Array
   /** Запасной шрифт для символов, которых нет в основном. */
   fallbackRegular: Uint8Array | null
   fallbackBold: Uint8Array | null
+  /** null — у бренда нет логотипа: в шапке его название текстом. */
   logo: Uint8Array | null
   photos: Map<string, Uint8Array>
 }
@@ -30,6 +31,15 @@ const TRACK = rgb(0.949, 0.941, 0.922)
 const SOFT = rgb(0.969, 0.965, 0.953)
 // Три фото в ряд на ширину строки (A4 без полей — 499 pt).
 const PHOTO = { width: 159, height: 120, gap: 10 }
+
+/** PNG или JPEG по первым байтам: PDF встраивает их разными вызовами. */
+export function imageKind(bytes: Uint8Array): 'png' | 'jpg' | null {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return 'png'
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
+  return null
+}
 
 /** Разбить текст на строки по ширине. Слово длиннее строки режется по буквам. */
 type Measure = Pick<PDFFont, 'widthOfTextAtSize'>
@@ -213,10 +223,20 @@ export async function buildVenuePdf(
   // ─── Шапка ──────────────────────────────────────────────────────────────
   const kicker = bold.clean(t('venuePreview.kicker', { month }))
   const kickerWidth = bold.widthOfTextAtSize(kicker, 9)
-  if (assets.logo) {
-    const logo: PDFImage = await doc.embedPng(assets.logo)
-    const h = 28
-    page.drawImage(logo, { x: MARGIN, y: y - h, width: (logo.width / logo.height) * h, height: h })
+  // Логотип бренда отчёта, а если его нет — название бренда текстом (не логотип сети).
+  const headRoom = width - kickerWidth - 24
+  const kind = assets.logo ? imageKind(assets.logo) : null
+  if (assets.logo && kind) {
+    const logo: PDFImage =
+      kind === 'png' ? await doc.embedPng(assets.logo) : await doc.embedJpg(assets.logo)
+    // Не выше 28 pt и не шире места до подписи справа.
+    const scale = Math.min(28 / logo.height, headRoom / logo.width)
+    const w = logo.width * scale
+    const h = logo.height * scale
+    page.drawImage(logo, { x: MARGIN, y: y - 14 - h / 2, width: w, height: h })
+  } else {
+    const name = fitLine(bold, bold.clean(report.location.brand_name), 16, headRoom)
+    bold.draw(page, name, { x: MARGIN, y: y - 20, size: 16, color: INK })
   }
   bold.draw(page, kicker, { x: A4.width - MARGIN - kickerWidth, y: y - 18, size: 9, color: MUTED })
   y -= 40

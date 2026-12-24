@@ -96,6 +96,10 @@ test('управляющий: свои отчёты, балл по месяца�
   ).toBeVisible()
   await expect(page.getByText('Хороший месяц.')).toBeVisible()
   await expect(page.getByText('Меню через 7 минут')).toBeVisible()
+  // Логотипа у бренда нет: в шапке отчёта его название, не логотип сети.
+  const top = page.getByRole('article', { name: 'Отчёт для заведения' }).locator('header')
+  await expect(top.getByText('Нават', { exact: true })).toBeVisible()
+  await expect(page.locator('img[src*="navat-logo"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Скачать PDF' })).toBeVisible()
   // Управляющему ничего не отправить и не поменять.
   await expect(page.getByRole('button', { name: /Отправить|Отметить/ })).toHaveCount(0)
@@ -104,6 +108,30 @@ test('управляющий: свои отчёты, балл по месяца�
   // В админку не пускает.
   await page.goto('/admin/venue-reports')
   await expect(page).not.toHaveURL(/\/admin/)
+})
+
+test('управляющий: логотип бренда его отчёта', async ({ page }) => {
+  await signInAs(page, 'manager')
+  await page.route('**/rest/v1/rpc/manager_report', (route) => json(route, REPORT))
+  const asked: unknown[] = []
+  await page.route('**/rest/v1/rpc/venue_report_logo', (route) => {
+    asked.push(route.request().postDataJSON())
+    return json(route, 'b1/logo.png')
+  })
+  await page.route('**/storage/v1/object/authenticated/brand-logos/b1/logo.png', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    }),
+  )
+  await page.goto('/manager/reports/r2')
+  const top = page.getByRole('article', { name: 'Отчёт для заведения' }).locator('header')
+  await expect(top.getByRole('img', { name: 'Логотип Нават' })).toBeVisible()
+  expect(asked).toContainEqual({ report: 'r2' })
 })
 
 test('управляющий: пока отчётов нет — понятное пустое состояние', async ({ page }) => {

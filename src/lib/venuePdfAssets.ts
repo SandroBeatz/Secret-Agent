@@ -1,5 +1,6 @@
-// Шрифты, логотип и фото для PDF отчёта заведению (#38). Только браузер: canvas и fetch.
+// Шрифты, логотип бренда и фото для PDF отчёта заведению (#38). Только браузер: canvas и fetch.
 import { tRu } from '../i18n'
+import { fetchVenueLogo } from './brandLogos'
 import { getSupabase } from './supabase'
 import { buildVenuePdf, type PdfAssets } from './venuePdf'
 import { loadManagerPhoto } from './manager'
@@ -28,21 +29,10 @@ function canvasBytes(canvas: HTMLCanvasElement, type: string, quality?: number) 
   )
 }
 
-/** Логотип SVG → PNG вдвое крупнее показа, чтобы был чётким при печати. */
-async function logoPng(): Promise<Uint8Array | null> {
-  try {
-    const image = new Image()
-    image.src = '/navat-logo.svg'
-    await image.decode()
-    const height = 112
-    const canvas = document.createElement('canvas')
-    canvas.height = height
-    canvas.width = Math.round((image.naturalWidth / image.naturalHeight) * height) || 320
-    canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return await canvasBytes(canvas, 'image/png')
-  } catch {
-    return null
-  }
+/** Логотип бренда отчёта. null — логотипа нет, в PDF будет название бренда текстом. */
+async function logoBytes(report: string): Promise<Uint8Array | null> {
+  const logo = await fetchVenueLogo(report)
+  return logo ? new Uint8Array(await logo.blob.arrayBuffer()) : null
 }
 
 async function smallJpeg(blob: Blob): Promise<Uint8Array> {
@@ -100,7 +90,8 @@ export async function makeVenuePdf(
       bytes('/fonts/manrope-700.ttf'),
       bytes('/fonts/noto-sans-500.ttf'),
       bytes('/fonts/noto-sans-700.ttf'),
-      logoPng(),
+      // Не скачался логотип, который у бренда есть, — PDF не собираем, как без шрифта.
+      logoBytes(managerReport ?? report.id),
       // Пути фото запрашиваем заново: при открытии отчёта их могло не быть (сбой сети).
       managerReport
         ? photoBytes(report, managerReport)

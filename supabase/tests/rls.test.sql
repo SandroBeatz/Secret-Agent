@@ -507,12 +507,12 @@ select pg_temp.ok((select array_agg(cmd::text order by cmd) from pg_policies
   = array['INSERT', 'SELECT'], 'у PDF писем две политики');
 -- Перезапись (upsert при досылке) — только агенту черновика, и новый путь тоже его.
 select pg_temp.ok((select qual from pg_policies where schemaname = 'storage' and tablename = 'objects'
-  and cmd = 'UPDATE') like '%agent_can_edit(storage_assignment(name))%'
+  and cmd = 'UPDATE' and policyname like 'reports_files_%') like '%agent_can_edit(storage_assignment(name))%'
   and (select with_check from pg_policies where schemaname = 'storage' and tablename = 'objects'
-  and cmd = 'UPDATE') like '%agent_can_edit(storage_assignment(name))%',
+  and cmd = 'UPDATE' and policyname like 'reports_files_%') like '%agent_can_edit(storage_assignment(name))%',
   'перезапись файла — по праву агента править отчёт, и старый, и новый путь');
 select pg_temp.ok((select qual from pg_policies where schemaname = 'storage' and tablename = 'objects'
-  and cmd = 'DELETE') like '%agent_can_edit(storage_assignment(name))%',
+  and cmd = 'DELETE' and policyname like 'reports_files_%') like '%agent_can_edit(storage_assignment(name))%',
   'удаление файла — по праву агента править отчёт');
 
 set local role authenticated;

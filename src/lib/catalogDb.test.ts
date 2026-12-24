@@ -168,6 +168,7 @@ describe('запись справочников', () => {
         questionnaire_id: null,
         check_limit: 2000,
         visit_requirements: [],
+        logo_path: null,
       }),
     ).toBe('forbidden')
   })
