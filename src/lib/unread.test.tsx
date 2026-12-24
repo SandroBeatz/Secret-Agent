@@ -12,6 +12,11 @@ const db = vi.hoisted(() => ({
   updates: 0,
 }))
 
+// Счётчик берёт id пользователя для ключа кэша; вход здесь не нужен.
+vi.mock('./auth', () => ({
+  useAuth: () => ({ status: 'signedIn', account: { id: 'u1' } }),
+}))
+
 vi.mock('./supabase', () => ({
   getSupabase: () => ({
     from: () => {
