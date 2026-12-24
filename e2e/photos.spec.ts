@@ -22,9 +22,9 @@ test.describe('фото к вопросам', () => {
 
     await setNetwork(page, true)
     await expect(question.getByText('на телефоне')).toHaveCount(0)
+    await expect.poll(() => serverVisits(page).photos.length).toBe(2)
+    await expect.poll(() => serverVisits(page).files.length).toBe(2)
     const { photos, files } = serverVisits(page)
-    expect(photos).toHaveLength(2)
-    expect(files).toHaveLength(2)
     expect(files[0]).toMatch(/^g1\/[0-9a-f-]+\/[0-9a-f-]+\.jpg$/)
     expect(photos[0]).toMatchObject({ report_id: 'r-g1', question_id: 'x2' })
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
