@@ -75,7 +75,8 @@ const rows = must(
     .select(
       'id, text, section_id, category_id, not_applicable, show_if_question_id, show_if_option_ids, sections(title), categories(code), question_options(id, points)',
     )
-    .eq('version_id', version),
+    .eq('version_id', version)
+    .order('position'),
 ) as unknown as {
   id: string
   text: string

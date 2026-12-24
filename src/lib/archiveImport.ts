@@ -75,11 +75,17 @@ export function matchForm(form: Form, questions: readonly VersionQuestion[]): Ma
       const sameSection = candidates.filter(
         (q) => normalize(q.section) === normalize(section.title),
       )
-      const question = (sameSection.length > 0 ? sameSection : candidates)[0]
-      if (!question) {
+      const pool = sameSection.length > 0 ? sameSection : candidates
+      if (pool.length === 0) {
         review.push(`Строка ${item.row}: вопроса нет в версии опросника`)
         continue
       }
+      // Несколько вопросов с тем же текстом и без однозначного раздела — не угадываем.
+      if (pool.length > 1) {
+        review.push(`Строка ${item.row}: вопрос с таким текстом встречается несколько раз`)
+        continue
+      }
+      const question = pool[0]!
       used.add(question.id)
       if (question.category !== item.category) {
         review.push(
@@ -111,8 +117,11 @@ export function parseDate(value: string | undefined): string | null {
   const m = value?.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/)
   if (!m) return null
   const year = m[3]!.length === 2 ? `20${m[3]}` : m[3]!
-  const date = `${year}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`
-  return Number.isNaN(Date.parse(date)) ? null : date
+  const [y, mo, d] = [Number(year), Number(m[2]), Number(m[1])]
+  // 31.02 и 29.02 невисокосного года не существуют: Date перенёс бы их на март.
+  const check = new Date(Date.UTC(y, mo - 1, d))
+  if (check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null
+  return `${year}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`
 }
 
 /** «15:25 - 16:40» в день визита → начало и конец по Бишкеку. */
@@ -122,8 +131,15 @@ export function parseVisitTime(
 ): { started: string | null; ended: string | null } {
   const m = value?.match(/(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})/)
   if (!m) return { started: null, ended: null }
-  const at = (h: string, min: string) => `${date}T${h.padStart(2, '0')}:${min}:00+06:00`
-  return { started: at(m[1]!, m[2]!), ended: at(m[3]!, m[4]!) }
+  const at = (day: string, h: string, min: string) => `${day}T${h.padStart(2, '0')}:${min}:00+06:00`
+  const started = at(date, m[1]!, m[2]!)
+  let ended = at(date, m[3]!, m[4]!)
+  // Визит через полночь: конец — на следующий день.
+  if (Date.parse(ended) < Date.parse(started)) {
+    const next = new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+    ended = at(next, m[3]!, m[4]!)
+  }
+  return { started, ended }
 }
 
 /** Число гостей; не число — null. */
