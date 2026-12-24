@@ -1,13 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
-import { Button, ButtonLink } from '../../components/Button'
+import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { CheckField, TextAreaField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
-import { ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
+import { ErrorState } from '../../components/States'
 import { loadVenueEmails, sendVenueEmail, type VenueEmail } from '../../lib/venueEmail'
 import { generateVenueSummary } from '../../lib/venueSummary'
 import { formatDate, formatDateTime, formatMonth, formatPeriod } from '../../lib/format'
@@ -23,7 +25,7 @@ import {
 } from '../../lib/venueReports'
 import { ReportPhotos } from '../agent/Photos'
 import { useVenuePdf } from './useVenuePdf'
-import { VenuePreview } from './VenuePreview'
+import { VenuePreview, VenuePreviewSkeleton } from './VenuePreview'
 import { STATE_TONES } from './venueStates'
 
 interface Texts {
@@ -109,22 +111,28 @@ export function VenueReportPage() {
       queryClient.invalidateQueries({ queryKey: queryKeys.manager.all }),
     ])
 
-  if (load.state === 'loading') return <LoadingState />
+  if (load.state === 'loading') return <VenueReportSkeleton />
   if (load.state === 'error') {
     return (
-      <section className="card">
-        <ErrorState
-          text={t(
-            load.error === 'forbidden'
-              ? 'venueReports.errors.forbidden'
-              : 'venueReports.errors.load',
-          )}
-          onRetry={() => void query.refetch()}
-        />
-        <ButtonLink to="/admin/venue-reports" variant="secondary">
-          {t('venueReport.back')}
-        </ButtonLink>
-      </section>
+      <>
+        <title>{`${t('venueReport.title')} · ${t('app.name')}`}</title>
+        <header className="page-header">
+          <BackLink to="/admin/venue-reports" label={t('venueReport.back')} />
+          <div className="page-title">
+            <h1>{t('venueReport.title')}</h1>
+          </div>
+        </header>
+        <section className="card">
+          <ErrorState
+            text={t(
+              load.error === 'forbidden'
+                ? 'venueReports.errors.forbidden'
+                : 'venueReports.errors.load',
+            )}
+            onRetry={() => void query.refetch()}
+          />
+        </section>
+      </>
     )
   }
 
@@ -254,18 +262,19 @@ export function VenueReportPage() {
   return (
     <>
       <title>{`${report.location.brand_name} · ${report.location.address} · ${t('app.name')}`}</title>
-      <Link className="review-back" to={`/admin/venue-reports?month=${report.month}`}>
-        <Icon name="back" size={16} />
-        {t('venueReport.back')}
-      </Link>
       <header className="page-header">
+        <BackLink to={`/admin/venue-reports?month=${report.month}`} label={t('venueReport.back')} />
         <div className="page-title">
           <p className="muted">{t('venueReport.eyebrow', { month: monthName })}</p>
           <h1>
             {report.location.brand_name} · {report.location.address}
           </h1>
         </div>
-        <Badge tone={STATE_TONES[report.status]}>{t(`venueReports.state.${report.status}`)}</Badge>
+        <p className="page-header-meta">
+          <Badge tone={STATE_TONES[report.status]}>
+            {t(`venueReports.state.${report.status}`)}
+          </Badge>
+        </p>
       </header>
 
       <div className="venue-layout">
@@ -578,6 +587,59 @@ export function VenueReportPage() {
           </>
         }
       />
+    </>
+  )
+}
+
+/** Первая загрузка: шапка, карточки слева и лист отчёта справа — на своих местах. */
+function VenueReportSkeleton() {
+  const { t } = useTranslation()
+  return (
+    <>
+      <title>{`${t('venueReport.title')} · ${t('app.name')}`}</title>
+      <header className="page-header">
+        <BackLink to="/admin/venue-reports" label={t('venueReport.back')} />
+        <div className="page-title">
+          <p className="muted">
+            <Skeleton width={220} />
+          </p>
+          <h1>
+            <span className="visually-hidden">{t('venueReport.title')}</span>
+            <Skeleton width="55%" />
+          </h1>
+        </div>
+        <p className="page-header-meta">
+          <Skeleton shape="box" className="badge" width={90} />
+        </p>
+      </header>
+      <SkeletonRegion className="venue-layout">
+        <div className="venue-editor">
+          <section className="card stack-tight">
+            <h2>
+              <Skeleton width={220} />
+            </h2>
+            <div className="venue-actions">
+              <Skeleton shape="box" className="btn btn-md" width={250} />
+            </div>
+            <p className="muted small">
+              <SkeletonLines widths={['90%', '50%']} />
+            </p>
+            <Skeleton shape="block" height={128} />
+            <Skeleton shape="block" height={128} />
+          </section>
+          <section className="card stack-tight">
+            <h2>
+              <Skeleton width={180} />
+            </h2>
+            <p className="muted">
+              <SkeletonLines widths={['80%', '60%', '70%']} />
+            </p>
+          </section>
+        </div>
+        <div className="venue-preview">
+          <VenuePreviewSkeleton />
+        </div>
+      </SkeletonRegion>
     </>
   )
 }

@@ -20,7 +20,7 @@ test.describe('без интернета', () => {
     await expect(page.getByText(/^Нет интернета. Ответы сохраняются/)).toBeVisible()
 
     // Без сети можно уйти к разделам: ответ на месте.
-    await page.getByRole('link', { name: 'К разделам' }).click()
+    await page.getByRole('link', { name: 'К разделам', exact: true }).click()
     await expect(page.getByText('2 из 2 ответов')).toBeVisible()
     expect(serverVisits(page).answers.some((a) => a.question_id === 'x2')).toBe(false)
 

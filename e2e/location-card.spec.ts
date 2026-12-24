@@ -225,7 +225,10 @@ test('из рейтинга дашборда — в карточку локац�
     page.getByRole('heading', { level: 1, name: 'Нават · Ахунбаева, 129' }),
   ).toBeVisible()
   await page.getByRole('link', { name: 'К аналитике' }).click()
-  await expect(page).toHaveURL(/\/admin\?period=p2/)
+  // Шаг назад по истории: аналитика такой, какой её оставили (период p2 там по умолчанию).
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Аналитика сети' })).toBeVisible()
+  expect(await page.evaluate(() => (window.history.state as { idx: number }).idx)).toBe(0)
 })
 
 test('карточка без принятых отчётов — пустое состояние', async ({ page }) => {

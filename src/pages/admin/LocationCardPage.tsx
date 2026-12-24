@@ -2,10 +2,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { SelectField } from '../../components/Field'
-import { Icon } from '../../components/Icon'
 import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
 import { EmptyState, ErrorState } from '../../components/States'
 import {
@@ -75,10 +75,7 @@ export function LocationCardPage() {
     return query.toString()
   })()
   const back = (
-    <Link className="review-back" to={`/admin${backQuery ? `?${backQuery}` : ''}`}>
-      <Icon name="back" size={18} />
-      {t('locationCard.back')}
-    </Link>
+    <BackLink to={`/admin${backQuery ? `?${backQuery}` : ''}`} label={t('locationCard.back')} />
   )
 
   return (
@@ -118,12 +115,12 @@ export function LocationCardPage() {
           </h1>
         </div>
         {loading && (
-          <p className="location-card-place" aria-hidden="true">
+          <p className="location-card-place page-header-meta" aria-hidden="true">
             <Skeleton shape="box" className="badge" width={170} />
           </p>
         )}
         {card && (
-          <p className="location-card-place">
+          <p className="location-card-place page-header-meta">
             {card.score ? (
               <Badge tone={percentTone(card.score.percent, card.score.place === 1)}>
                 {t(cityAdmin ? 'locationCard.placeCity' : 'locationCard.place', {

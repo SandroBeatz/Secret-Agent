@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { SelectField } from '../../components/Field'
 import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
 import { EmptyState, ErrorState } from '../../components/States'
-import { formatDate, formatPoints } from '../../lib/format'
+import { formatDate, formatDateNumeric, formatPoints } from '../../lib/format'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
 import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
@@ -76,20 +77,17 @@ export function QuestionnairePage() {
     void navigate(builderPath(id))
   }
 
-  // Ссылка к списку видна на любом экране: круглая кнопка «назад» есть только на телефоне.
-  const back = (
-    <Link className="text-link" to="/admin/questionnaires">
-      ← {t('questionnaires.detail.back')}
-    </Link>
-  )
+  const back = <BackLink to="/admin/questionnaires" label={t('questionnaires.detail.back')} />
+  const eyebrow = <p className="muted">{t('nav.questionnaires')}</p>
 
   if (detail.state === 'loading') {
     return (
       <>
         <title>{`${t('nav.questionnaires')} · ${t('app.name')}`}</title>
         <header className="page-header">
+          {back}
           <div className="page-title">
-            <p className="muted">{back}</p>
+            {eyebrow}
             <h1>
               <span className="visually-hidden">{t('nav.questionnaires')}</span>
               <Skeleton width={phone ? '70%' : 320} />
@@ -128,8 +126,9 @@ export function QuestionnairePage() {
       <>
         <title>{`${heading} · ${t('app.name')}`}</title>
         <header className="page-header">
+          {back}
           <div className="page-title">
-            <p className="muted">{back}</p>
+            {eyebrow}
             <h1>{heading}</h1>
           </div>
         </header>
@@ -156,16 +155,24 @@ export function QuestionnairePage() {
   const starts = new Map(
     published.map((v, i) => [v.id, effectiveFrom(v, i === published.length - 1)]),
   )
-  const stateOf = (v: Version) => {
+  /** Срок версии. short — для закрытого списка на телефоне: полный срок виден под списком. */
+  const stateOf = (v: Version, short = false) => {
     if (v.status === 'draft') return t('questionnaires.detail.draft')
     const from = starts.get(v.id)
     if (!from) return ''
-    if (from.getTime() > now) return t('questionnaires.detail.startsOn', { date: formatDate(from) })
+    if (from.getTime() > now)
+      return short
+        ? t('questionnaires.detail.startsOnShort', { date: formatDateNumeric(from) })
+        : t('questionnaires.detail.startsOn', { date: formatDate(from) })
     // Список версий — от новых к старым: следующая по времени стоит перед этой.
     const index = published.findIndex((x) => x.id === v.id)
     const next = index > 0 ? starts.get(published[index - 1]!.id) : null
-    return next && next.getTime() <= now
-      ? t('questionnaires.detail.wasInEffect', { from: formatDate(from), to: formatDate(next) })
+    if (next && next.getTime() <= now)
+      return short
+        ? t('questionnaires.detail.wasInEffectShort', { date: formatDateNumeric(next) })
+        : t('questionnaires.detail.wasInEffect', { from: formatDate(from), to: formatDate(next) })
+    return short
+      ? t('questionnaires.detail.inEffectShort')
       : t('questionnaires.detail.inEffect', { date: formatDate(from) })
   }
 
@@ -173,8 +180,9 @@ export function QuestionnairePage() {
     <>
       <title>{`${q.name} · ${t('app.name')}`}</title>
       <header className="page-header">
+        {back}
         <div className="page-title">
-          <p className="muted">{back}</p>
+          {eyebrow}
           <h1>{q.name}</h1>
         </div>
         {/* Конструктор работает на компьютере: на телефоне опросник только смотрят. */}
@@ -208,7 +216,7 @@ export function QuestionnairePage() {
                   <option key={v.id} value={v.id}>
                     {t('questionnaires.detail.versionOption', {
                       number: v.number,
-                      state: stateOf(v),
+                      state: stateOf(v, phone),
                     })}
                   </option>
                 ))}
@@ -220,12 +228,19 @@ export function QuestionnairePage() {
               {version.status === 'draft'
                 ? t('questionnaires.detail.draftNote')
                 : // Срок действия — и здесь: в закрытом списке версий на телефоне он обрезается.
-                  `${t('questionnaires.detail.versionState', {
-                    number: version.number,
-                    state: stateOf(version),
-                  })} ${t('questionnaires.detail.publishedOn', {
-                    date: formatDate(version.published_at!),
-                  })} ${t('questionnaires.detail.readOnly')}`}
+                  // Дата сама может кончаться точкой («2026 г.»): вторую не ставим.
+                  [
+                    t('questionnaires.detail.versionState', {
+                      number: version.number,
+                      state: stateOf(version),
+                    }),
+                    t('questionnaires.detail.publishedOn', {
+                      date: formatDate(version.published_at!),
+                    }),
+                    t('questionnaires.detail.readOnly'),
+                  ]
+                    .map(sentence)
+                    .join(' ')}
             </p>
           )}
           {problem && (
@@ -261,6 +276,9 @@ export function QuestionnairePage() {
     </>
   )
 }
+
+/** Предложение с одной точкой в конце, даже если текст уже кончается точкой. */
+const sentence = (text: string) => (text.endsWith('.') ? text : `${text}.`)
 
 /** Содержимое версии без данных: максимум по системам и раздел с вопросами. */
 function VersionSkeleton() {

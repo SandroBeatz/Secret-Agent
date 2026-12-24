@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatDate,
+  formatDateNumeric,
   formatDateTime,
   formatDelta,
   formatMoney,
@@ -26,6 +27,11 @@ describe('даты в поясе Бишкека (UTC+6)', () => {
   it('переводит вечер UTC на следующий день', () => {
     expect(plain(formatDate('2026-02-15T18:30:00Z'))).toBe('16 февраля 2026 г.')
     expect(plain(formatDate('2026-02-15T17:59:00Z'))).toBe('15 февраля 2026 г.')
+  })
+
+  it('коротко с годом: день и месяц двумя цифрами, по Бишкеку', () => {
+    expect(formatDateNumeric('2026-02-15T18:30:00Z')).toBe('16.02.2026')
+    expect(formatsFor('ky').formatDateNumeric('2026-12-01')).toBe('01.12.2026')
   })
 
   it('не сдвигает дату без времени', () => {

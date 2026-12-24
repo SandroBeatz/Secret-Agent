@@ -372,7 +372,7 @@ const backLinks = () =>
     .getAllByRole('link')
     .filter((a) =>
       [ru.reviewReport.back, ru.reviewReport.backToLocation].some((label) =>
-        a.textContent?.includes(label),
+        (a.getAttribute('aria-label') ?? a.textContent)?.includes(label),
       ),
     )
 
@@ -393,7 +393,7 @@ describe('исходный отчёт из карточки', () => {
     for (const link of backLinks()) {
       expect(link).toHaveAttribute('href', '/admin/locations/loc-1?period=p1')
       // Все кнопки возврата говорят, куда ведут.
-      expect(link).toHaveTextContent(ru.reviewReport.backToLocation)
+      expect(link).toHaveAccessibleName(ru.reviewReport.backToLocation)
     }
   })
 

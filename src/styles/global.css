@@ -170,6 +170,11 @@ a {
   color: var(--ink);
 }
 
+/* Кнопка «назад» подстраницы (BackLink): видна на любом экране, у всех ролей. */
+.round-link.back-link {
+  display: flex;
+}
+
 .tabbar {
   position: fixed;
   right: 16px;
@@ -819,6 +824,17 @@ a {
   list-style: none;
 }
 
+/* Длинное правило («Время по отметкам: от … до …») переносится, а не тянет экран вбок. */
+.q-rules li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.q-rules .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .q-questions {
   display: flex;
   flex-direction: column;
@@ -867,6 +883,24 @@ a {
 @media (max-width: 767px) {
   .page-actions {
     flex-basis: 100%;
+  }
+
+  /* Заголовок рядом с кнопкой «назад» занимает остаток строки, а не уходит под неё. */
+  .page-header .round-link + .page-title {
+    flex-basis: 0;
+  }
+
+  /*
+   * Метка рядом с заголовком (статус, место в рейтинге) на телефоне — своей строкой под ним,
+   * с отступом кнопки «назад»: заголовку остаётся вся ширина (макет MAdminVenue).
+   */
+  .page-header > .page-header-meta {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .page-header > .round-link ~ .page-header-meta {
+    padding-left: 60px;
   }
 }
 
@@ -1714,9 +1748,13 @@ button.text-link {
 }
 
 .agent-task,
-.agent-detail,
-.page-title h1 {
+.agent-detail {
   overflow-wrap: anywhere;
+}
+
+/* Заголовок переносится по словам; посреди слова — только слово длиннее строки. */
+.page-title h1 {
+  overflow-wrap: break-word;
 }
 
 .agent-requirements {
@@ -3484,7 +3522,8 @@ button.text-link {
   }
 }
 
-.location-card-place {
+.location-card-place,
+.page-header-meta {
   margin: 0;
   align-self: center;
 }
@@ -3759,8 +3798,11 @@ button.text-link {
   padding: 28px;
 }
 
-/* Бумага: светлая в обеих темах, как будущий PDF. */
+/* Бумага: светлая в обеих темах, как будущий PDF. Ширина не зависит от длины текста. */
 .venue-paper {
+  width: 100%;
+  --skeleton: var(--paper-skeleton);
+  --skeleton-shine: var(--paper-skeleton-shine);
   max-width: 620px;
   margin: 0 auto;
   padding: 40px;
@@ -3800,6 +3842,7 @@ button.text-link {
 
 .venue-paper-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
@@ -3825,7 +3868,9 @@ button.text-link {
   font-weight: 700;
   line-height: 32px;
   color: var(--paper-ink);
-  overflow-wrap: anywhere;
+  /* Название переносится по словам; не помещается со строкой отчёта — та уходит ниже. */
+  overflow-wrap: break-word;
+  min-width: 0;
 }
 
 .venue-paper-kicker {
@@ -3965,6 +4010,10 @@ button.text-link {
 @media (max-width: 640px) {
   .venue-preview {
     padding: 12px;
+  }
+
+  .venue-paper-wide-line {
+    display: none;
   }
 
   .venue-paper {

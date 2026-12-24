@@ -34,7 +34,7 @@ test.describe('заполнение опросника', () => {
     const axe = await new AxeBuilder({ page }).analyze()
     expect(axe.violations).toEqual([])
 
-    await page.getByRole('link', { name: 'К разделам' }).click()
+    await page.getByRole('link', { name: 'К разделам', exact: true }).click()
     await expect(page.getByText('1 из 2 ответов')).toBeVisible()
     await expect(page.getByText('1 вопрос без ответа')).toBeVisible()
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])

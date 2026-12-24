@@ -52,6 +52,8 @@
   --paper-teal: #1b3e3d;
   --paper-low: #8a2a0a;
   --paper-desk: #e7e3db;
+  --paper-skeleton: rgb(20 20 20 / 8%);
+  --paper-skeleton-shine: rgb(20 20 20 / 2.5%);
   --paper-shadow: 0 10px 40px rgb(20 20 20 / 10%);
 
   --shadow-float: 0 6px 20px rgb(20 20 20 / 8%);
@@ -118,6 +120,8 @@
     --paper-teal: #1b3e3d;
     --paper-low: #8a2a0a;
     --paper-desk: #18191b;
+    --paper-skeleton: rgb(20 20 20 / 8%);
+    --paper-skeleton-shine: rgb(20 20 20 / 2.5%);
     --paper-shadow: 0 10px 40px rgb(0 0 0 / 50%);
 
     --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
@@ -174,6 +178,8 @@
   --paper-teal: #1b3e3d;
   --paper-low: #8a2a0a;
   --paper-desk: #18191b;
+  --paper-skeleton: rgb(20 20 20 / 8%);
+  --paper-skeleton-shine: rgb(20 20 20 / 2.5%);
 
   --paper-shadow: 0 10px 40px rgb(0 0 0 / 50%);
   --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);

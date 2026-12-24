@@ -24,7 +24,7 @@ vi.mock('../../lib/venueEmail', async (original) => ({
   ...(await original<typeof import('../../lib/venueEmail')>()),
   ...email,
 }))
-vi.mock('./VenuePreview', () => ({ VenuePreview: () => null }))
+vi.mock('./VenuePreview', () => ({ VenuePreview: () => null, VenuePreviewSkeleton: () => null }))
 vi.mock('../agent/Photos', () => ({ ReportPhotos: () => null }))
 
 const v = ru.venueReport

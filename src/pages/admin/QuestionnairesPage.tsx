@@ -3,11 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { CheckField, TextField } from '../../components/Field'
-import { Icon } from '../../components/Icon'
 import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
 import { EmptyState, ErrorState } from '../../components/States'
 import { formatDate } from '../../lib/format'
@@ -82,11 +82,7 @@ export function QuestionnairesPage() {
     <>
       <title>{`${t('nav.questionnaires')} · ${t('app.name')}`}</title>
       <header className="page-header">
-        {phone && (
-          <Link className="round-link" to="/admin/more" aria-label={t('nav.back')}>
-            <Icon name="back" />
-          </Link>
-        )}
+        {phone && <BackLink to="/admin/more" label={t('nav.toMore')} mobileOnly />}
         <div className="page-title">
           <p className="muted">{t('questionnaires.eyebrow')}</p>
           <h1>{t('nav.questionnaires')}</h1>

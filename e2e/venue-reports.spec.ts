@@ -462,3 +462,54 @@ test('длинное название категории переносится,
     expect(box!.height).toBeLessThanOrEqual(lineHeight + 1)
   }
 })
+
+test('отчёт: скелетон на месте шапки, карточек и листа, данные встают туда же', async ({
+  page,
+  isMobile,
+}) => {
+  await signInAs(page, 'admin')
+  await mock(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/rest/v1/rpc/venue_report', async (route) => {
+    await gate
+    await route.fallback()
+  })
+  await page.goto('/admin/venue-reports/r1')
+  await expect(page.locator('[data-skeleton]')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Отчёт заведению' })).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'К отчётам заведениям' })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Загрузка…')
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  // На телефоне лист стоит под карточками: его место зависит от их высоты.
+  const selectors = [
+    '.page-title h1',
+    '.venue-editor .card',
+    ...(isMobile ? [] : ['.venue-paper', '.venue-paper-head', '.venue-paper-bars']),
+  ]
+  const box = (s: string) => page.locator(s).first().boundingBox()
+  const before = await Promise.all(selectors.map(box))
+  release()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Нават · Ахунбаева, 129' }),
+  ).toBeVisible()
+  await expect(page.locator('[data-skeleton]')).toHaveCount(0)
+  const after = await Promise.all(selectors.map(box))
+  selectors.forEach((s, i) => {
+    expect(Math.abs(after[i]!.x - before[i]!.x), `${s}: x`).toBeLessThanOrEqual(4)
+    // На телефоне рядом с заголовком метка статуса: сколько строк займёт адрес, знают данные.
+    if (!isMobile) {
+      expect(Math.abs(after[i]!.y - before[i]!.y), `${s}: y`).toBeLessThanOrEqual(4)
+    }
+  })
+})
+
+test('ошибка загрузки отчёта: заголовок страницы и путь назад', async ({ page }) => {
+  await signInAs(page, 'admin')
+  await mock(page)
+  await page.route('**/rest/v1/rpc/venue_report', (route) => json(route, { message: 'x' }, 500))
+  await page.goto('/admin/venue-reports/r1')
+  await expect(page.getByRole('heading', { level: 1, name: 'Отчёт заведению' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'К отчётам заведениям' })).toBeVisible()
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+})

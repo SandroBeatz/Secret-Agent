@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { BackLink } from '../components/BackLink'
 import { Badge } from '../components/Badge'
 import { BottomBar } from '../components/BottomBar'
 import { Button, ButtonLink } from '../components/Button'
@@ -164,6 +165,18 @@ export function ShowcasePage() {
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section className="card stack-tight" aria-labelledby="sc-back">
+        <h2 id="sc-back">{t('showcase.backLink')}</h2>
+        <p className="muted">{t('showcase.backLinkText')}</p>
+        <div className="page-header inset">
+          <BackLink to="/ui" label={t('reviewReport.back')} />
+          <div className="page-title">
+            <p className="muted">{t('showcase.backLinkEyebrow')}</p>
+            <h3>{t('showcase.backLinkTitle')}</h3>
+          </div>
         </div>
       </section>
 

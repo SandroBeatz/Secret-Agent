@@ -128,7 +128,7 @@ test.describe('справочники админа', () => {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     expect(width).toBeLessThanOrEqual(390)
-    await page.getByRole('link', { name: 'Назад' }).click()
+    await page.getByRole('link', { name: 'К разделу «Ещё»' }).click()
     await expect(page).toHaveURL(/\/admin\/more$/)
   })
 })

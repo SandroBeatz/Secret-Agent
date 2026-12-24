@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useEffect } from 'react'
 import { Icon } from '../components/Icon'
 import { useAuth } from '../lib/auth'
+import { useHistoryTrail } from '../lib/historyTrail'
 import { useUnread } from '../lib/notifications'
 import { initialsOf } from '../lib/profile'
 import { startSync } from '../lib/offline'
@@ -56,6 +57,8 @@ export function RoleLayout({ role }: { role: Role }) {
   // Глубже раздела (карточка, отчёт, визит) нижней панели нет: назад ведёт кнопка экрана.
   const subpage = isSubpage(role, pathname)
   useBlockEdgeSwipe(!subpage)
+  // Кнопка «Назад» подстраниц смотрит, что было шагом раньше (BackLink).
+  useHistoryTrail()
 
   const inHome = role === 'admin' && pathname.startsWith('/admin/locations/')
 
