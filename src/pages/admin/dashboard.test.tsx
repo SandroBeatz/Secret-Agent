@@ -415,11 +415,12 @@ describe('фильтры и загрузка', () => {
       expect(api.loadOverview).toHaveBeenLastCalledWith({ period: 'p2', city: 'c2', brand: null }),
     )
     expect(router.state.location.search).toContain('city=c2')
+    const calls = api.loadOverview.mock.calls.length
     await user.selectOptions(screen.getByLabelText(ru.dashboard.city), '')
-    await waitFor(() =>
-      expect(api.loadOverview).toHaveBeenLastCalledWith({ period: 'p2', city: null, brand: null }),
-    )
-    expect(router.state.location.search).not.toContain('city')
+    await waitFor(() => expect(router.state.location.search).not.toContain('city'))
+    // Сеть целиком только что загружалась: свежие данные берутся из кэша без нового запроса.
+    expect(await summary()).toBeInTheDocument()
+    expect(api.loadOverview).toHaveBeenCalledTimes(calls)
   })
 
   it('смена фильтра во время загрузки: поздний ответ на старый фильтр не перезаписывает новый', async () => {

@@ -8,6 +8,7 @@ import { ru } from '../i18n/ru'
 import { ADMIN_ID, AGENT_ID, CURATOR_ID, PROFILES } from '../test/fakeSupabase'
 import { installFakeSupabase } from '../test/supabaseMock'
 import { afterSignIn, authProblem, resetAuthForTests, signOut } from './auth'
+import { getQueryClient } from './query'
 
 vi.mock('./supabase', () => import('../test/supabaseMock').then((m) => m.supabaseModule))
 
@@ -402,6 +403,48 @@ describe('загрузка профиля и смена пользователя
     fake.setOffline(false)
     await userEvent.setup().click(screen.getByRole('button', { name: ru.ui.retry }))
     expect(await screen.findByRole('heading', { level: 1, name: ru.nav.board })).toBeInTheDocument()
+  })
+})
+
+describe('кэш запросов не переходит к другому пользователю', () => {
+  const SECRET = ['test', 'secret'] as const
+
+  it('«Выйти» очищает кэш', async () => {
+    installFakeSupabase({ profiles, signedInAs: ADMIN_ID })
+    const router = open('/admin/settings')
+    const signOutButton = await screen.findByRole('button', { name: ru.auth.signOut })
+    getQueryClient().setQueryData(SECRET, 'данные админа')
+    await userEvent.setup().click(signOutButton)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    expect(getQueryClient().getQueryData(SECRET)).toBeUndefined()
+  })
+
+  it('вход другим пользователем поверх сессии очищает кэш', async () => {
+    const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, signedInAs: ADMIN_ID })
+    const router = open('/admin')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.dashboard.title }),
+    ).toBeInTheDocument()
+    getQueryClient().setQueryData(SECRET, 'данные админа')
+    await act(() =>
+      fake.auth.signInWithPassword({ email: 'curator@navat.test', password: 'curator-pass' }),
+    )
+    await waitFor(() => expect(router.state.location.pathname).toBe('/curator'))
+    expect(getQueryClient().getQueryData(SECRET)).toBeUndefined()
+  })
+
+  it('обновление токена того же пользователя кэш не трогает', async () => {
+    const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, signedInAs: ADMIN_ID })
+    open('/admin')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.dashboard.title }),
+    ).toBeInTheDocument()
+    getQueryClient().setQueryData(SECRET, 'данные админа')
+    await act(() =>
+      fake.auth.signInWithPassword({ email: 'admin@navat.test', password: 'admin-pass' }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(getQueryClient().getQueryData(SECRET)).toBe('данные админа')
   })
 })
 

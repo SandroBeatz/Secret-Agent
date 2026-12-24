@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
@@ -6,6 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { CheckField, TextField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { focusFirstInvalid } from '../../lib/forms'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   inviteManager,
   loadManagers,
@@ -19,10 +21,10 @@ import {
 import { LinkCard } from '../team/LinkCard'
 import { STATE_TONE } from '../team/agentView'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: TeamError }
-  | { state: 'ready'; managers: TeamManager[]; venues: Venue[] }
+interface Data {
+  managers: TeamManager[]
+  venues: Venue[]
+}
 
 type Open = { kind: 'invite' } | { kind: 'manager'; id: string }
 
@@ -31,18 +33,15 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 /** Управляющие заведений на экране «Команда» (#41): приглашение, заведения, отключение. */
 export function ManagersSection() {
   const { t } = useTranslation()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<Data, LoadError<TeamError>>({
+    queryKey: queryKeys.team.managers(),
+    queryFn: () => unwrap(loadManagers()),
+  })
+  const load = viewOf(query)
+  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.team.managers() })
   const [dialog, setDialog] = useState<Open | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-
-  const reload = useCallback(async () => {
-    const r = await loadManagers()
-    setLoad(r.error ? { state: 'error', error: r.error } : { state: 'ready', ...r.data })
-  }, [])
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- загрузка при открытии экрана
-    void reload()
-  }, [reload])
 
   function open(next: Open) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -56,7 +55,7 @@ export function ManagersSection() {
     })
   }
 
-  const ready = load.state === 'ready' ? load : null
+  const ready = load.state === 'ready' ? load.data : null
   const current =
     dialog?.kind === 'manager' ? ready?.managers.find((m) => m.id === dialog.id) : undefined
 
@@ -75,7 +74,7 @@ export function ManagersSection() {
       {load.state === 'error' && (
         <ErrorState
           text={t(load.error === 'network' ? 'team.errors.network' : 'team.errors.load')}
-          onRetry={() => void reload()}
+          onRetry={() => void query.refetch()}
         />
       )}
       {ready && ready.managers.length === 0 && (

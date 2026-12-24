@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { Badge, type BadgeTone } from '../../components/Badge'
@@ -27,11 +28,25 @@ import {
   type PayoutsError,
   type PayoutStatus,
 } from '../../lib/payouts'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 
 type Load =
   | { state: 'loading' }
   | { state: 'error'; error: PayoutsError }
   | { state: 'ready'; periods: PayoutPeriod[]; rows: PayoutRow[] }
+
+/** Периоды, затем реестр выбранного. Нет периодов — пустой реестр. */
+function payoutsView(
+  periods: UseQueryResult<PayoutPeriod[], LoadError<PayoutsError>>,
+  register: UseQueryResult<PayoutRow[], LoadError<PayoutsError>>,
+): Load {
+  const p = viewOf(periods)
+  if (p.state !== 'ready') return p
+  if (!register.isEnabled) return { state: 'ready', periods: [], rows: [] }
+  const r = viewOf(register)
+  if (r.state !== 'ready') return r
+  return { state: 'ready', periods: p.data, rows: r.data }
+}
 
 type Filter = 'all' | PayoutStatus
 
@@ -42,8 +57,24 @@ const TONES: Record<PayoutStatus, BadgeTone> = { pending: 'new', sent: 'sand', r
 /** Реестр выплат за период (#26): суммы, отметки «Отправлено», выгрузка в Excel. */
 export function PayoutsPage() {
   const { t } = useTranslation()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
-  const [periodId, setPeriodId] = useState<string | null>(null)
+  const queryClient = useQueryClient()
+  // Выбранный период; null — период по умолчанию.
+  const [wanted, setWanted] = useState<string | null>(null)
+  const periodsQuery = useQuery<PayoutPeriod[], LoadError<PayoutsError>>({
+    queryKey: queryKeys.payouts.periods(),
+    queryFn: () => unwrap(loadPayoutPeriods()),
+  })
+  const periods = periodsQuery.data
+  const current = periods
+    ? (periods.find((p) => p.id === wanted) ?? defaultPeriod(periods))
+    : undefined
+  const periodId = current?.id ?? null
+  const registerQuery = useQuery<PayoutRow[], LoadError<PayoutsError>>({
+    queryKey: queryKeys.payouts.register(periodId ?? ''),
+    queryFn: () => unwrap(loadRegister(periodId!)),
+    enabled: periodId !== null,
+  })
+  const load = payoutsView(periodsQuery, registerQuery)
   // Вкладка статуса в адресе: обновление страницы её не сбрасывает.
   const [searchParams, setSearchParams] = useSearchParams()
   const status = searchParams.get('status') as Filter | null
@@ -54,31 +85,6 @@ export function PayoutsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
-  const latest = useRef(0)
-  // Период на момент ответа, а не нажатия: выбор могли сменить, пока шла отметка.
-  const periodRef = useRef<string | null>(null)
-  useEffect(() => {
-    periodRef.current = periodId
-  }, [periodId])
-
-  const reload = useCallback(async (wanted: string | null) => {
-    const call = ++latest.current
-    const periods = await loadPayoutPeriods()
-    if (call !== latest.current) return
-    if (periods.error) return setLoad({ state: 'error', error: periods.error })
-    const period = periods.data.find((p) => p.id === wanted) ?? defaultPeriod(periods.data)
-    if (!period) return setLoad({ state: 'ready', periods: [], rows: [] })
-    const rows = await loadRegister(period.id)
-    if (call !== latest.current) return
-    if (rows.error) return setLoad({ state: 'error', error: rows.error })
-    setPeriodId(period.id)
-    setLoad({ state: 'ready', periods: periods.data, rows: rows.data })
-  }, [])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload(null)
-  }, [reload])
 
   async function mark(ids: string[], action: 'send' | 'unsend') {
     setBusy(true)
@@ -91,7 +97,8 @@ export function PayoutsPage() {
         text: t(result.error === 'network' ? 'payouts.errors.network' : 'payouts.errors.save'),
       })
     setSelected(new Set())
-    await reload(periodRef.current)
+    // Обновляется период, выбранный на момент ответа: выбор могли сменить, пока шла отметка.
+    await queryClient.invalidateQueries({ queryKey: queryKeys.payouts.all })
     setNotice({
       tone: 'info',
       text: t(action === 'send' ? 'payouts.sentDone' : 'payouts.unsentDone', {
@@ -198,8 +205,7 @@ export function PayoutsPage() {
               onChange={(event) => {
                 setSelected(new Set())
                 setNotice(null)
-                setLoad({ state: 'loading' })
-                void reload(event.target.value)
+                setWanted(event.target.value)
               }}
             >
               {load.periods.map((p) => (
@@ -220,7 +226,9 @@ export function PayoutsPage() {
         <section className="card">
           <ErrorState
             text={t(load.error === 'network' ? 'payouts.errors.network' : 'payouts.errors.load')}
-            onRetry={() => void reload(periodId)}
+            onRetry={() =>
+              void (periodsQuery.isError ? periodsQuery.refetch() : registerQuery.refetch())
+            }
           />
         </section>
       )}

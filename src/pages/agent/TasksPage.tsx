@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { PushPrompt } from '../common/PushPrompt'
@@ -17,14 +18,23 @@ import {
 } from '../../lib/agentTasks'
 import { useAuth } from '../../lib/auth'
 import { pendingCount, prefetchVisits, rejectedTasks, useOffline } from '../../lib/offline'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { loadVisit } from '../../lib/visit'
 import { formatMoney, formatPeriod } from '../../lib/format'
 import { DeclineDialog } from './DeclineDialog'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: AgentTasksError }
-  | { state: 'ready'; tasks: AgentTask[]; offline: boolean }
+interface Tasks {
+  tasks: AgentTask[]
+  offline: boolean
+}
+
+async function fetchTasks(): Promise<Tasks> {
+  const result = await loadAgentTasks()
+  const tasks = await unwrap(result)
+  // Опросники заданий в работе — на телефон, пока есть сеть.
+  if (!result.offline) void prefetchVisits(tasks, loadVisit)
+  return { tasks, offline: !!result.offline }
+}
 
 const ORDER: readonly AgentTaskGroup[] = ['current', 'new', 'overdue', 'review']
 
@@ -32,7 +42,13 @@ const ORDER: readonly AgentTaskGroup[] = ['current', 'new', 'overdue', 'review']
 export function TasksPage() {
   const { t } = useTranslation()
   const auth = useAuth()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<Tasks, LoadError<AgentTasksError>>({
+    queryKey: queryKeys.agentTasks.all,
+    queryFn: fetchTasks,
+  })
+  const load = viewOf(query)
+  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.agentTasks.all })
   const [declining, setDeclining] = useState<AgentTask | null>(null)
   // Сообщение с карточки задания (например, после отказа).
   const location = useLocation()
@@ -47,25 +63,11 @@ export function TasksPage() {
   }, [location.state, navigate])
   const opener = useRef<HTMLElement | null>(null)
 
-  const reload = useCallback(async () => {
-    const result = await loadAgentTasks()
-    if (result.error) return setLoad({ state: 'error', error: result.error })
-    setLoad({ state: 'ready', tasks: result.data, offline: !!result.offline })
-    // Опросники заданий в работе — на телефон, пока есть сеть.
-    if (!result.offline) void prefetchVisits(result.data, loadVisit)
-  }, [])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
-
   const { online } = useOffline()
   const pending = pendingCount()
   const rejected = rejectedTasks()
   const name = auth.status === 'signedIn' ? auth.account.fullName.split(' ')[0] : ''
-  const tasks = load.state === 'ready' ? load.tasks : []
+  const tasks = load.state === 'ready' ? load.data.tasks : []
   const groups = groupTasks(tasks)
   // Период и дни до срока — по ближайшему заданию, которое ещё надо сдать.
   const next = nearestDeadline(tasks)
@@ -89,10 +91,7 @@ export function TasksPage() {
         <section className="card">
           <ErrorState
             text={t(`agentTasks.errors.${load.error === 'network' ? 'network' : 'load'}`)}
-            onRetry={() => {
-              setLoad({ state: 'loading' })
-              void reload()
-            }}
+            onRetry={() => void query.refetch()}
           />
         </section>
       )}
@@ -104,7 +103,7 @@ export function TasksPage() {
               {notice}
             </p>
           )}
-          {(load.offline || !online) && (
+          {(load.data.offline || !online) && (
             <p className="auth-notice auth-notice-warn" role="status">
               {t('agentTasks.offline')}
             </p>

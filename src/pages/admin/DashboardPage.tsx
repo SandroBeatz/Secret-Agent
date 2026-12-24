@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -32,6 +33,7 @@ import { formatDelta, formatNumber, formatPercent, formatPeriodYear } from '../.
 import { exportAnalytics } from '../../lib/analyticsExport'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
+import { LoadError, queryKeys, viewOf } from '../../lib/query'
 import { Problems, Trend } from './analyticsParts'
 
 interface Data {
@@ -41,26 +43,49 @@ interface Data {
   trend: TrendPoint[]
 }
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: AnalyticsError }
-  // refreshing — фильтр сменили: старые данные видны приглушёнными, пока идут новые.
-  | { state: 'ready'; data: Data; refreshing?: boolean }
-
 interface Options {
   periods: AnalyticsPeriod[]
   cities: FilterOption[]
   brands: FilterOption[]
 }
 
+type Filter = { period: string; city: string | null; brand: string | null }
+
+async function fetchOptions(): Promise<Options> {
+  const [periods, lists] = await Promise.all([loadAnalyticsPeriods(), loadFilterOptions()])
+  const error = periods.error ?? lists.error
+  if (error) throw new LoadError<AnalyticsError>(error)
+  return { periods: periods.data!, cities: lists.data!.cities, brands: lists.data!.brands }
+}
+
+async function fetchData(filter: Filter): Promise<Data> {
+  const [overview, locations, questions, trend] = await Promise.all([
+    loadOverview(filter),
+    loadLocationScores(filter),
+    loadQuestionScores(filter),
+    loadTrend(filter),
+  ])
+  const error = overview.error ?? locations.error ?? questions.error ?? trend.error
+  if (error) throw new LoadError<AnalyticsError>(error)
+  return {
+    overview: overview.data!,
+    locations: locations.data!,
+    questions: questions.data!,
+    trend: trend.data!,
+  }
+}
+
 /** Дашборд сети (#32): сводка периода, рейтинг локаций, системы, проблемные места, динамика. */
 export function DashboardPage() {
   const { t } = useTranslation()
   const [params, setParams] = useSearchParams()
-  const [options, setOptions] = useState<Options | null>(null)
-  const [optionsError, setOptionsError] = useState<AnalyticsError | null>(null)
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
-  const latest = useRef(0)
+  const optionsQuery = useQuery<Options, LoadError<AnalyticsError>>({
+    queryKey: queryKeys.analytics.options(),
+    queryFn: fetchOptions,
+  })
+  const optionsView = viewOf(optionsQuery)
+  const options = optionsView.state === 'ready' ? optionsView.data : null
+  const optionsError = optionsView.state === 'error' ? optionsView.error : null
 
   // Период из адреса — только если он есть в списке; иначе (старая или чужая ссылка) — по умолчанию.
   const wanted = params.get('period')
@@ -79,54 +104,15 @@ export function DashboardPage() {
     setParams(next, { replace: true })
   }
 
-  const loadOptions = useCallback(async () => {
-    setOptionsError(null)
-    const [periods, lists] = await Promise.all([loadAnalyticsPeriods(), loadFilterOptions()])
-    const error = periods.error ?? lists.error
-    if (error) return setOptionsError(error)
-    setOptions({ periods: periods.data!, cities: lists.data!.cities, brands: lists.data!.brands })
-  }, [])
-
-  const reload = useCallback(
-    async (filter: { period: string; city: string | null; brand: string | null }) => {
-      const call = ++latest.current
-      setLoad((prev) =>
-        prev.state === 'ready' ? { ...prev, refreshing: true } : { state: 'loading' },
-      )
-      const [overview, locations, questions, trend] = await Promise.all([
-        loadOverview(filter),
-        loadLocationScores(filter),
-        loadQuestionScores(filter),
-        loadTrend(filter),
-      ])
-      if (call !== latest.current) return
-      const error = overview.error ?? locations.error ?? questions.error ?? trend.error
-      if (error) {
-        setLoad({ state: 'error', error })
-        return
-      }
-      setLoad({
-        state: 'ready',
-        data: {
-          overview: overview.data!,
-          locations: locations.data!,
-          questions: questions.data!,
-          trend: trend.data!,
-        },
-      })
-    },
-    [],
-  )
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadOptions()
-  }, [loadOptions])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (period) void reload({ period, city, brand })
-  }, [period, city, brand, reload])
+  const dataQuery = useQuery<Data, LoadError<AnalyticsError>>({
+    queryKey: queryKeys.analytics.dashboard(period ?? '', city, brand),
+    queryFn: () => fetchData({ period: period!, city, brand }),
+    enabled: !!period,
+    // Фильтр сменили: старые данные видны приглушёнными, пока идут новые.
+    placeholderData: keepPreviousData,
+  })
+  const load = viewOf(dataQuery)
+  const refreshing = dataQuery.isPlaceholderData
 
   const current = options?.periods.find((p) => p.id === period)
   const [exporting, setExporting] = useState(false)
@@ -154,8 +140,8 @@ export function DashboardPage() {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
   const retry = () => {
-    if (optionsError) return void loadOptions()
-    if (period) void reload({ period, city, brand })
+    if (optionsError) return void optionsQuery.refetch()
+    if (period) void dataQuery.refetch()
   }
   const failed = optionsError ?? (load.state === 'error' ? load.error : null)
   const filtered = Boolean(city || brand)
@@ -255,8 +241,8 @@ export function DashboardPage() {
       )}
       {!failed && options && load.state === 'ready' && (
         <div
-          className={load.refreshing ? 'dashboard-body is-refreshing' : 'dashboard-body'}
-          aria-busy={load.refreshing || undefined}
+          className={refreshing ? 'dashboard-body is-refreshing' : 'dashboard-body'}
+          aria-busy={refreshing || undefined}
         >
           <Dashboard
             // Новые фильтры — свёрнутый заново рейтинг.

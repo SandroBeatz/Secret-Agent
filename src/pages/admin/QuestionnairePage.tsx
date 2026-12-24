@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -8,6 +9,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { formatDate, formatPoints } from '../../lib/format'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   builderPath,
   editQuestionnaire,
@@ -24,9 +26,6 @@ import {
 } from '../../lib/questionnaires'
 import { versionMaximums } from '../../lib/scoring'
 
-type Load<T> =
-  { state: 'loading' } | { state: 'error'; error: QuestionnaireError } | { state: 'ready'; data: T }
-
 /** Просмотр любой версии опросника (#13): разделы, вопросы, варианты, правила, максимумы. */
 export function QuestionnairePage() {
   const { t } = useTranslation()
@@ -36,29 +35,15 @@ export function QuestionnairePage() {
   const phone = usePhone()
   // Админ города опросники только смотрит (#42).
   const cityAdmin = useCityAdmin()
-  const [detail, setDetail] = useState<Load<QuestionnaireDetail>>({ state: 'loading' })
-  const [content, setContent] = useState<Load<FullSection[]>>({ state: 'loading' })
+  const detailQuery = useQuery<QuestionnaireDetail, LoadError<QuestionnaireError>>({
+    queryKey: queryKeys.questionnaires.detail(id),
+    queryFn: () => unwrap(loadQuestionnaire(id)),
+  })
+  const detail = viewOf(detailQuery)
   const [editing, setEditing] = useState(false)
   const [problem, setProblem] = useState<QuestionnaireError | null>(null)
-  // «Повторить» после сбоя загрузки содержимого перезапускает загрузку той же версии.
-  const [attempt, setAttempt] = useState(0)
   // «Сейчас» для подписей версий: какая действует, какая только начнёт.
   const [now] = useState(() => Date.now())
-
-  const reload = useCallback(async () => {
-    const result = await loadQuestionnaire(id)
-    setDetail(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', data: result.data },
-    )
-  }, [id])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
 
   const versions = detail.state === 'ready' ? detail.data.versions : []
   const published = versions.filter((v) => v.status === 'published')
@@ -67,24 +52,13 @@ export function QuestionnairePage() {
     versions.find((v) => v.id === asked) ?? published[0] ?? versions[0]
   const versionId = version?.id
 
-  useEffect(() => {
-    if (!versionId) return
-    let current = true
-    // Новая версия — новое содержимое: показываем загрузку, пока не придёт ответ.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setContent({ state: 'loading' })
-    void loadVersionContent(versionId).then((result) => {
-      if (!current) return
-      setContent(
-        result.error
-          ? { state: 'error', error: result.error }
-          : { state: 'ready', data: result.data },
-      )
-    })
-    return () => {
-      current = false
-    }
-  }, [versionId, attempt])
+  // Новая версия — новое содержимое: показываем загрузку, пока не придёт ответ.
+  const contentQuery = useQuery<FullSection[], LoadError<QuestionnaireError>>({
+    queryKey: queryKeys.questionnaires.version(versionId ?? ''),
+    queryFn: () => unwrap(loadVersionContent(versionId!)),
+    enabled: !!versionId,
+  })
+  const content = viewOf(contentQuery)
 
   async function edit() {
     setEditing(true)
@@ -132,7 +106,7 @@ export function QuestionnairePage() {
                   ? 'questionnaires.errors.network'
                   : 'questionnaires.errors.load',
               )}
-              onRetry={() => void reload()}
+              onRetry={() => void detailQuery.refetch()}
             />
           )}
         </section>
@@ -238,7 +212,7 @@ export function QuestionnairePage() {
                   ? 'questionnaires.errors.network'
                   : 'questionnaires.errors.loadVersion',
               )}
-              onRetry={() => setAttempt((n) => n + 1)}
+              onRetry={() => void contentQuery.refetch()}
             />
           </section>
         ) : (
