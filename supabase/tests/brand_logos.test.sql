@@ -4,6 +4,9 @@
 -- psql -v ON_ERROR_STOP=1 -f supabase/tests/brand_logos.test.sql (на базе с seed.sql, всё откатывается)
 
 begin;
+-- Настоящий Supabase запрещает DELETE в storage.objects мимо Storage API (storage.protect_delete);
+-- API включает этот флаг сам. Здесь его включаем, чтобы проверять политики удаления.
+set local storage.allow_delete_query = 'true';
 
 create function pg_temp.ok(condition boolean, label text) returns void
 language plpgsql as $$
