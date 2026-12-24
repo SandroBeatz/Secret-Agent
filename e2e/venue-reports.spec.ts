@@ -7,6 +7,12 @@ import { signInAs } from './supabase'
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
+// PNG 1 × 1 — логотип бренда.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 const MONTHS = [
   { month: '2026-02-01', periods: 2 },
   { month: '2026-01-01', periods: 2 },
@@ -356,6 +362,40 @@ test('PDF: скачивается файл с именем заведения и
   expect(bytes.subarray(0, 5).toString()).toBe('%PDF-')
   // Имени агента нет ни в тексте, ни в свойствах файла.
   expect(bytes.toString('latin1')).not.toContain('Эрмек')
+  await expect(page.getByRole('status')).toHaveText('PDF скачан')
+})
+
+test('логотип бренда: в шапке отчёта и в PDF; без логотипа — название бренда', async ({ page }) => {
+  await signInAs(page, 'admin')
+  await mock(page)
+  await page.goto('/admin/venue-reports/r1')
+  const paper = page.getByRole('article', { name: 'Отчёт для заведения' })
+  const top = paper.locator('header')
+  // Логотипа у бренда нет: название текстом, логотипа сети нет.
+  await expect(top.getByText('Нават', { exact: true })).toBeVisible()
+  await expect(top.getByRole('img')).toHaveCount(0)
+  await expect(page.locator('img[src*="navat-logo"]')).toHaveCount(0)
+
+  // Логотип появился: тот, что вернула база для этого отчёта.
+  const asked: unknown[] = []
+  await page.route('**/rest/v1/rpc/venue_report_logo', (route) => {
+    asked.push(route.request().postDataJSON())
+    return json(route, 'b1/logo.png')
+  })
+  await page.route('**/storage/v1/object/authenticated/brand-logos/b1/logo.png', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: PNG }),
+  )
+  await page.reload()
+  await expect(top.getByRole('img', { name: 'Логотип Нават' })).toBeVisible()
+  expect(asked).toContainEqual({ report: 'r1' })
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+
+  // PDF собирается с логотипом (что он встроен, проверяет src/lib/venuePdf.test.ts).
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Скачать PDF' }).click()
+  const { readFileSync } = await import('node:fs')
+  const bytes = readFileSync(await (await download).path())
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-')
   await expect(page.getByRole('status')).toHaveText('PDF скачан')
 })
 

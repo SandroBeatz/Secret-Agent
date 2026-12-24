@@ -1,10 +1,25 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  StandardFonts,
+} from 'pdf-lib'
 import { beforeAll, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
 import fontkit from '@pdf-lib/fontkit'
-import { buildVenuePdf, categoryLines, Face, fitLine, wrapText, type PdfAssets } from './venuePdf'
+import {
+  buildVenuePdf,
+  categoryLines,
+  Face,
+  fitLine,
+  imageKind,
+  wrapText,
+  type PdfAssets,
+} from './venuePdf'
 import { previousMonth, venuePdfName, type VenueReport } from './venueReports'
 
 const t = i18n.t.bind(i18n)
@@ -16,6 +31,43 @@ const JPEG = Uint8Array.from(
   ),
   (c) => c.charCodeAt(0),
 )
+
+// Настоящий PNG 1 × 1.
+const PNG = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  ),
+  (c) => c.charCodeAt(0),
+)
+
+/** Картинки в файле: логотип и фото. */
+async function images(bytes: Uint8Array): Promise<{ width: number; height: number }[]> {
+  const doc = await PDFDocument.load(bytes)
+  return doc.context
+    .enumerateIndirectObjects()
+    .map(([, object]) => object)
+    .filter(
+      (o): o is PDFRawStream =>
+        o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'),
+    )
+    .map((o) => ({
+      width: Number(o.dict.get(PDFName.of('Width'))?.toString()),
+      height: Number(o.dict.get(PDFName.of('Height'))?.toString()),
+    }))
+}
+
+/** Команды рисования первой страницы: по ним видно, нарисован ли текст размером 16 pt. */
+async function firstPageOps(bytes: Uint8Array): Promise<string> {
+  const doc = await PDFDocument.load(bytes)
+  const node = doc.getPage(0).node
+  const contents = node.Contents()
+  const streams = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : []
+  return streams
+    .map((ref) => doc.context.lookup(ref))
+    .filter((o): o is PDFRawStream => o instanceof PDFRawStream)
+    .map((o) => new TextDecoder('latin1').decode(decodePDFRawStream(o).decode()))
+    .join('\n')
+}
 
 function report(over: Partial<VenueReport> = {}): VenueReport {
   return {
@@ -253,5 +305,60 @@ describe('PDF отчёта заведению', { timeout: 30_000 }, () => {
     expect(lines[0]).toBe('aaa bbb')
     expect(lines).toContain('ddd')
     for (const line of lines) expect(font.widthOfTextAtSize(line, 10)).toBeLessThanOrEqual(40)
+  })
+
+  it('логотип бренда: PNG и JPEG встраиваются, без логотипа — ни одной картинки', async () => {
+    const plain = report({ notes: [] })
+    expect(await images(await buildVenuePdf(t, plain, assets))).toEqual([])
+    // У PNG с прозрачностью — картинка и её маска.
+    expect(await images(await buildVenuePdf(t, plain, { ...assets, logo: PNG }))).not.toEqual([])
+    expect(await images(await buildVenuePdf(t, plain, { ...assets, logo: JPEG }))).toHaveLength(1)
+  })
+
+  it('файл логотипа не PNG и не JPEG — вместо него название бренда, PDF собирается', async () => {
+    const bytes = await buildVenuePdf(t, report({ notes: [] }), {
+      ...assets,
+      logo: new Uint8Array([0x3c, 0x73, 0x76, 0x67]),
+    })
+    expect(await images(bytes)).toEqual([])
+  })
+
+  it('без логотипа длинное название бренда не ломает шапку', async () => {
+    const long = report({
+      notes: [],
+      location: {
+        id: 'l',
+        brand_name: 'Очень длинное название '.repeat(10),
+        address: 'x',
+        city_name: '',
+      },
+    })
+    await expect(buildVenuePdf(t, long, assets)).resolves.toBeInstanceOf(Uint8Array)
+  })
+
+  it('шапка: без логотипа — название бренда текстом, с логотипом — не текстом (SPEC, раздел 9)', async () => {
+    // Название бренда в шапке — единственный текст размером 16 pt.
+    const heading = /\b16 Tf\b/
+    const plain = report({ notes: [] })
+    expect(await firstPageOps(await buildVenuePdf(t, plain, assets))).toMatch(heading)
+    expect(await firstPageOps(await buildVenuePdf(t, plain, { ...assets, logo: PNG }))).not.toMatch(
+      heading,
+    )
+    expect(
+      await firstPageOps(await buildVenuePdf(t, plain, { ...assets, logo: JPEG })),
+    ).not.toMatch(heading)
+    // Файл не PNG и не JPEG — тоже название, а не пустая шапка.
+    expect(
+      await firstPageOps(
+        await buildVenuePdf(t, plain, { ...assets, logo: new Uint8Array([0x3c, 0x73]) }),
+      ),
+    ).toMatch(heading)
+  })
+
+  it('тип картинки — по первым байтам', () => {
+    expect(imageKind(PNG)).toBe('png')
+    expect(imageKind(JPEG)).toBe('jpg')
+    expect(imageKind(new Uint8Array([0x3c, 0x73, 0x76, 0x67]))).toBeNull()
+    expect(imageKind(new Uint8Array())).toBeNull()
   })
 })

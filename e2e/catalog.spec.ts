@@ -2,6 +2,12 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { signInAs } from './supabase'
 
+// PNG 1 × 1 — логотип для загрузки.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 test.describe('справочники админа', () => {
   test('компьютер: добавить город и локацию, отказ в удалении, все вкладки без нарушений', async ({
     page,
@@ -71,6 +77,41 @@ test.describe('справочники админа', () => {
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     }
     await expect(page.getByText('Удалить категорию с вопросами нельзя')).toBeVisible()
+  })
+
+  test('логотип бренда: загрузить, увидеть после сохранения, удалить', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'Править справочники можно только с компьютера')
+    await signInAs(page, 'admin')
+    await page.goto('/admin/locations?tab=brands')
+    await page.getByRole('button', { name: 'Изменить: Нават' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('Логотипа нет')).toBeVisible()
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: 'navat.png',
+      mimeType: 'image/png',
+      buffer: PNG,
+    })
+    await expect(dialog.getByRole('img', { name: 'Логотип бренда' })).toBeVisible()
+    expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([])
+    const saved = page.waitForRequest(
+      (r) => r.url().includes('/rest/v1/brands') && r.method() === 'PATCH',
+    )
+    await dialog.getByRole('button', { name: 'Сохранить' }).click()
+    const body = (await saved).postDataJSON() as { logo_path: string }
+    expect(body.logo_path).toMatch(/^b1\/[0-9a-f-]+\.png$/)
+    await expect(dialog).toBeHidden()
+
+    // Окно снова: логотип из хранилища, его можно удалить.
+    await page.getByRole('button', { name: 'Изменить: Нават' }).click()
+    await expect(dialog.getByRole('img', { name: 'Логотип бренда' })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Удалить логотип' }).click()
+    await expect(dialog.getByText('Логотипа нет')).toBeVisible()
+    const removed = page.waitForRequest(
+      (r) => r.url().includes('/storage/v1/object/brand-logos') && r.method() === 'DELETE',
+    )
+    await dialog.getByRole('button', { name: 'Сохранить' }).click()
+    expect((await removed).postDataJSON()).toEqual({ prefixes: [body.logo_path] })
+    await expect(dialog).toBeHidden()
   })
 
   test('телефон: из «Ещё» открывается просмотр без правки', async ({ page }, info) => {

@@ -354,6 +354,7 @@ export async function fakeSupabase(page: Page) {
   let inviteUsed = false
   const tables = catalogTables()
   const team = teamTables()
+  const logos = new Map<string, Buffer>()
   stores.set(page, visits)
   await page.route(`${SUPABASE_URL}/**`, async (route) => {
     const request = route.request()
@@ -734,6 +735,28 @@ export async function fakeSupabase(page: Page) {
       const body = request.postDataJSON() as Record<string, unknown>
       if (!visits.photos.some((x) => x.id === body.id)) visits.photos.push(body)
       return route.fulfill({ status: 201 })
+    }
+    // Логотипы брендов: файлы в памяти; отчёт заведению по умолчанию без логотипа.
+    if (url.pathname === '/rest/v1/rpc/venue_report_logo') return json(route, 200, null)
+    if (url.pathname.startsWith('/storage/v1/object/authenticated/brand-logos/')) {
+      const path = decodeURIComponent(
+        url.pathname.replace('/storage/v1/object/authenticated/brand-logos/', ''),
+      )
+      const file = logos.get(path)
+      return file
+        ? route.fulfill({ status: 200, contentType: 'image/png', body: file })
+        : json(route, 400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
+    }
+    if (url.pathname.startsWith('/storage/v1/object/brand-logos')) {
+      if (request.method() === 'DELETE') {
+        const { prefixes } = request.postDataJSON() as { prefixes: string[] }
+        for (const prefix of prefixes) logos.delete(prefix)
+        return json(route, 200, [])
+      }
+      const path = decodeURIComponent(url.pathname.replace('/storage/v1/object/brand-logos/', ''))
+      // Тело — multipart с файлом; подделке хватает того, что файл есть: отдаём пиксель.
+      logos.set(path, PIXEL)
+      return json(route, 200, { Key: `brand-logos/${path}`, Id: path })
     }
     if (url.pathname.startsWith('/storage/v1/object/sign/reports/')) {
       return json(route, 200, { signedURL: '/object/public-e2e/photo.png' })

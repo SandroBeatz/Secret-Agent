@@ -10,6 +10,9 @@ const api = vi.hoisted(() => ({
   loadCatalog: vi.fn(),
   saveRecord: vi.fn(),
   deleteRecord: vi.fn(),
+  saveBrand: vi.fn(),
+  deleteBrand: vi.fn(),
+  downloadLogo: vi.fn(),
   phone: false,
 }))
 
@@ -18,6 +21,12 @@ vi.mock('../../lib/catalog', async (original) => ({
   loadCatalog: api.loadCatalog,
   saveRecord: api.saveRecord,
   deleteRecord: api.deleteRecord,
+  saveBrand: api.saveBrand,
+  deleteBrand: api.deleteBrand,
+}))
+vi.mock('../../lib/brandLogos', async (original) => ({
+  ...(await original<typeof import('../../lib/brandLogos')>()),
+  downloadLogo: api.downloadLogo,
 }))
 vi.mock('../../lib/media', () => ({ usePhone: () => api.phone }))
 
@@ -39,6 +48,7 @@ function catalog(): Catalog {
         questionnaire_id: 'q2',
         check_limit: 2000,
         visit_requirements: [],
+        logo_path: null,
       },
       {
         id: 'b2',
@@ -46,6 +56,7 @@ function catalog(): Catalog {
         questionnaire_id: 'q1',
         check_limit: 1500,
         visit_requirements: ['горячее', 'десерт'],
+        logo_path: 'b2/old.png',
       },
     ],
     locations: [
@@ -121,6 +132,15 @@ beforeEach(() => {
   api.loadCatalog.mockReset().mockResolvedValue({ data: catalog(), error: null })
   api.saveRecord.mockReset().mockResolvedValue(null)
   api.deleteRecord.mockReset().mockResolvedValue(null)
+  api.saveBrand.mockReset().mockResolvedValue(null)
+  api.deleteBrand.mockReset().mockResolvedValue(null)
+  // В jsdom ссылки на файл нет: превью логотипа получает условный адрес.
+  let made = 0
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:logo-${++made}`)
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  api.downloadLogo
+    .mockReset()
+    .mockResolvedValue({ data: new Blob(['png'], { type: 'image/png' }), error: null })
 })
 
 describe('справочники', () => {
@@ -234,7 +254,7 @@ describe('справочники', () => {
   })
 
   it('бренд: требования по строкам, лимит обязателен, повтор названия', async () => {
-    api.saveRecord.mockResolvedValueOnce('duplicate')
+    api.saveBrand.mockResolvedValueOnce('duplicate')
     open('/admin/locations?tab=brands')
     const user = userEvent.setup()
     const row = (await screen.findByRole('rowheader', { name: 'Нават' })).closest('tr')!
@@ -250,12 +270,16 @@ describe('справочники', () => {
     await user.type(within(dialog).getByLabelText(c.field.limit), '1700')
     await user.click(within(dialog).getByRole('button', { name: c.save }))
     expect(await within(dialog).findByText(c.errors.duplicate.brands)).toBeInTheDocument()
-    expect(api.saveRecord).toHaveBeenLastCalledWith('brands', 'b2', {
-      name: 'Нават',
-      questionnaire_id: 'q1',
-      check_limit: 1700,
-      visit_requirements: ['горячее', 'десерт', 'напиток'],
-    })
+    expect(api.saveBrand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'b2', logo_path: 'b2/old.png' }),
+      {
+        name: 'Нават',
+        questionnaire_id: 'q1',
+        check_limit: 1700,
+        visit_requirements: ['горячее', 'десерт', 'напиток'],
+      },
+      { kind: 'keep' },
+    )
   })
 
   it('категорию с вопросами удалить нельзя, только скрыть', async () => {
@@ -382,10 +406,10 @@ describe('справочники: правила', () => {
     await user.type(within(dialog).getByLabelText(c.field.limit), text)
     await user.click(within(dialog).getByRole('button', { name: c.save }))
     await waitFor(() =>
-      expect(api.saveRecord).toHaveBeenCalledWith(
-        'brands',
-        'b1',
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b1' }),
         expect.objectContaining({ check_limit: expected }),
+        { kind: 'keep' },
       ),
     )
   })
@@ -407,6 +431,7 @@ describe('справочники: правила', () => {
       await user.click(within(dialog).getByRole('button', { name: c.save }))
       expect(within(dialog).getByText(c.invalid.limit)).toBeInTheDocument()
       expect(api.saveRecord).not.toHaveBeenCalled()
+      expect(api.saveBrand).not.toHaveBeenCalled()
     },
   )
 
@@ -419,12 +444,16 @@ describe('справочники: правила', () => {
     await user.type(within(dialog).getByLabelText(c.field.name), 'Скайберри')
     await user.click(within(dialog).getByRole('button', { name: c.save }))
     await waitFor(() =>
-      expect(api.saveRecord).toHaveBeenCalledWith('brands', null, {
-        name: 'Скайберри',
-        questionnaire_id: null,
-        check_limit: 2000,
-        visit_requirements: [],
-      }),
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        null,
+        {
+          name: 'Скайберри',
+          questionnaire_id: null,
+          check_limit: 2000,
+          visit_requirements: [],
+        },
+        { kind: 'keep' },
+      ),
     )
   })
 
@@ -535,6 +564,7 @@ describe('справочники: правила', () => {
     ['cities', 'Бишкек', c.errors.in_use.cities],
   ] as const)('%s: база не дала удалить — окно объясняет почему', async (tab, name, text) => {
     api.deleteRecord.mockResolvedValue('in_use')
+    api.deleteBrand.mockResolvedValue('in_use')
     open(`/admin/locations?tab=${tab}`)
     const { user, dialog } = await editDialog(name)
     await user.click(within(dialog).getByRole('button', { name: c.delete }))
@@ -691,5 +721,205 @@ describe('справочники: окно и форма', () => {
     await user.click(screen.getByRole('tab', { name: /Бренды/ }))
     await user.click(screen.getByRole('tab', { name: /Локации/ }))
     expect(screen.getByLabelText(c.search)).toHaveValue('Ленина')
+  })
+})
+
+// Логотип бренда для отчёта заведению: превью, загрузка, замена и удаление.
+describe('справочники: логотип бренда', () => {
+  function withCatalog(change: (data: Catalog) => void) {
+    const data = catalog()
+    change(data)
+    api.loadCatalog.mockResolvedValue({ data, error: null })
+  }
+
+  async function editDialog(name: string) {
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: `Изменить: ${name}` }))
+    return { user, dialog: await screen.findByRole('dialog') }
+  }
+
+  const png = (size = 10) => {
+    const bytes = new Uint8Array(size)
+    bytes.set([0x89, 0x50, 0x4e, 0x47].slice(0, size))
+    return new File([bytes], 'logo.png', { type: 'image/png' })
+  }
+  /** Превью-картинка (а не пустая рамка, пока файл готовится). */
+  const shown = (dialog: HTMLElement) =>
+    waitFor(() =>
+      expect(within(dialog).getByRole('img', { name: c.field.logoAlt })).toHaveAttribute(
+        'src',
+        expect.stringMatching(/^blob:/),
+      ),
+    )
+  const fileInput = (dialog: HTMLElement) =>
+    dialog.querySelector<HTMLInputElement>('input[type="file"]')!
+
+  it('есть логотип: превью из хранилища, удалить — сохраняется без логотипа', async () => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Нават')
+    await shown(dialog)
+    expect(api.downloadLogo).toHaveBeenCalledWith('b2/old.png')
+    expect(within(dialog).getByRole('button', { name: c.field.logoReplace })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: c.field.logoRemove }))
+    expect(within(dialog).getByText(c.field.logoNone)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('img', { name: c.field.logoAlt })).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b2', logo_path: 'b2/old.png' }),
+        expect.objectContaining({ name: 'Нават' }),
+        { kind: 'remove' },
+      ),
+    )
+  })
+
+  it('нет логотипа: загрузить PNG — превью и сохранение с новым файлом', async () => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    expect(within(dialog).getByText(c.field.logoNone)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: c.field.logoRemove })).toBeNull()
+    expect(api.downloadLogo).not.toHaveBeenCalled()
+    const file = png()
+    await user.upload(fileInput(dialog), file)
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b1', logo_path: null }),
+        expect.objectContaining({ name: 'Капито' }),
+        { kind: 'replace', file: { blob: file, ext: 'png' } },
+      ),
+    )
+  })
+
+  it('выбранный файл — изменение: закрытие окна спрашивает подтверждение', async () => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    await user.upload(fileInput(dialog), png())
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.cancel }))
+    expect(within(dialog).getByText(c.leaveConfirm)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['не картинка', new File(['x'], 'logo.gif', { type: 'image/gif' }), c.field.logoProblem.type],
+    [
+      'больше 1 МБ',
+      new File([new Uint8Array(1024 * 1024 + 1)], 'big.png', { type: 'image/png' }),
+      c.field.logoProblem.size,
+    ],
+  ])('%s — объясняет и не сохраняет файл', async (_, file, text) => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    fireEvent.change(fileInput(dialog), { target: { files: [file] } })
+    expect(await within(dialog).findByText(text)).toBeInTheDocument()
+    expect(within(dialog).getByText(c.field.logoNone)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b1' }),
+        expect.anything(),
+        { kind: 'keep' },
+      ),
+    )
+  })
+
+  it('замена логотипа: превью — новый файл, сохраняется замена старого', async () => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Нават')
+    await shown(dialog)
+    const before = within(dialog).getByRole('img', { name: c.field.logoAlt }).getAttribute('src')
+    const file = png(20)
+    await user.upload(fileInput(dialog), file)
+    // Превью показывает выбранный файл, а не сохранённый.
+    await waitFor(() => {
+      const src = within(dialog).getByRole('img', { name: c.field.logoAlt }).getAttribute('src')
+      expect(src).not.toBe(before)
+      const made = vi.mocked(URL.createObjectURL).mock
+      expect(made.calls.at(-1)?.[0]).toBe(file)
+      expect(src).toBe(made.results.at(-1)?.value)
+    })
+    expect(within(dialog).getByRole('button', { name: c.field.logoReplace })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b2', logo_path: 'b2/old.png' }),
+        expect.objectContaining({ name: 'Нават' }),
+        { kind: 'replace', file: { blob: file, ext: 'png' } },
+      ),
+    )
+  })
+
+  it('сохранение не удалось — окно открыто, ошибка видна, выбранный логотип не потерян', async () => {
+    api.saveBrand.mockResolvedValueOnce('forbidden')
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    const file = png()
+    await user.upload(fileInput(dialog), file)
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    expect(await within(dialog).findByText(c.errors.forbidden)).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    await shown(dialog)
+    // Повтор отправляет тот же файл; удачно — окно закрывается.
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.saveBrand).toHaveBeenCalledTimes(2)
+    expect(api.saveBrand.mock.calls[1]![2]).toEqual({
+      kind: 'replace',
+      file: { blob: file, ext: 'png' },
+    })
+  })
+
+  it('выбрали файл и передумали: у бренда без логотипа сохраняется «без изменений»', async () => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    await user.upload(fileInput(dialog), png())
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.field.logoRemove }))
+    expect(within(dialog).getByText(c.field.logoNone)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b1', logo_path: null }),
+        expect.anything(),
+        { kind: 'keep' },
+      ),
+    )
+  })
+
+  it('новый бренд сразу с логотипом', async () => {
+    open('/admin/locations?tab=brands')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: c.add.brands }))
+    const dialog = await screen.findByRole('dialog', { name: c.add.brands })
+    expect(within(dialog).getByText(c.field.logoNone)).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText(c.field.name), 'Скайберри')
+    const file = png()
+    await user.upload(fileInput(dialog), file)
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ name: 'Скайберри' }),
+        { kind: 'replace', file: { blob: file, ext: 'png' } },
+      ),
+    )
+  })
+
+  it('удалить бренд — вместе с логотипом', async () => {
+    withCatalog((data) => {
+      data.locations = data.locations.filter((l) => l.brand_id !== 'b2')
+    })
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Нават')
+    await user.click(within(dialog).getByRole('button', { name: c.delete }))
+    await user.click(within(dialog).getByRole('button', { name: c.deleteSure }))
+    await waitFor(() =>
+      expect(api.deleteBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b2', logo_path: 'b2/old.png' }),
+      ),
+    )
   })
 })
