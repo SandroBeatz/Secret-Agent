@@ -98,9 +98,11 @@ export function TeamPage() {
           <p className="muted">{t('team.eyebrow')}</p>
           <h1>{t('nav.team')}</h1>
         </div>
-        <Button onClick={() => open({ kind: 'invite' })} disabled={!ready}>
-          {t('team.inviteCurator')}
-        </Button>
+        <div className="page-actions">
+          <Button onClick={() => open({ kind: 'invite' })} disabled={!ready}>
+            {t('team.inviteCurator')}
+          </Button>
+        </div>
       </header>
 
       {load.state === 'loading' && <LoadingState />}
