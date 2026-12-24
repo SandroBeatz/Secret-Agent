@@ -3722,6 +3722,8 @@ button.text-link {
 
 .venue-paper-percent {
   font-size: 36px;
+  white-space: nowrap;
+  overflow-wrap: normal;
   font-weight: 700;
   line-height: 1.2;
   color: var(--paper-teal);
@@ -3737,8 +3739,21 @@ button.text-link {
 .venue-paper-bar p {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 8px;
   font-weight: 600;
+}
+
+/* Название переносится само, число с «%» не разрывается и не сжимается. */
+.venue-paper-bar p > :first-child,
+.venue-paper-visits li > :first-child {
+  min-width: 0;
+}
+
+.venue-paper-value {
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .venue-paper-track {

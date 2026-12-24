@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { beforeAll, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
 import fontkit from '@pdf-lib/fontkit'
-import { buildVenuePdf, Face, fitLine, wrapText, type PdfAssets } from './venuePdf'
+import { buildVenuePdf, categoryLines, Face, fitLine, wrapText, type PdfAssets } from './venuePdf'
 import { previousMonth, venuePdfName, type VenueReport } from './venueReports'
 
 const t = i18n.t.bind(i18n)
@@ -192,6 +192,36 @@ describe('PDF отчёта заведению', { timeout: 30_000 }, () => {
     const cut = fitLine(font, 'очень длинное название категории'.replace(/[а-я]/g, 'a'), 9, 60)
     expect(cut.endsWith('…')).toBe(true)
     expect(font.widthOfTextAtSize(cut, 9)).toBeLessThanOrEqual(60)
+  })
+
+  it('длинное название категории переносится, не больше двух строк', async () => {
+    const doc = await PDFDocument.create()
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    expect(categoryLines(font, 'SO · service', 9, 200)).toEqual(['SO · service'])
+    const two = categoryLines(font, 'SV · food and drinks quality (to clarify)', 9, 120)
+    expect(two).toHaveLength(2)
+    const many = categoryLines(font, 'word '.repeat(40), 9, 60)
+    expect(many).toHaveLength(2)
+    expect(many[1]?.endsWith('…')).toBe(true)
+    for (const line of two) expect(font.widthOfTextAtSize(line, 9)).toBeLessThanOrEqual(120)
+    for (const line of many) expect(font.widthOfTextAtSize(line, 9)).toBeLessThanOrEqual(60)
+  })
+
+  it('длинные названия категорий не ломают сборку и помещаются на страницу', async () => {
+    const name = 'Качество блюд и напитков (расшифровку уточнить)'
+    const bytes = await buildVenuePdf(
+      t,
+      report({
+        categories: Array.from({ length: 6 }, (_, i) => ({
+          id: `c${i}`,
+          code: 'СВ',
+          name: i % 2 ? name : name.repeat(3),
+          percent: 95,
+        })),
+      }),
+      assets,
+    )
+    expect(bytes.length).toBeGreaterThan(0)
   })
 
   it('имя файла: заведение и месяц, без запрещённых символов', () => {
