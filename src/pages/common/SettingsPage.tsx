@@ -8,6 +8,7 @@ import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
 import { SignOutButton } from '../../components/SignOutButton'
 import { ErrorState, LoadingState } from '../../components/States'
+import { LanguageSwitch } from '../../components/LanguageSwitch'
 import { ThemeSwitch } from '../../components/ThemeSwitch'
 import { plain } from '../../i18n'
 import { MIN_PASSWORD_LENGTH, renameAccount } from '../../lib/auth'
@@ -93,10 +94,11 @@ export function SettingsPage({ role }: { role: Role }) {
           {load.state === 'ready' && role !== 'manager' && (
             <NotifyCard role={role} profile={load.profile} />
           )}
-          {/* Тема и выход работают и без связи с сервером. */}
+          {/* Тема, язык и выход работают и без связи с сервером. */}
           <section className="card stack-tight">
             <h2>{t('settings.other')}</h2>
             <ThemeSwitch />
+            <LanguageSwitch />
             <SignOutButton />
           </section>
         </div>

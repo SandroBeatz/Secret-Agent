@@ -6,6 +6,7 @@ import {
   formatMoney,
   formatPercent,
   formatPeriodShort,
+  formatsFor,
 } from './format'
 
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ')
@@ -77,5 +78,30 @@ describe('дашборд: подписи периода, проценты и и�
     expect(formatDelta(-0)).toBe('0%')
     expect(formatDelta(0.4)).toBe('0%')
     expect(formatDelta(-0.4)).toBe('0%')
+  })
+})
+
+describe('кыргызский формат (#44)', () => {
+  const ky = formatsFor('ky')
+
+  it('даты по образцу CLDR и по времени Бишкека, в любом браузере', () => {
+    expect(ky.formatDate('2026-02-15T18:30:00Z')).toBe('2026-ж., 16-февраль')
+    expect(ky.formatDateTime('2026-02-15T13:30:00Z')).toBe('15-февраль 19:30')
+    expect(ky.formatDay('2026-12-16')).toBe('16-декабрь')
+    expect(ky.formatDayShort('2026-12-16')).toBe('16-дек')
+    expect(ky.formatMonth('2026-02-01')).toBe('2026-ж., февраль')
+    expect(ky.formatPeriod('2026-12-16', '2026-12-31')).toBe('16–31-декабрь')
+    expect(ky.formatPeriod('2026-12-16', '2027-01-15')).toBe('16-декабрь – 15-январь')
+    expect(ky.formatPeriodShort('2026-12-16')).toBe('дек 2')
+    expect(ky.formatTime('2026-02-15T15:02:00Z')).toBe('21:02')
+  })
+
+  it('сом и числа как в русском', () => {
+    expect(plain(ky.formatMoney(2000))).toBe('2 000 сом')
+    expect(ky.formatMoney(2000)).not.toContain(' ')
+  })
+
+  it('без выбора языка формат русский', () => {
+    expect(plain(formatsFor('ru').formatDate('2026-02-15'))).toBe('15 февраля 2026 г.')
   })
 })

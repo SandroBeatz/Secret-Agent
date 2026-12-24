@@ -106,7 +106,7 @@ export function VenueReportsPage() {
     for (const [index, row] of list.entries()) {
       setProgress(t('venueEmail.progress', { done: index, total: list.length }))
       const report = await loadVenueReport(row.report_id!)
-      const r = report.error ? { error: report.error } : await sendVenueEmail(t, report.data)
+      const r = report.error ? { error: report.error } : await sendVenueEmail(report.data)
       if (r.error) failed.push(name(row))
     }
     setProgress(null)
