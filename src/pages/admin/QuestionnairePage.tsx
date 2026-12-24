@@ -339,6 +339,11 @@ function QuestionView({
     question.photo === 'required' && t('questionnaires.detail.photoRequired'),
     question.note_required_below !== null &&
       t('questionnaires.detail.noteBelow', { points: question.note_required_below }),
+    question.timer &&
+      t('timeMarks.builder.summary', {
+        from: t(`timeMarks.marks.${question.timer.from}`),
+        to: t(`timeMarks.marks.${question.timer.to}`),
+      }),
   ].filter((x): x is string => Boolean(x))
 
   return (

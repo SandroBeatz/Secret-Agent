@@ -206,7 +206,9 @@ function Builder({
         ? document.getElementById('builder-section-title')
         : p.kind.startsWith('condition_')
           ? document.querySelector<HTMLElement>('.q-editor [data-field="show-if"]')
-          : document.querySelector<HTMLElement>('.q-editor-head input, .q-editor input')
+          : p.kind.startsWith('timer_')
+            ? document.querySelector<HTMLElement>('.q-editor [data-field="timer"] input')
+            : document.querySelector<HTMLElement>('.q-editor-head input, .q-editor input')
       target?.focus()
     })
   }

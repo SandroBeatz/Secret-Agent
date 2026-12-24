@@ -12,6 +12,7 @@ import {
 } from './questionnaires'
 import { scoreReport, type ScoreAnswer, type ScoreQuestion, type ScoreResult } from './scoring'
 import { getSupabase } from './supabase'
+import { toTimeMarks, type TimeMarks } from './timeMarks'
 
 // Заполнение опросника агентом (#20): начало визита, разделы, ответы с автосохранением.
 // Права проверяет база: писать отчёт может только агент задания, пока оно принято,
@@ -27,6 +28,8 @@ export interface VisitReport {
   review?: string | null
   receipt_amount?: number | null
   receipt_path?: string | null
+  /** Отметки времени во время визита (#43). В старом кеше поля нет. */
+  time_marks?: TimeMarks
 }
 
 /** Требование к визиту: агент отмечает выполнение перед отправкой (#23). */
@@ -90,7 +93,7 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
     db
       .from('reports')
       .select(
-        'id, waiter_name, visit_started_at, visit_ended_at, guests, review, receipt_amount, receipt_path',
+        'id, waiter_name, visit_started_at, visit_ended_at, guests, review, receipt_amount, receipt_path, time_marks',
       )
       .eq('assignment_id', taskId)
       .maybeSingle(),
@@ -143,7 +146,7 @@ export async function loadVisit(taskId: string): Promise<Result<Visit>> {
   return {
     data: {
       task: task.data,
-      report: report.data as VisitReport | null,
+      report: report.data && { ...report.data, time_marks: toTimeMarks(report.data.time_marks) },
       sections: content.data,
       categories: (categories.data ?? []) as CategoryRef[],
       answers,

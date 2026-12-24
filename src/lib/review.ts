@@ -12,6 +12,7 @@ import {
   type FullSection,
 } from './questionnaires'
 import { getSupabase } from './supabase'
+import { toTimeMarks, type TimeMarks } from './timeMarks'
 import type { Answer, AnswerMap, Requirement } from './visit'
 
 // Проверка отчёта куратором и доработка агентом (#24). Права проверяет база:
@@ -94,6 +95,8 @@ export interface ReviewReport {
     byCategory?: Record<string, { points: number; max: number; percent: number | null }>
   } | null
   submitted_at: string | null
+  /** Отметки времени визита (#43). */
+  time_marks?: TimeMarks
 }
 
 export interface ReportReturn {
@@ -150,7 +153,7 @@ export async function loadReview(taskId: string): Promise<Result<Review>> {
     db
       .from('reports')
       .select(
-        'id, questionnaire_version_id, waiter_name, visit_started_at, visit_ended_at, guests, review, receipt_amount, receipt_path, score_points, score_max, score_details, submitted_at',
+        'id, questionnaire_version_id, waiter_name, visit_started_at, visit_ended_at, guests, review, receipt_amount, receipt_path, score_points, score_max, score_details, submitted_at, time_marks',
       )
       .eq('assignment_id', taskId)
       .maybeSingle(),
@@ -159,7 +162,10 @@ export async function loadReview(taskId: string): Promise<Result<Review>> {
   if (report.error) return { data: null, error: reviewError(report.error) }
   const task = ((queue.data ?? []) as QueueItem[])[0]
   if (!task || !report.data) return { data: null, error: 'not_found' }
-  const row = report.data as ReviewReport
+  const row = {
+    ...report.data,
+    time_marks: toTimeMarks(report.data.time_marks),
+  } as ReviewReport
   const [content, categories, answers, photos, requirements, returns, history] = await Promise.all([
     loadVersionContent(row.questionnaire_version_id),
     db.from('categories').select('id, code, name'),

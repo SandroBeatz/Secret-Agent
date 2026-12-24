@@ -1,6 +1,7 @@
 import { formatPoints } from './format'
 import type { FullSection, NotApplicable, PhotoRule } from './questionnaires'
 import { questionMax, versionMaximums, type ScoreQuestion } from './scoring'
+import type { QuestionTimer } from './timeMarks'
 
 /** Черновик опросника в конструкторе: разделы по порядку, в них вопросы, в них варианты. */
 export interface DraftOption {
@@ -27,6 +28,8 @@ export interface DraftQuestion {
   noteBelow: number | null
   showIf: DraftCondition | null
   options: DraftOption[]
+  /** Вопрос на время: пара отметок и баллы по минутам (#43). Нет поля — связи нет. */
+  timer?: QuestionTimer | null
 }
 
 export interface DraftSection {
@@ -55,6 +58,7 @@ export function fromContent(sections: readonly FullSection[]): Draft {
         ? { questionId: q.show_if_question_id, optionIds: q.show_if_option_ids }
         : null,
       options: q.question_options.map((o) => ({ id: o.id, points: o.points, label: o.label })),
+      timer: q.timer ?? null,
     })),
   }))
 }
@@ -81,6 +85,16 @@ export function toContent(draft: Draft) {
         q.showIf?.questionId && ids.has(q.showIf.questionId) ? q.showIf.questionId : null,
       show_if_option_ids: q.showIf ? q.showIf.optionIds : null,
       options: q.options.map((o) => ({ id: o.id, points: o.points, label: o.label })),
+      timer: q.timer
+        ? {
+            from: q.timer.from,
+            to: q.timer.to,
+            steps: q.timer.steps.map((step) => ({
+              max_minutes: step.max_minutes,
+              points: step.points,
+            })),
+          }
+        : null,
     })),
   }))
 }
@@ -141,6 +155,20 @@ export function newQuestion(categoryId: string): DraftQuestion {
     noteBelow: null,
     showIf: null,
     options: PRESETS.zeroToThree.map((p) => ({ ...p, id: newId() })),
+    timer: null,
+  }
+}
+
+/**
+ * Связь с отметками по умолчанию: «Сел за стол» → «Принесли меню», по шагу на каждый
+ * вариант, кроме наименьшего (он — «дольше всех»): до 5, 10, 15… минут.
+ */
+export function defaultTimer(options: readonly DraftOption[]): QuestionTimer {
+  const points = [...new Set(options.map((o) => o.points))].sort((a, b) => b - a)
+  return {
+    from: 'seated',
+    to: 'menu',
+    steps: points.slice(0, -1).map((p, i) => ({ max_minutes: (i + 1) * 5, points: p })),
   }
 }
 
@@ -337,6 +365,9 @@ export type ProblemKind =
   | 'condition_broken'
   | 'condition_empty'
   | 'condition_cycle'
+  | 'timer_marks'
+  | 'timer_steps'
+  | 'timer_points'
 
 export interface Problem {
   kind: ProblemKind
@@ -371,8 +402,34 @@ export function validateDraft(draft: Draft): Problem[] {
           problems.push({ kind: 'condition_cycle', ...at })
         }
       }
+      if (q.timer) problems.push(...timerProblems(q).map((kind) => ({ kind, ...at })))
     }
   }
+  return problems
+}
+
+/**
+ * Вопрос на время: разные отметки «от» и «до», хотя бы один шаг, минуты — целые и строго
+ * по возрастанию, балл каждого шага есть среди вариантов вопроса.
+ */
+export function timerProblems(q: Pick<DraftQuestion, 'timer' | 'options'>): ProblemKind[] {
+  const timer = q.timer
+  if (!timer) return []
+  const problems: ProblemKind[] = []
+  if (timer.from === timer.to) problems.push('timer_marks')
+  const steps = timer.steps
+  if (
+    steps.length === 0 ||
+    steps.some(
+      (s, i) =>
+        !Number.isInteger(s.max_minutes) ||
+        s.max_minutes < 0 ||
+        (i > 0 && s.max_minutes <= steps[i - 1]!.max_minutes),
+    )
+  )
+    problems.push('timer_steps')
+  const points = new Set(q.options.map((o) => o.points))
+  if (steps.some((s) => !points.has(s.points))) problems.push('timer_points')
   return problems
 }
 

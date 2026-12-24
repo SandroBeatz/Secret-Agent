@@ -12,6 +12,7 @@ import {
   queueDetails,
   queuePhoto,
   queueRequirement,
+  queueVisit,
   RECEIPT,
   resetOfflineForTests,
   retryRejected,
@@ -230,6 +231,52 @@ describe('сумма, отзыв и требования без сети', () =>
         id: 'r1',
       },
     ])
+  })
+
+  it('отметки времени (#43): без сети на телефоне, после перезапуска целы, уходит последний объект', async () => {
+    online(false)
+    queueDetails(TASK, { time_marks: { seated: '2026-12-24T08:02:00.000Z' } })
+    queueDetails(TASK, {
+      time_marks: { seated: '2026-12-24T08:02:00.000Z', menu: '2026-12-24T08:09:00.000Z' },
+    })
+    // Очистили отметку: объект целиком заменяет прежний, ключ пропадает.
+    queueDetails(TASK, { time_marks: { menu: '2026-12-24T08:09:00.000Z' } })
+    await sync(TASK)
+    expect(server.calls).toEqual([])
+    await restart()
+    expect(withDraft(visit()).report?.time_marks).toEqual({ menu: '2026-12-24T08:09:00.000Z' })
+
+    online(true)
+    await sync(TASK)
+    expect(server.calls.filter((c) => c.table === 'reports')).toEqual([
+      {
+        table: 'reports',
+        op: 'update',
+        values: { time_marks: { menu: '2026-12-24T08:09:00.000Z' } },
+        id: 'r1',
+      },
+    ])
+    expect(cachedVisit(TASK)?.report?.time_marks).toEqual({ menu: '2026-12-24T08:09:00.000Z' })
+  })
+
+  it('правка начала визита без сети не прячет чек, отзыв и отметки времени', () => {
+    online(false)
+    const marks = { seated: '2026-12-24T08:02:00.000Z' }
+    const base = visit({ report: { ...visit().report!, time_marks: marks } })
+    queueVisit(base, {
+      waiter_name: 'Новый',
+      visit_started_at: null,
+      visit_ended_at: null,
+      guests: 3,
+    })
+    expect(withDraft(base).report).toMatchObject({
+      id: 'r1',
+      waiter_name: 'Новый',
+      guests: 3,
+      receipt_amount: 1500,
+      review: 'Старый отзыв',
+      time_marks: marks,
+    })
   })
 
   it('обрыв на записи суммы: черновик цел, требования ждут; повтор отправляет всё', async () => {

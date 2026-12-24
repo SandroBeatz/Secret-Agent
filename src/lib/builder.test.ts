@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  defaultTimer,
   draftMaximums,
   draftReducer,
   fromContent,
@@ -8,6 +9,7 @@ import {
   presetOf,
   PRESETS,
   scaleSummary,
+  timerProblems,
   toContent,
   toScoreQuestions,
   validateDraft,
@@ -515,5 +517,59 @@ describe('подсчёт: шкалы раздела 4', () => {
     ]
     expect(penaltyOnlyCategories(draft)).toEqual(['sb'])
     expect(draftMaximums(draft).byCategory.sb).toBe(0)
+  })
+})
+
+describe('вопрос на время (#43)', () => {
+  const options = [
+    { id: 'a', points: 3, label: '' },
+    { id: 'b', points: 2, label: '' },
+    { id: 'c', points: 0, label: '' },
+  ]
+
+  it('по умолчанию — шаг на каждый вариант, кроме наименьшего', () => {
+    expect(defaultTimer(options)).toEqual({
+      from: 'seated',
+      to: 'menu',
+      steps: [
+        { max_minutes: 5, points: 3 },
+        { max_minutes: 10, points: 2 },
+      ],
+    })
+  })
+
+  it('проверка: отметки, шаги по возрастанию, баллы из вариантов', () => {
+    const ok = { from: 'seated', to: 'menu', steps: [{ max_minutes: 5, points: 3 }] } as const
+    const check = (timer: Parameters<typeof timerProblems>[0]['timer']) =>
+      timerProblems({ timer, options })
+    expect(check(null)).toEqual([])
+    expect(check({ ...ok, steps: [...ok.steps] })).toEqual([])
+    expect(check({ ...ok, to: 'seated', steps: [...ok.steps] })).toEqual(['timer_marks'])
+    expect(check({ ...ok, steps: [] })).toEqual(['timer_steps'])
+    expect(
+      check({
+        ...ok,
+        steps: [
+          { max_minutes: 10, points: 3 },
+          { max_minutes: 10, points: 2 },
+        ],
+      }),
+    ).toEqual(['timer_steps'])
+    expect(check({ ...ok, steps: [{ max_minutes: 2.5, points: 3 }] })).toEqual(['timer_steps'])
+    expect(check({ ...ok, steps: [{ max_minutes: 5, points: 7 }] })).toEqual(['timer_points'])
+  })
+
+  it('проблема попадает в проверку перед публикацией, связь уходит в content', () => {
+    const timer = { from: 'menu', to: 'menu', steps: [] } as const
+    const draft: Draft = [
+      { id: 's1', title: 'Раздел', questions: [q('t1', { timer: { ...timer, steps: [] } })] },
+    ]
+    expect(validateDraft(draft).map((p) => p.kind)).toEqual(['timer_marks', 'timer_steps'])
+    expect(toContent(draft)[0]!.questions[0]!.timer).toEqual({
+      from: 'menu',
+      to: 'menu',
+      steps: [],
+    })
+    expect(toContent([{ ...draft[0]!, questions: [q('t2')] }])[0]!.questions[0]!.timer).toBeNull()
   })
 })

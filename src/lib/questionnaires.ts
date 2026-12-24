@@ -2,6 +2,7 @@ import type { DbError } from './catalog'
 import type { Json } from './database.types'
 import { questionMax, versionMaximums, type ScoreQuestion } from './scoring'
 import { getSupabase } from './supabase'
+import { toTimer, type QuestionTimer } from './timeMarks'
 
 /** Опросники (#13): список, версии, копия, черновик новой версии, назначение брендам. */
 
@@ -216,6 +217,8 @@ export interface FullQuestion {
   show_if_option_ids: string[] | null
   position: number
   question_options: FullOption[]
+  /** Вопрос на время: пара отметок и баллы по минутам (#43). В старом кеше поля нет. */
+  timer?: QuestionTimer | null
 }
 
 export interface FullSection {
@@ -280,14 +283,14 @@ export async function loadVersionContent(versionId: string): Promise<Result<Full
     db
       .from('questions')
       .select(
-        'id, section_id, category_id, text, hints, not_applicable, photo, note_required_below, show_if_question_id, show_if_option_ids, position, question_options(id, points, label, position)',
+        'id, section_id, category_id, text, hints, not_applicable, photo, note_required_below, show_if_question_id, show_if_option_ids, position, timer, question_options(id, points, label, position)',
       )
       .eq('version_id', versionId)
       .order('position'),
   ])
   const failed = sections.error ?? questions.error
   if (failed) return { data: null, error: questionnaireError(failed) }
-  const rows = (questions.data ?? []) as FullQuestion[]
+  const rows = (questions.data ?? []) as (Omit<FullQuestion, 'timer'> & { timer?: unknown })[]
   return {
     data: (sections.data ?? []).map((s) => ({
       ...s,
@@ -295,6 +298,7 @@ export async function loadVersionContent(versionId: string): Promise<Result<Full
         .filter((q) => q.section_id === s.id)
         .map((q) => ({
           ...q,
+          timer: toTimer(q.timer),
           question_options: [...q.question_options].sort((a, b) => a.position - b.position),
         })),
     })),

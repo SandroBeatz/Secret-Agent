@@ -818,6 +818,7 @@ export type Database = {
           show_if_option_ids: string[] | null
           show_if_question_id: string | null
           text: string
+          timer: Json | null
           version_id: string
         }
         ComputedFields: never
@@ -834,6 +835,7 @@ export type Database = {
           show_if_option_ids?: string[] | null
           show_if_question_id?: string | null
           text: string
+          timer?: Json | null
           version_id: string
         }
         Update: {
@@ -849,6 +851,7 @@ export type Database = {
           show_if_option_ids?: string[] | null
           show_if_question_id?: string | null
           text?: string
+          timer?: Json | null
           version_id?: string
         }
         Relationships: [
@@ -941,6 +944,7 @@ export type Database = {
           score_max: number | null
           score_points: number | null
           submitted_at: string | null
+          time_marks: Json
           updated_at: string
           visit_ended_at: string | null
           visit_started_at: string | null
@@ -961,6 +965,7 @@ export type Database = {
           score_max?: number | null
           score_points?: number | null
           submitted_at?: string | null
+          time_marks?: Json
           updated_at?: string
           visit_ended_at?: string | null
           visit_started_at?: string | null
@@ -979,6 +984,7 @@ export type Database = {
           score_max?: number | null
           score_points?: number | null
           submitted_at?: string | null
+          time_marks?: Json
           updated_at?: string
           visit_ended_at?: string | null
           visit_started_at?: string | null
