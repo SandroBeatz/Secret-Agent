@@ -7,6 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { SelectField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { useCityAdmin } from '../../lib/auth'
 import { focusFirstInvalid } from '../../lib/forms'
 import { usePhone } from '../../lib/media'
 import {
@@ -22,6 +23,7 @@ import {
   type TeamError,
 } from '../../lib/team'
 import { LinkCard } from '../team/LinkCard'
+import { CityAdminsSection } from './CityAdminsSection'
 import { ManagersSection } from './ManagersSection'
 import { agentState, overdueCount, returnShare, STATE_TONE } from '../team/agentView'
 import { AgentScore } from '../team/AgentStats'
@@ -35,10 +37,14 @@ type Open = { kind: 'invite' } | { kind: 'curator'; id: string }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/** Команда у админа (#11): кураторы с приглашением и отключением, все агенты по городам. */
+/**
+ * Команда у админа (#11): кураторы с приглашением и отключением, все агенты по городам.
+ * У админа сети ещё админы городов (#42); у админа города всё только его города, без фильтра.
+ */
 export function TeamPage() {
   const { t } = useTranslation()
   const phone = usePhone()
+  const cityAdmin = useCityAdmin()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [city, setCity] = useState('')
   const [dialog, setDialog] = useState<Open | null>(null)
@@ -156,24 +162,28 @@ export function TeamPage() {
             )}
           </section>
 
+          {!cityAdmin && <CityAdminsSection />}
+
           <ManagersSection />
 
           <section className="card" aria-labelledby="agents-title">
             <div className="section-head">
               <h2 id="agents-title">{t('team.agentsCount', { count: agents.length })}</h2>
-              <SelectField
-                label={t('team.cityFilter')}
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="section-filter"
-              >
-                <option value="">{t('team.allCities')}</option>
-                {ready.cities.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </SelectField>
+              {!cityAdmin && (
+                <SelectField
+                  label={t('team.cityFilter')}
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="section-filter"
+                >
+                  <option value="">{t('team.allCities')}</option>
+                  {ready.cities.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </SelectField>
+              )}
             </div>
             {agents.length === 0 ? (
               <EmptyState

@@ -4,12 +4,13 @@ import {
   FunctionsFetchError,
   FunctionsHttpError,
 } from '@supabase/supabase-js'
-import type { Role } from '../app/nav'
+import type { UserRole } from '../app/nav'
 
 export interface FakeProfile {
-  role: Role
+  role: UserRole
   status: 'active' | 'deactivated'
   full_name: string
+  city_id?: string | null
 }
 
 interface Options {
@@ -183,10 +184,17 @@ export const ADMIN_ID = '00000000-0000-0000-0000-00000000000a'
 export const CURATOR_ID = '00000000-0000-0000-0000-00000000000c'
 export const AGENT_ID = '00000000-0000-0000-0000-00000000000e'
 export const MANAGER_ID = '00000000-0000-0000-0000-00000000000f'
+export const CITY_ADMIN_ID = '00000000-0000-0000-0000-0000000000ca'
 
 export const PROFILES: Record<string, FakeProfile> = {
   [ADMIN_ID]: { role: 'admin', status: 'active', full_name: 'Админ' },
   [CURATOR_ID]: { role: 'curator', status: 'active', full_name: 'Куратор' },
   [AGENT_ID]: { role: 'agent', status: 'active', full_name: 'Агент' },
   [MANAGER_ID]: { role: 'manager', status: 'active', full_name: 'Управляющий' },
+  [CITY_ADMIN_ID]: {
+    role: 'city_admin',
+    status: 'active',
+    full_name: 'Админ города',
+    city_id: '00000000-0000-0000-0000-0000000000c1',
+  },
 }

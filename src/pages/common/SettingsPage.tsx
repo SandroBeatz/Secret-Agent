@@ -11,7 +11,7 @@ import { ErrorState, LoadingState } from '../../components/States'
 import { LanguageSwitch } from '../../components/LanguageSwitch'
 import { ThemeSwitch } from '../../components/ThemeSwitch'
 import { plain } from '../../i18n'
-import { MIN_PASSWORD_LENGTH, renameAccount } from '../../lib/auth'
+import { MIN_PASSWORD_LENGTH, renameAccount, useShownRole } from '../../lib/auth'
 import { formatPhone, normalizePhone } from '../../lib/phone'
 import {
   changeMyPassword,
@@ -50,6 +50,7 @@ export function SettingsPage({ role }: { role: Role }) {
   }, [reload])
 
   const title = t(role === 'agent' ? 'nav.profile' : 'nav.settings')
+  const shownRole = useShownRole(role)
 
   return (
     <>
@@ -62,7 +63,7 @@ export function SettingsPage({ role }: { role: Role }) {
           </Link>
         )}
         <div className="page-title">
-          <p className="muted">{t(`roles.${role}`)}</p>
+          <p className="muted">{t(`roles.${shownRole}`)}</p>
           <h1>{title}</h1>
         </div>
       </header>
@@ -117,6 +118,7 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
   const [saved, setSaved] = useState(false)
   const [shown, setShown] = useState(profile.full_name)
   const agent = role === 'agent'
+  const shownRole = useShownRole(role)
   // Телефон управляющего не нужен, а проверка «номер занят» выдала бы ему агентов (#41).
   const withPhone = role !== 'manager'
 
@@ -156,8 +158,8 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
           <strong>{shown}</strong>
           <span className="muted">
             {profile.city_name
-              ? t('settings.roleCity', { role: t(`roles.${role}`), city: profile.city_name })
-              : t(`roles.${role}`)}
+              ? t('settings.roleCity', { role: t(`roles.${shownRole}`), city: profile.city_name })
+              : t(`roles.${shownRole}`)}
           </span>
         </span>
       </div>

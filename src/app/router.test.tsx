@@ -3,7 +3,14 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../i18n/ru'
 import { resetAuthForTests } from '../lib/auth'
-import { ADMIN_ID, AGENT_ID, CURATOR_ID, MANAGER_ID, PROFILES } from '../test/fakeSupabase'
+import {
+  ADMIN_ID,
+  AGENT_ID,
+  CITY_ADMIN_ID,
+  CURATOR_ID,
+  MANAGER_ID,
+  PROFILES,
+} from '../test/fakeSupabase'
 import { installFakeSupabase } from '../test/supabaseMock'
 import { ROLES, SECTIONS, sectionHref } from './nav'
 import { routes } from './router'
@@ -63,5 +70,62 @@ describe('маршруты', () => {
     installFakeSupabase({ profiles: PROFILES })
     open('/admin/unknown')
     expect(await screen.findByRole('heading', { name: ru.notFound.title })).toBeInTheDocument()
+  })
+})
+
+// Админ города (#42) работает в разделах админа, без только сетевого.
+describe('админ города', () => {
+  beforeEach(() => {
+    resetAuthForTests()
+    installFakeSupabase({ profiles: PROFILES, signedInAs: CITY_ADMIN_ID })
+  })
+
+  it('открывает разделы админа: главная — аналитика его города', async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ['/'] })
+    render(<RouterProvider router={router} />)
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.dashboard.titleCity }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin')
+  })
+
+  it.each(SECTIONS.admin.map((s) => sectionHref('admin', s.path)))(
+    '%s открывается',
+    async (href) => {
+      const router = createMemoryRouter(routes, { initialEntries: [href] })
+      render(<RouterProvider router={router} />)
+      expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe(href)
+      expect(screen.queryByRole('heading', { name: ru.notFound.title })).not.toBeInTheDocument()
+    },
+  )
+
+  it('разделы куратора закрыты: ведут на главную админа', async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ['/curator'] })
+    render(<RouterProvider router={router} />)
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.dashboard.titleCity }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin')
+  })
+
+  it('конструктор опросника не открывается: опросники ведёт админ сети', async () => {
+    open('/admin/questionnaires/q1/edit')
+    expect(await screen.findByRole('heading', { name: ru.notFound.title })).toBeInTheDocument()
+  })
+
+  it('в справочниках только локации: городов, брендов и категорий нет', async () => {
+    open('/admin/locations?tab=cities')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: ru.catalog.tabs.locations }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      ru.catalog.tabs.locations,
+    ])
+  })
+
+  it('в «Ещё» подпись роли — «Админ города»', async () => {
+    open('/admin/more')
+    expect(await screen.findByText(ru.roles.city_admin)).toBeInTheDocument()
   })
 })

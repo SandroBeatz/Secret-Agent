@@ -14,6 +14,7 @@ import {
   type CatalogError,
   type Category,
 } from '../../lib/catalog'
+import { useCityAdmin } from '../../lib/auth'
 import { formatMoney } from '../../lib/format'
 import { usePhone } from '../../lib/media'
 import {
@@ -26,6 +27,8 @@ import {
 } from './CatalogForms'
 
 const TABLES: CatalogTable[] = ['locations', 'brands', 'cities', 'categories']
+/** Города, бренды и категории ведёт админ сети: админу города — только локации (#42). */
+const CITY_TABLES: CatalogTable[] = ['locations']
 
 type Load =
   | { state: 'loading' }
@@ -37,7 +40,8 @@ export function CatalogPage() {
   const { t } = useTranslation()
   const phone = usePhone()
   const [params, setParams] = useSearchParams()
-  const tab = TABLES.find((x) => x === params.get('tab')) ?? 'locations'
+  const tables = useCityAdmin() ? CITY_TABLES : TABLES
+  const tab = tables.find((x) => x === params.get('tab')) ?? 'locations'
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [editing, setEditing] = useState<Editing | null>(null)
   // Поиск локаций живёт здесь, чтобы не сбрасываться при смене вкладки.
@@ -108,7 +112,7 @@ export function CatalogPage() {
       </header>
       <Tabs
         label={t('catalog.tabsLabel')}
-        items={TABLES.map((id) => ({
+        items={tables.map((id) => ({
           id,
           label:
             counts[id] === null

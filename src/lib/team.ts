@@ -68,6 +68,7 @@ export type TeamError =
   | 'city_required'
   | 'curator_deactivated'
   | 'manager_deactivated'
+  | 'city_admin_deactivated'
   | 'locations_required'
   | 'link_failed'
   | 'curator_inactive'
@@ -196,6 +197,7 @@ async function curatorCall(body: Record<string, unknown>): Promise<Result<{ link
       'city_required',
       'curator_deactivated',
       'manager_deactivated',
+      'city_admin_deactivated',
       'locations_required',
       'link_failed',
     ]
@@ -295,6 +297,45 @@ export async function setManagerVenues(
     return 'network'
   }
 }
+
+/** Админ города (#42): ведёт локации, команду, план, проверку и выплаты своего города. */
+export interface TeamCityAdmin {
+  id: string
+  full_name: string
+  email: string | null
+  city_id: string
+  status: 'active' | 'deactivated'
+  signed_in: boolean
+}
+
+/** Админы городов и города для подписей (только админу сети). */
+export async function loadCityAdmins(): Promise<
+  Result<{ cityAdmins: TeamCityAdmin[]; cities: City[] }>
+> {
+  try {
+    const db = getSupabase()
+    const [admins, cities] = await Promise.all([
+      db.rpc('team_city_admins'),
+      db.from('cities').select('id, name').order('name'),
+    ])
+    const error = admins.error ?? cities.error
+    if (error) return { data: null, error: teamError(error) }
+    return {
+      data: { cityAdmins: (admins.data ?? []) as TeamCityAdmin[], cities: cities.data ?? [] },
+      error: null,
+    }
+  } catch {
+    return { data: null, error: 'network' }
+  }
+}
+
+/** Админ сети заводит админа города и получает ссылку для пароля. */
+export const inviteCityAdmin = (input: { full_name: string; email: string; city_id: string }) =>
+  curatorCall({ action: 'create', role: 'city_admin', ...input })
+
+/** Новая ссылка админу города. */
+export const cityAdminLink = (cityAdmin: string) =>
+  curatorCall({ action: 'link', role: 'city_admin', city_admin_id: cityAdmin })
 
 /** Ссылки «отправить в WhatsApp / Telegram» с текстом приглашения. */
 export function shareLinks(url: string, text: string) {
