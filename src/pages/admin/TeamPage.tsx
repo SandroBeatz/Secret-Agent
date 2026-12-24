@@ -22,6 +22,7 @@ import {
   type TeamError,
 } from '../../lib/team'
 import { LinkCard } from '../team/LinkCard'
+import { ManagersSection } from './ManagersSection'
 import { agentState, overdueCount, returnShare, STATE_TONE } from '../team/agentView'
 import { AgentScore } from '../team/AgentStats'
 
@@ -152,6 +153,8 @@ export function TeamPage() {
               </ul>
             )}
           </section>
+
+          <ManagersSection />
 
           <section className="card" aria-labelledby="agents-title">
             <div className="section-head">

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { sectionHref, type Role } from '../../app/nav'
+import { sectionHref } from '../../app/nav'
+import type { PushRole } from '../../lib/pushRules'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
@@ -39,7 +40,7 @@ type Load =
 type Filter = 'all' | 'unread'
 
 /** Колокольчик (#27): все события роли, непрочитанные отдельно, «Прочитать все». */
-export function NotificationsPage({ role }: { role: Role }) {
+export function NotificationsPage({ role }: { role: PushRole }) {
   const { t } = useTranslation()
   const tr = plain(t)
   const navigate = useNavigate()
@@ -234,7 +235,7 @@ export function NotificationsPage({ role }: { role: Role }) {
 }
 
 /** Справа на компьютере: куда присылать пуши. На телефоне — в настройках. */
-function PushAside({ role }: { role: Role }) {
+function PushAside({ role }: { role: PushRole }) {
   const { t } = useTranslation()
   const [profile, setProfile] = useState<MyProfile | null>(null)
 
@@ -254,7 +255,7 @@ function PushAside({ role }: { role: Role }) {
   )
 }
 
-function AsidePrefs({ role, profile }: { role: Role; profile: MyProfile }) {
+function AsidePrefs({ role, profile }: { role: PushRole; profile: MyProfile }) {
   const { t } = useTranslation()
   const { prefs, error, change } = usePushPrefs(profile.notify_prefs)
   return (

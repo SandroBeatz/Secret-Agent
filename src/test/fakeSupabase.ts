@@ -182,9 +182,11 @@ export type FakeSupabase = ReturnType<typeof fakeSupabase>
 export const ADMIN_ID = '00000000-0000-0000-0000-00000000000a'
 export const CURATOR_ID = '00000000-0000-0000-0000-00000000000c'
 export const AGENT_ID = '00000000-0000-0000-0000-00000000000e'
+export const MANAGER_ID = '00000000-0000-0000-0000-00000000000f'
 
 export const PROFILES: Record<string, FakeProfile> = {
   [ADMIN_ID]: { role: 'admin', status: 'active', full_name: 'Админ' },
   [CURATOR_ID]: { role: 'curator', status: 'active', full_name: 'Куратор' },
   [AGENT_ID]: { role: 'agent', status: 'active', full_name: 'Агент' },
+  [MANAGER_ID]: { role: 'manager', status: 'active', full_name: 'Управляющий' },
 }

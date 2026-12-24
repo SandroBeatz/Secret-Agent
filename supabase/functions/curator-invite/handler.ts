@@ -4,6 +4,8 @@
 // Действия (POST, JSON { action, ... }), только для админа (право team.curators.manage):
 //   create — завести куратора (имя, email, город) и получить ссылку, по которой он задаст пароль;
 //   link   — новая ссылка уже заведённому куратору: не успел войти или забыл пароль.
+// С role: 'manager' — то же для управляющего заведения (#41): вместо города список локаций
+// (location_ids), право team.managers.manage.
 //
 // Письма не отправляем: ссылку админ передаёт куратору сам (почтовый сервис подключим позже).
 // Ссылка — обычное восстановление пароля Supabase Auth: ведёт на /login/new-password.
@@ -48,8 +50,8 @@ export function passwordPage(origin: unknown): string | null {
 }
 
 export function createHandler(admin: Admin) {
-  /** Вызывает ли админ: вошёл, активен и у его роли есть право вести кураторов. */
-  async function isAdmin(request: Request): Promise<boolean | null> {
+  /** Вызывает ли админ: вошёл, активен и у его роли есть нужное право. */
+  async function isAdmin(request: Request, permission: string): Promise<boolean | null> {
     const token = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '')
     if (!token) return null
     const { data } = await admin.auth.getUser(token)
@@ -66,7 +68,7 @@ export function createHandler(admin: Admin) {
       .from('role_permissions')
       .select('permission')
       .eq('role', me.role)
-      .eq('permission', 'team.curators.manage')
+      .eq('permission', permission)
       .maybeSingle()
     if (rightError) throw rightError
     return Boolean(right)
@@ -136,19 +138,73 @@ export function createHandler(admin: Admin) {
     }
   }
 
-  async function reissue(body: Body, redirectTo: string) {
-    if (typeof body.curator_id !== 'string' || !UUID.test(body.curator_id)) {
-      return fail(400, 'bad_request')
+  async function createManager(body: Body, redirectTo: string) {
+    const fullName = typeof body.full_name === 'string' ? body.full_name.trim() : ''
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+    const locations = Array.isArray(body.location_ids)
+      ? [...new Set(body.location_ids.filter((x): x is string => typeof x === 'string'))]
+      : []
+    if (!fullName) return fail(400, 'name_required')
+    if (!EMAIL.test(email)) return fail(400, 'email_invalid')
+    if (locations.length === 0 || !locations.every((x) => UUID.test(x))) {
+      return fail(400, 'locations_required')
     }
-    const { data: curator, error } = await admin
+
+    const { data: taken } = await admin
+      .from('profiles')
+      .select('id')
+      .eq('email', email)
+      .maybeSingle()
+    if (taken) return fail(409, 'email_taken')
+
+    const { data: user, error: userError } = await admin.auth.admin.createUser({
+      email,
+      email_confirm: true,
+      password: crypto.randomUUID() + crypto.randomUUID(),
+    })
+    if (userError || !user.user) {
+      if (userError?.code === 'email_exists') return fail(409, 'email_taken')
+      throw userError
+    }
+    const id = user.user.id
+    const { error: profileError } = await admin
+      .from('profiles')
+      .insert({ id, role: 'manager', full_name: fullName, email })
+    const { error: linkError } = profileError
+      ? { error: null }
+      : await admin
+          .from('manager_locations')
+          .insert(locations.map((location_id) => ({ manager_id: id, location_id })))
+    if (profileError || linkError) {
+      // Без профиля или заведений управляющий бесполезен: убираем всё.
+      if (!profileError) await admin.from('profiles').delete().eq('id', id)
+      const { error: rollbackError } = await admin.auth.admin.deleteUser(id)
+      if (rollbackError) console.error('Не удалён пользователь Auth без профиля', id, rollbackError)
+      const error = profileError ?? linkError!
+      if (error.code === '23505') return fail(409, 'email_taken')
+      if (error.code === '23503') return fail(400, 'locations_required')
+      throw error
+    }
+    try {
+      return reply(200, { manager_id: id, link: await link(email, redirectTo) })
+    } catch (error) {
+      console.error('Управляющий создан, ссылка не получена', id, error)
+      return fail(502, 'link_failed')
+    }
+  }
+
+  async function reissue(body: Body, redirectTo: string, role: 'curator' | 'manager') {
+    const id = role === 'manager' ? body.manager_id : body.curator_id
+    if (typeof id !== 'string' || !UUID.test(id)) return fail(400, 'bad_request')
+    const { data: person, error } = await admin
       .from('profiles')
       .select('email, role, status')
-      .eq('id', body.curator_id)
+      .eq('id', id)
       .maybeSingle()
     if (error) throw error
-    if (!curator || curator.role !== 'curator' || !curator.email) return fail(404, 'not_found')
-    if (curator.status !== 'active') return fail(409, 'curator_deactivated')
-    return reply(200, { curator_id: body.curator_id, link: await link(curator.email, redirectTo) })
+    if (!person || person.role !== role || !person.email) return fail(404, 'not_found')
+    if (person.status !== 'active') return fail(409, `${role}_deactivated`)
+    return reply(200, { [`${role}_id`]: id, link: await link(person.email, redirectTo) })
   }
 
   return async (request: Request): Promise<Response> => {
@@ -161,16 +217,22 @@ export function createHandler(admin: Admin) {
       return fail(400, 'bad_request')
     }
     try {
-      const allowed = await isAdmin(request)
+      const role = body.role === 'manager' ? 'manager' : 'curator'
+      const allowed = await isAdmin(
+        request,
+        role === 'manager' ? 'team.managers.manage' : 'team.curators.manage',
+      )
       if (allowed === null) return fail(401, 'unauthorized')
       if (!allowed) return fail(403, 'forbidden')
       const redirectTo = passwordPage(body.origin)
       if (!redirectTo) return fail(400, 'bad_request')
       switch (body.action) {
         case 'create':
-          return await create(body, redirectTo)
+          return role === 'manager'
+            ? await createManager(body, redirectTo)
+            : await create(body, redirectTo)
         case 'link':
-          return await reissue(body, redirectTo)
+          return await reissue(body, redirectTo, role)
         default:
           return fail(400, 'bad_request')
       }

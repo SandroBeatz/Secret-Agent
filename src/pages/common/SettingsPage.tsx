@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { sectionHref, type Role } from '../../app/nav'
+import type { PushRole } from '../../lib/pushRules'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
@@ -88,7 +89,10 @@ export function SettingsPage({ role }: { role: Role }) {
           <PasswordCard />
         </div>
         <div className="settings-col">
-          {load.state === 'ready' && <NotifyCard role={role} profile={load.profile} />}
+          {/* Управляющему уведомлений нет: отчёты он видит в списке. */}
+          {load.state === 'ready' && role !== 'manager' && (
+            <NotifyCard role={role} profile={load.profile} />
+          )}
           {/* Тема и выход работают и без связи с сервером. */}
           <section className="card stack-tight">
             <h2>{t('settings.other')}</h2>
@@ -275,7 +279,7 @@ function PasswordCard() {
   )
 }
 
-function NotifyCard({ role, profile }: { role: Role; profile: MyProfile }) {
+function NotifyCard({ role, profile }: { role: PushRole; profile: MyProfile }) {
   const { t } = useTranslation()
   const { prefs, error, change } = usePushPrefs(profile.notify_prefs)
   return (

@@ -1055,6 +1055,12 @@ export type Database = {
           },
         ]
       }
+      manager_locations: {
+        Row: { manager_id: string; location_id: string; created_at: string }
+        Insert: { manager_id: string; location_id: string }
+        Update: never
+        Relationships: []
+      }
       venue_reports: {
         Row: {
           id: string
@@ -1380,6 +1386,30 @@ export type Database = {
         Returns: number
       }
       venue_report: { Args: { report: string }; Returns: Json }
+      manager_reports: {
+        Args: Record<string, never>
+        Returns: {
+          id: string
+          location_id: string
+          brand_name: string
+          address: string
+          month: string
+          percent: number | null
+          sent_at: string
+        }[]
+      }
+      manager_report: { Args: { report: string }; Returns: Json }
+      team_managers: {
+        Args: Record<string, never>
+        Returns: {
+          id: string
+          full_name: string
+          email: string | null
+          status: Database['public']['Enums']['user_status']
+          signed_in: boolean
+          location_ids: string[]
+        }[]
+      }
       venue_report_mark_sent: { Args: { report: string }; Returns: Json }
       ai_usage_take: { Args: { report: string }; Returns: boolean }
       archive_import: {
@@ -1589,7 +1619,7 @@ export type Database = {
       not_applicable_rule: "forbidden" | "max" | "exclude"
       payout_status: "pending" | "sent" | "received"
       photo_rule: "none" | "optional" | "required"
-      user_role: "admin" | "curator" | "agent"
+      user_role: "admin" | "curator" | "agent" | "manager"
       user_status: "active" | "deactivated"
       version_status: "draft" | "published"
     }
@@ -1736,7 +1766,7 @@ export const Constants = {
       not_applicable_rule: ["forbidden", "max", "exclude"],
       payout_status: ["pending", "sent", "received"],
       photo_rule: ["none", "optional", "required"],
-      user_role: ["admin", "curator", "agent"],
+      user_role: ["admin", "curator", "agent", "manager"],
       user_status: ["active", "deactivated"],
       version_status: ["draft", "published"],
     },

@@ -3,7 +3,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../i18n/ru'
 import { resetAuthForTests } from '../lib/auth'
-import { ADMIN_ID, AGENT_ID, CURATOR_ID, PROFILES } from '../test/fakeSupabase'
+import { ADMIN_ID, AGENT_ID, CURATOR_ID, MANAGER_ID, PROFILES } from '../test/fakeSupabase'
 import { installFakeSupabase } from '../test/supabaseMock'
 import { ROLES, SECTIONS, sectionHref } from './nav'
 import { routes } from './router'
@@ -25,7 +25,12 @@ vi.mock('../lib/team', async (original) => ({
   loadCurators: () => new Promise(() => {}),
 }))
 
-const USERS = { admin: ADMIN_ID, curator: CURATOR_ID, agent: AGENT_ID }
+vi.mock('../lib/manager', async (original) => ({
+  ...(await original<typeof import('../lib/manager')>()),
+  loadManagerReports: () => new Promise(() => {}),
+}))
+
+const USERS = { admin: ADMIN_ID, curator: CURATOR_ID, agent: AGENT_ID, manager: MANAGER_ID }
 
 function open(path: string) {
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />)
@@ -37,7 +42,12 @@ describe('маршруты', () => {
       role,
       href: sectionHref(role, s.path),
       // У дашборда сети свой заголовок, не как пункт меню.
-      title: role === 'admin' && s.key === 'analytics' ? ru.dashboard.title : ru.nav[s.key],
+      title:
+        role === 'admin' && s.key === 'analytics'
+          ? ru.dashboard.title
+          : s.key === 'managerReports'
+            ? ru.manager.title
+            : ru.nav[s.key],
     })),
   )
 

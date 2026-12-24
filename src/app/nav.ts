@@ -1,7 +1,7 @@
 import type { IconName } from '../components/Icon'
 import type { ru } from '../i18n/ru'
 
-export type Role = 'admin' | 'curator' | 'agent'
+export type Role = 'admin' | 'curator' | 'agent' | 'manager'
 
 export interface Section {
   key: keyof (typeof ru)['nav']
@@ -39,6 +39,11 @@ export const SECTIONS: Record<Role, Section[]> = {
     { key: 'history', path: 'history', icon: 'clock', mobile: 'tab' },
     { key: 'notifications', path: 'notifications', icon: 'bell', mobile: 'tab' },
     { key: 'profile', path: 'profile', icon: 'user', mobile: 'tab' },
+  ],
+  // Управляющий заведения (#41): только отправленные отчёты своих заведений.
+  manager: [
+    { key: 'managerReports', path: '', icon: 'file', mobile: 'tab' },
+    { key: 'settings', path: 'settings', icon: 'user', mobile: 'tab', desktopBottom: true },
   ],
 }
 
