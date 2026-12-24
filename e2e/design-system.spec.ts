@@ -205,25 +205,37 @@ test.describe('исправления после проверки', () => {
   })
 
   for (const width of [320, 360]) {
-    test(`на ${width} px переключатель темы в одну строку и не вылезает`, async ({ page }) => {
+    test(`на ${width} px переключатели темы и языка в одну строку и не вылезают`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 740 })
-      for (const [path, role] of [
-        ['/agent/profile', 'agent'],
-        ['/admin/settings', 'admin'],
-        ['/ui', null],
-      ] as const) {
-        if (role) await signInAs(page, role)
-        await page.goto(path)
-        // Переключатель темы; на /ui есть ещё образец переключателя во всю ширину.
-        const theme = page.locator('.segmented:not(.segmented-block)')
-        const options = (await theme.locator('.segmented-options').boundingBox())!
-        const card = (await theme.locator('..').boundingBox())!
-        expect(options.height, path).toBeLessThan(60)
-        expect(options.x + options.width, path).toBeLessThanOrEqual(card.x + card.width)
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        )
-        expect(overflow, path).toBe(0)
+      // На обоих языках (#44): кыргызские подписи длиннее.
+      for (const lang of ['ru', 'ky']) {
+        for (const [path, role] of [
+          ['/agent/profile', 'agent'],
+          ['/admin/settings', 'admin'],
+          ['/ui', null],
+        ] as const) {
+          if (role) await signInAs(page, role)
+          await page.goto(path)
+          await page.evaluate((value) => localStorage.setItem('lang', value), lang)
+          await page.reload()
+          // Переключатели темы и языка; на /ui есть ещё образец переключателя во всю ширину.
+          const switches = page.locator('.segmented:not(.segmented-block)')
+          await expect(switches.first()).toBeVisible()
+          for (const theme of await switches.all()) {
+            const options = (await theme.locator('.segmented-options').boundingBox())!
+            const card = (await theme.locator('xpath=ancestor::section[1]').boundingBox())!
+            expect(options.height, `${path} ${lang}`).toBeLessThan(60)
+            expect(options.x + options.width, `${path} ${lang}`).toBeLessThanOrEqual(
+              card.x + card.width,
+            )
+          }
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          )
+          expect(overflow, `${path} ${lang}`).toBe(0)
+        }
       }
     })
   }

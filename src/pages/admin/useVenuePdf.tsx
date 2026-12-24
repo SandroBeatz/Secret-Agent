@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
+import { tRu } from '../../i18n'
 import { venuePdfName, type VenueReport } from '../../lib/venueReports'
 
 type Notice = { error: boolean; text: string }
@@ -30,7 +31,7 @@ export function useVenuePdf(onNotice: (notice: Notice | null) => void, managerRe
     setPdf(mode)
     onNotice(null)
     const r = await import('../../lib/venuePdfAssets')
-      .then(({ makeVenuePdf }) => makeVenuePdf(t, report, managerReport))
+      .then(({ makeVenuePdf }) => makeVenuePdf(report, managerReport))
       .catch(() => ({ error: 'network' as const }))
     setPdf(null)
     if ('error' in r) {
@@ -44,7 +45,7 @@ export function useVenuePdf(onNotice: (notice: Notice | null) => void, managerRe
     else {
       const link = document.createElement('a')
       link.href = url
-      link.download = venuePdfName(t, report)
+      link.download = venuePdfName(tRu, report)
       link.click()
     }
     onNotice(

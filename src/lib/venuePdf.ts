@@ -5,7 +5,7 @@
 import fontkit from '@pdf-lib/fontkit'
 import { PDFDocument, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { TFunction } from 'i18next'
-import { formatDateTime, formatDelta, formatMonth, formatPercent, formatPeriod } from './format'
+import { formatDelta, formatPercent, formatsFor } from './format'
 import { monthDelta, previousMonth, visibleNotes, type VenueReport } from './venueReports'
 
 /** Что нужно кроме данных: шрифты, логотип и сжатые фото по id. */
@@ -143,6 +143,8 @@ export async function buildVenuePdf(
   ])
   const regular = new Face(mainRegular!, spareRegular)
   const bold = new Face(mainBold!, spareBold)
+  // Отчёт заведению не переводится: даты по-русски при любом языке интерфейса (#44).
+  const { formatDateTime, formatMonth, formatPeriod } = formatsFor('ru')
   const month = formatMonth(report.month)
   const place = `${report.location.brand_name} · ${report.location.address}`
 

@@ -3,7 +3,8 @@ import { useId } from 'react'
 interface SegmentedProps<T extends string> {
   label: string
   value: T
-  options: readonly { value: T; label: string }[]
+  /** lang — если подпись на другом языке, чем страница («Кыргызча» среди русских строк). */
+  options: readonly { value: T; label: string; lang?: string }[]
   onChange: (value: T) => void
   /** Растянуть варианты на всю ширину (в конструкторе опросника). */
   block?: boolean
@@ -31,7 +32,7 @@ export function Segmented<T extends string>({
               checked={value === option.value}
               onChange={() => onChange(option.value)}
             />
-            <span>{option.label}</span>
+            <span lang={option.lang}>{option.label}</span>
           </label>
         ))}
       </div>

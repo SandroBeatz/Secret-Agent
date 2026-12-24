@@ -8,7 +8,7 @@ import { SelectField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { percentTone } from '../../lib/analytics'
-import { formatMonth, formatPercent } from '../../lib/format'
+import { formatMonth, formatMonthName, formatPercent } from '../../lib/format'
 import { usePhone } from '../../lib/media'
 import { sendVenueEmail } from '../../lib/venueEmail'
 import {
@@ -106,7 +106,7 @@ export function VenueReportsPage() {
     for (const [index, row] of list.entries()) {
       setProgress(t('venueEmail.progress', { done: index, total: list.length }))
       const report = await loadVenueReport(row.report_id!)
-      const r = report.error ? { error: report.error } : await sendVenueEmail(t, report.data)
+      const r = report.error ? { error: report.error } : await sendVenueEmail(report.data)
       if (r.error) failed.push(name(row))
     }
     setProgress(null)
@@ -191,7 +191,7 @@ export function VenueReportsPage() {
           <p className="muted">{t('venueReports.eyebrow')}</p>
           <h1>
             {month
-              ? t('venueReports.titleMonth', { month: formatMonth(month).split(' ')[0] })
+              ? t('venueReports.titleMonth', { month: formatMonthName(month) })
               : t('nav.venueReports')}
           </h1>
         </div>

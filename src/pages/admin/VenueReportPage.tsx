@@ -192,7 +192,7 @@ export function VenueReportPage() {
     }
     if (mode === 'email') {
       // PDF собирается из сохранённого отчёта с несохранённым текстом — как в предпросмотре.
-      const r = await sendVenueEmail(t, shown)
+      const r = await sendVenueEmail(shown)
       await reload(true)
       setBusy(false)
       if (r.error) return setNotice({ error: true, text: t(`venueEmail.errors.${r.error}`) })

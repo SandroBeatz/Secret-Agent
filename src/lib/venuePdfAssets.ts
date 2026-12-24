@@ -1,5 +1,5 @@
 // Шрифты, логотип и фото для PDF отчёта заведению (#38). Только браузер: canvas и fetch.
-import type { TFunction } from 'i18next'
+import { tRu } from '../i18n'
 import { getSupabase } from './supabase'
 import { buildVenuePdf, type PdfAssets } from './venuePdf'
 import { loadManagerPhoto } from './manager'
@@ -88,7 +88,6 @@ async function photoBytes(
 export type PdfResult = { blob: Blob; missed: number } | { error: 'network' | 'server' }
 
 export async function makeVenuePdf(
-  t: TFunction,
   report: VenueReport,
   /** Отчёт открыт управляющим: фото — из функции manager-photo, путей у него нет. */
   managerReport?: string,
@@ -113,7 +112,8 @@ export async function makeVenuePdf(
     return { error: 'network' }
   }
   try {
-    const pdf = await buildVenuePdf(t, report, assets)
+    // Отчёт заведению всегда по-русски, на каком бы языке ни был интерфейс админа (#44).
+    const pdf = await buildVenuePdf(tRu, report, assets)
     return { blob: new Blob([pdf as BlobPart], { type: 'application/pdf' }), missed }
   } catch {
     return { error: 'server' }

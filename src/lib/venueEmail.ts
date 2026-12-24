@@ -2,7 +2,6 @@
 // скачивания, кладётся в хранилище venue-pdfs, а функция send-venue-report отправляет его
 // управляющему через Resend. Один запрос — одно письмо: повтор с тем же request безопасен.
 import { FunctionsHttpError } from '@supabase/supabase-js'
-import type { TFunction } from 'i18next'
 import { getSupabase } from './supabase'
 import type { VenueReport } from './venueReports'
 
@@ -44,13 +43,10 @@ export interface VenueEmail {
 }
 
 /** Собрать PDF, положить в хранилище и отправить письмо. */
-export async function sendVenueEmail(
-  t: TFunction,
-  report: VenueReport,
-): Promise<{ error: EmailError | null }> {
+export async function sendVenueEmail(report: VenueReport): Promise<{ error: EmailError | null }> {
   const request = crypto.randomUUID()
   const pdf = await import('./venuePdfAssets')
-    .then(({ makeVenuePdf }) => makeVenuePdf(t, report))
+    .then(({ makeVenuePdf }) => makeVenuePdf(report))
     .catch(() => ({ error: 'network' as const }))
   if ('error' in pdf) return { error: 'pdf' }
   // Отчёт без части фото управляющему не отправляем: лучше повторить.

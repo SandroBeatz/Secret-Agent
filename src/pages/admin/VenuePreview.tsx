@@ -1,11 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import {
-  formatDateTime,
-  formatDelta,
-  formatMonth,
-  formatPercent,
-  formatPeriod,
-} from '../../lib/format'
+import { formatDelta, formatPercent, formatsFor } from '../../lib/format'
 import { monthDelta, previousMonth, visibleNotes, type VenueReport } from '../../lib/venueReports'
 import { StoredImage } from '../agent/QuestionPhotos'
 import { ManagerImage } from '../manager/ManagerImage'
@@ -22,7 +16,9 @@ export function VenuePreview({
   /** id отчёта у управляющего: его фото приходят из функции manager-photo, без пути. */
   managerReport?: string
 }) {
-  const { t } = useTranslation()
+  // Отчёт заведению не переводится: он такой же, как PDF для управляющего (#44).
+  const { t } = useTranslation(undefined, { lng: 'ru' })
+  const { formatDateTime, formatMonth, formatPeriod } = formatsFor('ru')
   const periods = report.periods.filter((p) => p.selected)
   const notes = visibleNotes(report.notes)
   const photos = notes.flatMap((n) =>
@@ -46,7 +42,7 @@ export function VenuePreview({
   ].filter(Boolean)
 
   return (
-    <article className="venue-paper" aria-label={t('venuePreview.label')}>
+    <article className="venue-paper" lang="ru" aria-label={t('venuePreview.label')}>
       <header className="venue-paper-top">
         {/* Бумага всегда светлая, поэтому логотип светлой темы и в тёмной. */}
         <img className="venue-paper-logo" src="/navat-logo.svg" alt={t('app.brand')} height={32} />
