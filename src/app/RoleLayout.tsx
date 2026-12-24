@@ -101,7 +101,9 @@ export function RoleLayout({ role }: { role: Role }) {
             {badge}
           </Link>
         )}
-        <Outlet />
+        {/* Другой пользователь (вход в другой вкладке): экраны роли заново, без чужих данных
+            и чужого состояния на экране. */}
+        <Outlet key={auth.status === 'signedIn' ? auth.account.id : ''} />
         <UpdatePrompt />
       </main>
       <nav className="tabbar" aria-label={t('nav.main')}>

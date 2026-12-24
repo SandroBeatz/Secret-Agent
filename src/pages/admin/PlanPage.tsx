@@ -103,6 +103,10 @@ export function PlanPage() {
   })
   const periods = periodsQuery.data
   const which = picked ?? (periods ? defaultWhich(periods) : null)
+  // Период по умолчанию выбирается один раз — по свежему списку после открытия экрана (из кэша
+  // он может быть старым). Дальше его меняет только админ: фоновое обновление с новым
+  // plan_sent_at не переключает экран на следующий период под несохранёнными правками.
+  if (picked === null && which !== null && periodsQuery.isFetchedAfterMount) setPicked(which)
   const shownPeriod = periods && which ? periodOf(periods, which) : undefined
   const planQuery = useQuery<PlanData, LoadError<PlanError>>({
     queryKey: queryKeys.plan.rows(shownPeriod?.id ?? ''),
@@ -149,6 +153,8 @@ export function PlanPage() {
   }, [dirty])
 
   function choose(row: PlanRow, patch: Partial<PlanChoice>) {
+    // Правки начаты на этом периоде: он больше не меняется сам.
+    setPicked(which)
     setNotice(null)
     setChoices((prev) => new Map(prev).set(row.location_id, { ...current(row), ...patch }))
   }

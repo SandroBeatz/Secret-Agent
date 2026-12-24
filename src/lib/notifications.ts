@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { assignmentError } from './assignments'
+import { useAuth } from './auth'
 export { notificationHref } from './pushRules'
 import { bishkekDay } from './format'
 import { getQueryClient, LoadError, queryKeys } from './query'
@@ -137,8 +138,10 @@ export async function refreshUnread(): Promise<void> {
 
 /** Сколько непрочитанных. Опрос сервера идёт, пока счётчик кто-то показывает. */
 export function useUnread(): number {
+  // Пользователь в ключе: счётчик в шапке не перемонтируется при входе другого человека.
+  const auth = useAuth()
   const { data } = useQuery({
-    queryKey: queryKeys.notifications.unread(),
+    queryKey: queryKeys.notifications.unread(auth.status === 'signedIn' ? auth.account.id : ''),
     queryFn: loadUnread,
     refetchInterval: POLL_MS,
     // Нет Supabase или сети: счётчик остаётся прежним, следующий опрос попробует снова.

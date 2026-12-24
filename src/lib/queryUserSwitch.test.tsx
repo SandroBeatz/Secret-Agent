@@ -126,11 +126,9 @@ beforeEach(() => {
 })
 
 describe('смена пользователя той же роли', () => {
-  // ОШИБКА (PR #112): clearQueryCache() → client.clear() убирает запросы из кэша, но не
-  // сообщает экранам, которые уже открыты. Доска не зависит от useAuth и не перерисовывается,
-  // поэтому второй куратор видит задания первого, пока не уйдёт с экрана. it.fails: тест станет
-  // красным, когда это исправят, — тогда замените it.fails на it.
-  it.fails('второй куратор не видит доску первого', async () => {
+  // client.clear() не сообщает открытым экранам: RoleLayout перемонтирует содержимое роли
+  // по id пользователя, и доска загружается заново уже для второго куратора.
+  it('второй куратор не видит доску первого', async () => {
     const fake = installFakeSupabase({ profiles, accounts: ACCOUNTS, signedInAs: CURATOR_ID })
     const router = open('/curator')
     expect(await screen.findByText('Адрес куратора 1')).toBeInTheDocument()

@@ -77,9 +77,12 @@ export type QueryView<T, E> =
   { state: 'loading' } | { state: 'error'; error: E } | { state: 'ready'; data: T }
 
 export function viewOf<T, E>(q: UseQueryResult<T, LoadError<E>>): QueryView<T, E> {
-  if (q.isPending || (q.isError && q.isFetching)) return { state: 'loading' }
+  // Фоновое обновление не удалось, а данные уже есть: показываем их, а не «Не удалось
+  // загрузить» (иначе пропали бы и правки на экране, например несохранённый план).
+  if (q.data !== undefined) return { state: 'ready', data: q.data }
+  if (q.isPending || q.isFetching) return { state: 'loading' }
   if (q.isError) return { state: 'error', error: q.error.code }
-  return { state: 'ready', data: q.data }
+  return { state: 'loading' }
 }
 
 /**
@@ -140,7 +143,7 @@ export const queryKeys = {
   notifications: {
     all: ['notifications'] as const,
     list: () => ['notifications', 'list'] as const,
-    unread: () => ['notifications', 'unread'] as const,
+    unread: (userId: string) => ['notifications', 'unread', userId] as const,
   },
   profile: { all: ['profile'] as const, me: () => ['profile', 'me'] as const },
   analytics: {

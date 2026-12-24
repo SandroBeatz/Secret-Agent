@@ -1,11 +1,19 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../i18n/ru'
 import { ManagerReportsPage } from '../pages/manager/ManagerReportsPage'
 import type { ManagerVenue } from './manager'
-import { createQueryClient, LoadError, unwrap } from './query'
+import { createQueryClient, getQueryClient, LoadError, unwrap } from './query'
+
+/** Фоновое обновление всех запросов, как при возврате на вкладку; ждём, пока экран его покажет. */
+async function refetchAll() {
+  await act(async () => {
+    await getQueryClient().refetchQueries()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+}
 
 const api = vi.hoisted(() => ({ loadManagerReports: vi.fn() }))
 vi.mock('./manager', async (original) => ({
@@ -75,6 +83,17 @@ describe('кэш экрана', () => {
     expect(api.loadManagerReports).toHaveBeenCalledTimes(2)
     answer({ data: [venue('Ахунбаева, 129'), venue('Исанова, 2')], error: null })
     expect(await screen.findByText('Нават · Исанова, 2')).toBeInTheDocument()
+  })
+
+  it('фоновое обновление не удалось: данные остаются, ошибки нет', async () => {
+    api.loadManagerReports.mockResolvedValueOnce({ data: [venue('Ахунбаева, 129')], error: null })
+    open()
+    expect(await screen.findByText('Нават · Ахунбаева, 129')).toBeInTheDocument()
+    api.loadManagerReports.mockResolvedValue({ data: null, error: 'network' })
+    await refetchAll()
+    expect(api.loadManagerReports).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Нават · Ахунбаева, 129')).toBeInTheDocument()
+    expect(screen.queryByText(ru.manager.errors.network)).toBeNull()
   })
 
   it('ошибка не кэшируется как данные: «Повторить» показывает загрузку и новый ответ', async () => {
