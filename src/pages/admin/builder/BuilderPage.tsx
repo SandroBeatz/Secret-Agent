@@ -581,6 +581,12 @@ function PhoneNotice({ id }: { id: string }) {
       <title>{`${t('questionnaires.builder.phoneTitle')} · ${t('app.name')}`}</title>
       <header className="page-header">
         <div className="page-title">
+          {/* Нижней панели на подстранице нет: назад — отсюда. */}
+          <p className="muted">
+            <Link className="text-link" to="/admin/questionnaires">
+              ← {t('questionnaires.detail.back')}
+            </Link>
+          </p>
           <h1>{t('questionnaires.builder.phoneTitle')}</h1>
         </div>
       </header>

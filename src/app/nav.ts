@@ -61,3 +61,29 @@ export const ROLES = Object.keys(SECTIONS) as Role[]
 export function sectionHref(role: Role, path: string): string {
   return path ? `/${role}/${path}` : `/${role}`
 }
+
+/** Путь без косой черты в конце: /agent/ и /agent — один экран. */
+function trimPath(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+}
+
+/**
+ * Подстраница — экран глубже разделов роли: карточка задания, отчёт на проверке, визит и т. п.
+ * Разделы меню (в том числе из «Ещё») и сам экран «Ещё» подстраницами не считаются.
+ * На подстранице телефон прячет нижнюю панель, а назад ведёт кнопка экрана.
+ */
+export function isSubpage(role: Role, pathname: string): boolean {
+  const path = trimPath(pathname)
+  const sections = SECTIONS[role]
+  if (path === sectionHref(role, 'more') && sections.some((s) => s.mobile === 'more')) return false
+  return !sections.some((s) => sectionHref(role, s.path) === path)
+}
+
+/**
+ * Где на телефоне работает «потянуть вниз, чтобы обновить». Визит агента (начало, разделы,
+ * проверка, «отправлено») держит ответы в своём черновике на телефоне, а не в кэше запросов:
+ * обновлять там нечего, а случайный жест посреди анкеты только мешает.
+ */
+export function pullRefreshAllowed(role: Role, pathname: string): boolean {
+  return !(role === 'agent' && /^\/agent\/tasks\/[^/]+\/./.test(trimPath(pathname)))
+}

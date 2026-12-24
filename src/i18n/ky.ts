@@ -15,6 +15,10 @@ export const ky: KyDictionary = {
       later: 'Кийинчерээк',
       reload: 'Жаңыртуу',
     },
+    refresh: {
+      refreshing: 'Жаңыртып жатабыз…',
+      done: 'Маалымат жаңыртылды',
+    },
   },
   roles: {
     admin: 'Админ',
