@@ -92,6 +92,8 @@ export function VenueReportsPage() {
   }
 
   const toSend = rows.filter((r) => r.state === 'ready' && r.report_id && r.manager_email)
+  // Готовые без email молча не отправятся: показываем их в диалоге.
+  const noEmail = rows.filter((r) => r.state === 'ready' && r.report_id && !r.manager_email)
 
   /** Все готовые по очереди: каждое письмо со своим PDF. Сбой одного не останавливает другие. */
   async function sendAll() {
@@ -147,7 +149,12 @@ export function VenueReportsPage() {
 
   /** Локация: ссылка на отчёт; без отчёта — кнопка «сформировать и открыть». */
   function title(row: VenueRow) {
-    if (row.report_id) return <Link to={`/admin/venue-reports/${row.report_id}`}>{name(row)}</Link>
+    if (row.report_id)
+      return (
+        <Link className="venue-row-link" to={`/admin/venue-reports/${row.report_id}`}>
+          {name(row)}
+        </Link>
+      )
     if (row.visits === 0) return <span>{name(row)}</span>
     return (
       <button
@@ -207,7 +214,7 @@ export function VenueReportsPage() {
               ))}
             </SelectField>
             <Button
-              variant="primary"
+              variant="secondary"
               disabled={toGenerate === 0}
               aria-disabled={busy !== null || undefined}
               aria-busy={busy === 'all' || undefined}
@@ -217,7 +224,7 @@ export function VenueReportsPage() {
               {toGenerate > 0 && ` · ${toGenerate}`}
             </Button>
             <Button
-              variant="secondary"
+              variant="primary"
               disabled={toSend.length === 0}
               aria-disabled={busy !== null || undefined}
               aria-busy={busy === 'send' || undefined}
@@ -247,7 +254,13 @@ export function VenueReportsPage() {
       {failed ? (
         <section className="card">
           <ErrorState
-            text={t(failed === 'forbidden' ? 'venueReports.errors.forbidden' : 'ui.errorText')}
+            text={t(
+              failed === 'forbidden'
+                ? 'venueReports.errors.forbidden'
+                : failed === 'network'
+                  ? 'ui.errorText'
+                  : 'venueReports.errors.server',
+            )}
             onRetry={() => (monthsError || !month ? void loadMonths() : void reload(month))}
           />
         </section>
@@ -342,6 +355,15 @@ export function VenueReportsPage() {
             )}
           </Tabs>
         </section>
+      )}
+      {/* Готовые без email не уйдут, даже если кнопка «Отправить» выключена. */}
+      {noEmail.length > 0 && (
+        <p className="muted venue-note">
+          {t('venueEmail.noEmail', {
+            count: noEmail.length,
+            places: noEmail.map(name).join(', '),
+          })}
+        </p>
       )}
       <p className="muted venue-note">{t('venueReports.note')}</p>
       <Dialog

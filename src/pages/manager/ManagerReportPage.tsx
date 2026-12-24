@@ -62,7 +62,7 @@ export function ManagerReportPage() {
             {r.location.brand_name} · {r.location.address}
           </h1>
         </div>
-        {pdf.buttons(r)}
+        <div className="page-actions">{pdf.buttons(r)}</div>
       </header>
       {notice && (
         <p

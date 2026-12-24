@@ -89,15 +89,17 @@ function VenueCard({ venue }: { venue: ManagerVenue }) {
               >
                 {formatPercent(r.percent)}
               </span>
-              <span
-                className={
-                  index === venue.reports.length - 1
-                    ? 'dashboard-bar-fill is-best'
-                    : 'dashboard-bar-fill'
-                }
-                style={{ height: `${Math.max(4, r.percent ?? 0)}%` }}
-                aria-hidden="true"
-              />
+              {/* Высота — от дорожки, а не от всего столбика: иначе подписи съедают шкалу. */}
+              <span className="dashboard-bar-track" aria-hidden="true">
+                <span
+                  className={
+                    index === venue.reports.length - 1
+                      ? 'dashboard-bar-fill is-best'
+                      : 'dashboard-bar-fill'
+                  }
+                  style={{ height: `${Math.max(4, r.percent ?? 0)}%` }}
+                />
+              </span>
               <span
                 className={index === venue.reports.length - 1 ? 'small strong' : 'muted small'}
                 aria-hidden="true"
