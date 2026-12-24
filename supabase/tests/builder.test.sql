@@ -50,7 +50,7 @@ language sql as $$
             jsonb_build_object('id', 'b7000000-0000-0000-0000-000000000002', 'points', 0, 'label', 'Нет'))),
         jsonb_build_object('id', 'b6000000-0000-0000-0000-000000000002',
           'category_id', 'ca000000-0000-0000-0000-000000000003', 'text', 'Чисто в детской',
-          'hints', '[]'::jsonb, 'not_applicable', 'exclude', 'photo', 'optional',
+          'hints', '[]'::jsonb, 'not_applicable', 'exclude', 'photo', 'low_score',
           'note_required_below', 2,
           'show_if_question_id', case when with_condition then 'b6000000-0000-0000-0000-000000000001' end,
           'show_if_option_ids', case when with_condition
@@ -104,7 +104,7 @@ select pg_temp.ok((select array_agg(text order by position) from public.question
   'вопросы раздела по порядку');
 select pg_temp.ok((select hints = array['Первая', 'Вторая'] from public.questions
   where id = 'b6000000-0000-0000-0000-000000000001'), 'подсказки');
-select pg_temp.ok((select not_applicable = 'exclude' and photo = 'optional' and note_required_below = 2
+select pg_temp.ok((select not_applicable = 'exclude' and photo = 'low_score' and note_required_below = 2
     and show_if_question_id = 'b6000000-0000-0000-0000-000000000001'
     and show_if_option_ids = array['b7000000-0000-0000-0000-000000000001'::uuid]
   from public.questions where id = 'b6000000-0000-0000-0000-000000000002'), 'правила и условие');

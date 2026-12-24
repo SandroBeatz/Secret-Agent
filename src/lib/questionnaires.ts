@@ -8,7 +8,7 @@ import { toTimer, type QuestionTimer } from './timeMarks'
 
 export type VersionStatus = 'draft' | 'published'
 export type NotApplicable = 'forbidden' | 'max' | 'exclude'
-export type PhotoRule = 'none' | 'optional' | 'required'
+export type PhotoRule = 'none' | 'low_score' | 'required'
 
 export interface Version {
   id: string

@@ -2200,6 +2200,26 @@ button.text-link {
   font-size: 20px;
 }
 
+/* Напоминание: вопросы, которым нужно фото. Отправку не задерживает. */
+.check-remind {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-soft);
+}
+
+.check-remind p {
+  margin: 0;
+}
+
+.check-remind ul {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
 .check-facts {
   list-style: none;
   margin: 0;

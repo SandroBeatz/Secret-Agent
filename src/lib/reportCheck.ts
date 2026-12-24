@@ -4,11 +4,12 @@
  * Модуль без зависимостей: его импортирует экран «Чек и отзыв» и функция submit-report,
  * поэтому агент видит ровно то, что потом проверит сервер. Видимость вопросов и ответы
  * без ответа берутся из расчёта баллов (src/lib/scoring.ts).
+ *
+ * Фото отправку не задерживают: опросник только напоминает, где они нужны.
  */
 
 export interface CheckQuestion {
   id: string
-  photo: 'none' | 'optional' | 'required'
   note_required_below: number | null
   options: readonly { id: string; points: number }[]
 }
@@ -35,8 +36,6 @@ export interface CheckInput {
   /** Из расчёта баллов: скрытые условием вопросы и видимые без ответа. */
   hidden: readonly string[]
   unanswered: readonly string[]
-  /** Вопросы, к которым есть хотя бы одно фото. */
-  withPhotos: ReadonlySet<string>
   report: CheckReport
   /** Чек на телефоне, ещё не отправлен: для полноты он уже есть. */
   receiptPending?: boolean
@@ -46,7 +45,6 @@ export interface Missing {
   visit: boolean
   answers: string[]
   notes: string[]
-  photos: string[]
   receiptPhoto: boolean
   receiptAmount: boolean
   review: boolean
@@ -68,9 +66,6 @@ export function missingParts(input: CheckInput): Missing {
     visit: !r.waiter_name?.trim() || !r.visit_started_at || !r.visit_ended_at || !r.guests,
     answers: [...input.unanswered],
     notes: shown.filter((q) => noteMissing(q, input.answers[q.id])).map((q) => q.id),
-    photos: shown
-      .filter((q) => q.photo === 'required' && !input.withPhotos.has(q.id))
-      .map((q) => q.id),
     receiptPhoto: !r.receipt_path && !input.receiptPending,
     receiptAmount: r.receipt_amount === null || r.receipt_amount <= 0,
     review: !r.review?.trim(),
@@ -82,7 +77,6 @@ export function isComplete(missing: Missing): boolean {
     !missing.visit &&
     missing.answers.length === 0 &&
     missing.notes.length === 0 &&
-    missing.photos.length === 0 &&
     !missing.receiptPhoto &&
     !missing.receiptAmount &&
     !missing.review

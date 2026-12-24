@@ -19,7 +19,7 @@ const ROW_TONE = { row1: 'teal', row2: 'neutral', row3: 'danger' } as const
 export function ShowcasePage() {
   const { t } = useTranslation()
   const [tab, setTab] = useState<'total' | 'systems'>('total')
-  const [photo, setPhoto] = useState<'none' | 'optional' | 'required'>('optional')
+  const [photo, setPhoto] = useState<'none' | 'low_score' | 'required'>('low_score')
   const [dialogOpen, setDialogOpen] = useState(false)
 
   return (
@@ -187,7 +187,7 @@ export function ShowcasePage() {
           block
           label={t('showcase.segmented')}
           value={photo}
-          options={(['none', 'optional', 'required'] as const).map((value) => ({
+          options={(['none', 'low_score', 'required'] as const).map((value) => ({
             value,
             label: t(`questionnaires.builder.photoRule.${value}`),
           }))}

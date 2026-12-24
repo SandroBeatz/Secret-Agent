@@ -37,7 +37,7 @@ export interface VenuePhoto {
 }
 
 export interface VenueNote {
-  /** «задание:вопрос», для отзыва — «задание:review». */
+  /** «задание:вопрос», для отзыва — «задание:review», для фото визита — «задание:photos». */
   key: string
   visited_at: string
   question: string | null
@@ -203,6 +203,11 @@ export async function markVenueReportSent(id: string): Promise<Result<VenueRepor
 export function monthDelta(current: number | null, previous: number | null): number | null {
   if (current === null || previous === null) return null
   return Math.round(current) - Math.round(previous)
+}
+
+/** Запись с фото визита: без вопроса и без примечания (у отзыва примечание есть всегда). */
+export function isVisitPhotos(note: Pick<VenueNote, 'question' | 'note'>): boolean {
+  return note.question === null && note.note === null
 }
 
 /** Что попадёт в отчёт: без скрытых примечаний и фото. */

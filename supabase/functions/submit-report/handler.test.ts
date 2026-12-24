@@ -135,9 +135,10 @@ Deno.test('неполный отчёт не отправляется: серве
   assertEquals(response.status, 422)
   const json = await response.json()
   assertEquals(json.error, 'incomplete')
-  // q1 ниже порога без примечания, без фото; q2 открылся и без ответа.
+  // q1 ниже порога без примечания; q2 открылся и без ответа. Фото не требуются:
+  // photos всегда пустой, его ждёт только приложение из старого кеша.
   assertEquals(json.missing.notes, ['q1'])
-  assertEquals(json.missing.photos, ['q1'])
+  assertEquals(json.missing.photos, [])
   assertEquals(json.missing.answers, ['q2'])
   assertEquals([json.missing.review, json.missing.receiptPhoto], [true, true])
   assertEquals(state.rpc.length, 0)
@@ -287,18 +288,14 @@ Deno.test('tester: примечание к низкому баллу — ниж�
   assertEquals((await run(fake)).status, 200)
 })
 
-Deno.test(
-  'tester: обязательное фото — только к своему вопросу; фото без вопроса не считается',
-  async () => {
-    const fake = fakeAdmin()
-    fake.state.tables.photos = [
-      { report_id: 'r1', question_id: null },
-      { report_id: 'r1', question_id: 'q2' },
-    ]
-    const { status, json } = await run(fake)
-    assertEquals([status, json.missing.photos], [422, ['q1']])
-  },
-)
+Deno.test('фото отправку не задерживают: «Всегда фото» без снимков — отчёт уходит', async () => {
+  const fake = fakeAdmin()
+  // q1 с правилом «Всегда» (required), фото у отчёта нет совсем.
+  fake.state.tables.photos = []
+  const { status } = await run(fake)
+  assertEquals(status, 200)
+  assertEquals(fake.state.rpc.length, 1)
+})
 
 Deno.test('tester: сумма чека 0 или пусто — не отправляется; 1 сом — можно', async () => {
   for (const [amount, expected] of [
@@ -410,3 +407,26 @@ Deno.test('tester: вопрос на время без ответа не зак�
   const { status, json } = await run(fake)
   assertEquals([status, json.missing.answers], [422, ['q3']])
 })
+
+Deno.test(
+  'tester: «При низком балле» с низким баллом и примечанием, без единого фото — отчёт уходит',
+  async () => {
+    const fake = fakeAdmin()
+    fake.state.tables.questions![0]!.photo = 'low_score'
+    fake.state.tables.photos = []
+    // Низкий балл: открылся q2, примечание к q1 есть, на q2 ответили.
+    fake.state.tables.answers = [
+      {
+        report_id: 'r1',
+        question_id: 'q1',
+        option_id: 'q1-0',
+        not_applicable: false,
+        note: 'Грязно',
+      },
+      { report_id: 'r1', question_id: 'q2', option_id: 'q2-5', not_applicable: false, note: null },
+    ]
+    const { status } = await run(fake)
+    assertEquals(status, 200)
+    assertEquals(fake.state.rpc.length, 1)
+  },
+)

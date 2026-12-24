@@ -34,7 +34,7 @@ vi.mock('../../lib/review', async (original) => ({
   loadReview: api.loadReview,
 }))
 // Фото подписываются в хранилище: здесь важно только, что они переданы.
-vi.mock('../agent/QuestionPhotos', () => ({
+vi.mock('../agent/Photos', () => ({
   ReportPhotos: ({ photos }: { photos: unknown[] }) =>
     photos.length ? <span data-testid="photos">{photos.length}</span> : null,
 }))
@@ -289,6 +289,27 @@ describe('содержимое', () => {
     expect(within(region).getByText('Хороший вечер')).toBeInTheDocument()
     expect(within(region).getByText('Раздел · Вопрос 2')).toBeInTheDocument()
     expect(within(region).getByTestId('photos')).toHaveTextContent('1')
+  })
+
+  it('фото визита без вопроса — отдельной записью «Фото визита»', async () => {
+    const notes = [
+      note(1, {
+        question_id: null,
+        question: null,
+        section: null,
+        note: null,
+        photos: [
+          { id: 'v1', question_id: null, storage_path: 'v1.jpg' },
+          { id: 'v2', question_id: null, storage_path: 'v2.jpg' },
+        ],
+      }),
+    ]
+    api.loadLocationCard.mockResolvedValue(ok(card({ details: details({ notes }) })))
+    open('/admin/locations/loc-1')
+    const region = await screen.findByRole('region', { name: ru.locationCard.notes })
+    expect(within(region).getByText(ru.locationCard.reviewPhotos)).toBeInTheDocument()
+    expect(within(region).queryByText(ru.locationCard.review)).not.toBeInTheDocument()
+    expect(within(region).getByTestId('photos')).toHaveTextContent('2')
   })
 })
 

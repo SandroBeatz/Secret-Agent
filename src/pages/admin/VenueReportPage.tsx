@@ -11,6 +11,7 @@ import { loadVenueEmails, sendVenueEmail, type VenueEmail } from '../../lib/venu
 import { generateVenueSummary } from '../../lib/venueSummary'
 import { formatDate, formatDateTime, formatMonth, formatPeriod } from '../../lib/format'
 import {
+  isVisitPhotos,
   loadVenueReport,
   markVenueReportSent,
   saveVenueReport,
@@ -18,7 +19,7 @@ import {
   type VenuePatch,
   type VenueReport,
 } from '../../lib/venueReports'
-import { ReportPhotos } from '../agent/QuestionPhotos'
+import { ReportPhotos } from '../agent/Photos'
 import { useVenuePdf } from './useVenuePdf'
 import { VenuePreview } from './VenuePreview'
 import { STATE_TONES } from './venueStates'
@@ -395,8 +396,19 @@ export function VenueReportPage() {
                       {report.notes.map((n) => (
                         <li key={n.key} className="venue-note-item">
                           <CheckField
-                            label={n.note ?? t('venueReport.photoOnly')}
-                            hint={`${formatDate(n.visited_at)} · ${n.question ?? t('venuePreview.review')}`}
+                            label={
+                              n.note ??
+                              t(
+                                isVisitPhotos(n)
+                                  ? 'venueReport.visitPhotos'
+                                  : 'venueReport.photoOnly',
+                              )
+                            }
+                            hint={
+                              isVisitPhotos(n)
+                                ? formatDate(n.visited_at)
+                                : `${formatDate(n.visited_at)} · ${n.question ?? t('venuePreview.review')}`
+                            }
                             checked={!n.hidden}
                             aria-disabled={busy || undefined}
                             onChange={(e) =>
@@ -419,9 +431,13 @@ export function VenueReportPage() {
                                       ]
                                     : [],
                                 )}
-                                label={t('venueReport.photosOf', {
-                                  question: n.question ?? t('venuePreview.review'),
-                                })}
+                                label={
+                                  isVisitPhotos(n)
+                                    ? t('venueReport.visitPhotos')
+                                    : t('venueReport.photosOf', {
+                                        question: n.question ?? t('venuePreview.review'),
+                                      })
+                                }
                               />
                               {n.photos.map((p, index) => (
                                 <CheckField

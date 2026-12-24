@@ -169,7 +169,7 @@ function fakeReview(page: Page) {
             text: 'Подача напитков',
             hints: [],
             not_applicable: 'forbidden',
-            photo: 'optional',
+            photo: 'low_score',
             note_required_below: null,
             show_if_question_id: null,
             show_if_option_ids: null,
@@ -197,6 +197,11 @@ function fakeReview(page: Page) {
           },
         ])
       case 'photos':
+        // Фото визита без вопроса и старое фото, приложенное к вопросу.
+        return json(route, [
+          { id: 'ph1', question_id: null, storage_path: 't1/agent/ph1.jpg' },
+          { id: 'ph2', question_id: 'q2', storage_path: 't1/agent/ph2.jpg' },
+        ])
       case 'report_returns':
         return json(route, [])
       case 'assignment_requirements':
@@ -257,6 +262,33 @@ test.describe('проверка отчёта куратором', () => {
       questions: ['q2'],
     })
     await expect(page.getByRole('button', { name: 'Одобрить и передать админу' })).toBeHidden()
+  })
+
+  test('фото визита одной галереей, у старого фото — подпись вопроса', async ({ page }) => {
+    await signInAs(page, 'curator')
+    fakeReview(page)
+    await page.goto('/curator/review/t1')
+    const block = page.getByRole('region', { name: 'Фото визита · 2' })
+    const gallery = block.getByRole('list', { name: 'Фото визита' })
+    await expect(gallery.getByRole('button', { name: 'Открыть фото 1' })).toBeVisible()
+    await expect(
+      gallery.getByRole('button', { name: 'Открыть фото 2. К вопросу: Подача напитков' }),
+    ).toBeVisible()
+    // Фильтра «С фото» больше нет, у ответов своих фото нет.
+    await expect(page.getByText(/С фото/)).toHaveCount(0)
+    await expect(
+      page
+        .getByRole('listitem')
+        .filter({ hasText: 'Подача напитков' })
+        .getByRole('button', {
+          name: /Открыть фото/,
+        }),
+    ).toHaveCount(0)
+    await gallery.getByRole('button', { name: /Открыть фото 2/ }).click()
+    await expect(page.getByRole('dialog', { name: 'Фото' })).toContainText(
+      'К вопросу: Подача напитков',
+    )
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
   })
 
   test('вопрос на время: посчитанные минуты и все отметки визита (#43)', async ({ page }) => {

@@ -1662,7 +1662,7 @@ export type Database = {
       location_status: "active" | "paused"
       not_applicable_rule: "forbidden" | "max" | "exclude"
       payout_status: "pending" | "sent" | "received"
-      photo_rule: "none" | "optional" | "required"
+      photo_rule: "none" | "low_score" | "required"
       user_role: "admin" | "curator" | "agent" | "manager" | "city_admin"
       user_status: "active" | "deactivated"
       version_status: "draft" | "published"
@@ -1809,7 +1809,7 @@ export const Constants = {
       location_status: ["active", "paused"],
       not_applicable_rule: ["forbidden", "max", "exclude"],
       payout_status: ["pending", "sent", "received"],
-      photo_rule: ["none", "optional", "required"],
+      photo_rule: ["none", "low_score", "required"],
       user_role: ["admin", "curator", "agent", "manager", "city_admin"],
       user_status: ["active", "deactivated"],
       version_status: ["draft", "published"],

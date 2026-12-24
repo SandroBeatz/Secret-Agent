@@ -4,11 +4,19 @@ import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Icon } from '../../components/Icon'
 import { Spinner } from '../../components/Spinner'
-import { localPhotosOf, queuePhoto, removePhoto, useOffline } from '../../lib/offline'
+import {
+  forgetPhotosOverLimit,
+  localPhotosOf,
+  photosOverLimit,
+  queuePhoto,
+  RECEIPT,
+  removePhoto,
+  useOffline,
+} from '../../lib/offline'
 import type { LocalPhoto, PhotoProblem, PhotoRef } from '../../lib/photos'
 import { getSupabase } from '../../lib/supabase'
 
-// Фото к вопросу (#22): снять или выбрать из галереи, посмотреть, удалить.
+// Фото визита и чек (#22, #23): снять или выбрать из галереи, посмотреть, удалить.
 
 type Shown = { id: string; local: LocalPhoto | null; uploaded: PhotoRef | null }
 
@@ -72,18 +80,27 @@ export function StoredImage({
   )
 }
 
-export function QuestionPhotos({
+/**
+ * Снять или выбрать фото: фото визита (questionId null, не больше max) или чек (single).
+ * Фото визита к вопросу не привязываются.
+ */
+export function PhotoPicker({
   taskId,
   questionId,
   uploaded,
-  required,
+  label,
+  max,
   disabled,
   single,
 }: {
   taskId: string
-  questionId: string
+  /** null — фото визита; RECEIPT — чек. */
+  questionId: string | null
   uploaded: PhotoRef[]
-  required: boolean
+  /** Подпись списка фото для читалки. */
+  label: string
+  /** Сколько фото можно приложить; на лимите кнопка «Добавить» скрывается. */
+  max?: number
   /** Отчёта ещё нет (визит не начат): фото некуда прикладывать. */
   disabled?: boolean
   /** Одно фото (чек, #23): новое заменяет прежнее, удаления нет. */
@@ -96,7 +113,6 @@ export function QuestionPhotos({
   const [problem, setProblem] = useState<PhotoProblem | null>(null)
   const [open, setOpen] = useState<Shown | null>(null)
   const strip = useRef<HTMLUListElement>(null)
-  const hintId = `photo-hint-${questionId}`
 
   /** Окно снимается целиком, поэтому фокус возвращаем сами: на фото или на «Добавить». */
   function closeView(focusId: string | null) {
@@ -105,18 +121,21 @@ export function QuestionPhotos({
       const thumb = focusId
         ? strip.current?.querySelector<HTMLElement>(`[data-photo="${focusId}"]`)
         : null
-      ;(thumb ?? input.current)?.focus()
+      ;(thumb ?? input.current ?? strip.current?.querySelector<HTMLElement>('button'))?.focus()
     })
   }
-  const pending = localPhotosOf(taskId).filter((p) => p.questionId === questionId)
+  // У фото визита вопроса нет; старые фото с вопросом тоже видны здесь.
+  const mine = (id: string | null) => (questionId === null ? id !== RECEIPT : id === questionId)
+  const pending = localPhotosOf(taskId).filter((p) => mine(p.questionId ?? null))
   const all: Shown[] = [
     ...uploaded
-      .filter((p) => p.question_id === questionId)
+      .filter((p) => mine(p.question_id))
       .map((p) => ({ id: p.id, local: null, uploaded: p })),
     ...pending.map((p) => ({ id: p.id, local: p, uploaded: null })),
   ]
   // У чека виден последний снимок: ещё не отправленный заменяет отправленный.
   const shown = single ? all.slice(-1) : all
+  const full = max !== undefined && shown.length >= max
   const addLabel = single ? (shown.length > 0 ? 'receipt.replace' : 'receipt.add') : 'photos.add'
 
   async function add(files: FileList | null) {
@@ -126,6 +145,7 @@ export function QuestionPhotos({
     for (const file of Array.from(files)) {
       const result = await queuePhoto(taskId, questionId, file)
       if (result) setProblem(result)
+      if (result === 'limit') break
     }
     setBusy(false)
     if (input.current) input.current.value = ''
@@ -133,11 +153,7 @@ export function QuestionPhotos({
 
   return (
     <div className="question-photos">
-      <ul
-        ref={strip}
-        className="photo-strip"
-        aria-label={t(single ? 'receipt.title' : 'photos.list')}
-      >
+      <ul ref={strip} className="photo-strip" aria-label={label}>
         {shown.map((photo, index) => (
           <li key={photo.id}>
             <PhotoThumb
@@ -148,34 +164,49 @@ export function QuestionPhotos({
             />
           </li>
         ))}
-        <li>
-          <label className={`photo-add${busy || disabled ? ' photo-add-busy' : ''}`}>
-            <input
-              ref={input}
-              type="file"
-              accept="image/*"
-              multiple={!single}
-              disabled={busy || disabled}
-              aria-describedby={required && shown.length === 0 ? hintId : undefined}
-              className="visually-hidden"
-              onChange={(event) => void add(event.target.files)}
-            />
-            {busy ? <Spinner size={20} /> : <Icon name="camera" size={22} />}
-            {single && shown.length > 0 && !busy && (
-              <span className="photo-add-text" aria-hidden="true">
-                {t('receipt.replaceShort')}
-              </span>
-            )}
-            <span className="visually-hidden">{t(busy ? 'photos.adding' : addLabel)}</span>
-          </label>
-        </li>
+        {!full && (
+          <li>
+            <label className={`photo-add${busy || disabled ? ' photo-add-busy' : ''}`}>
+              <input
+                ref={input}
+                type="file"
+                accept="image/*"
+                multiple={!single}
+                disabled={busy || disabled}
+                className="visually-hidden"
+                onChange={(event) => void add(event.target.files)}
+              />
+              {busy ? <Spinner size={20} /> : <Icon name="camera" size={22} />}
+              {single && shown.length > 0 && !busy && (
+                <span className="photo-add-text" aria-hidden="true">
+                  {t('receipt.replaceShort')}
+                </span>
+              )}
+              <span className="visually-hidden">{t(busy ? 'photos.adding' : addLabel)}</span>
+            </label>
+          </li>
+        )}
       </ul>
-      {required && shown.length === 0 && (
-        <p id={hintId} className="field-hint">
-          {t('photos.requiredHint')}
+      {max !== undefined && (
+        <p className="field-hint" aria-live="polite">
+          {full
+            ? t('submit.photosFull', { max })
+            : t('submit.photosCount', { count: shown.length, max })}
         </p>
       )}
-      {problem && (
+      {max !== undefined && photosOverLimit(taskId) > 0 && (
+        <p className="field-error" role="alert">
+          {t('photos.overLimit', { count: photosOverLimit(taskId), max })}{' '}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => forgetPhotosOverLimit(taskId)}
+          >
+            {t('photos.overLimitOk')}
+          </button>
+        </p>
+      )}
+      {problem && problem !== 'limit' && (
         <p className="field-error" role="alert">
           {t(`photos.problems.${problem}`)}
         </p>
@@ -229,10 +260,13 @@ function PhotoThumb({
 
 function PhotoDialog({
   photo,
+  caption,
   onClose,
   onDelete,
 }: {
   photo: Shown
+  /** Подпись фото: у старых фото — вопрос, к которому его приложили. */
+  caption?: string
   onClose: () => void
   onDelete?: () => void
 }) {
@@ -245,7 +279,7 @@ function PhotoDialog({
       open
       onClose={onClose}
       title={t('photos.viewTitle')}
-      description={photo.local ? t('photos.notSent') : undefined}
+      description={photo.local ? t('photos.notSent') : caption}
       actions={
         <>
           <Button variant="light" onClick={onClose}>
@@ -280,7 +314,16 @@ function PhotoDialog({
 }
 
 /** Фото отчёта только для просмотра: экран проверки куратора (#24). */
-export function ReportPhotos({ photos, label }: { photos: PhotoRef[]; label: string }) {
+export function ReportPhotos({
+  photos,
+  label,
+  caption,
+}: {
+  photos: PhotoRef[]
+  label: string
+  /** Подпись отдельного фото, например вопрос у старых фото. */
+  caption?: (photo: PhotoRef) => string | undefined
+}) {
   const { t } = useTranslation()
   const [open, setOpen] = useState<Shown | null>(null)
   const strip = useRef<HTMLUListElement>(null)
@@ -294,7 +337,12 @@ export function ReportPhotos({ photos, label }: { photos: PhotoRef[]; label: str
             <PhotoThumb
               photo={photo}
               id={photo.id}
-              label={t('photos.open', { number: index + 1 })}
+              label={[
+                t('photos.open', { number: index + 1 }),
+                photo.uploaded && caption?.(photo.uploaded),
+              ]
+                .filter(Boolean)
+                .join('. ')}
               onOpen={() => setOpen(photo)}
             />
           </li>
@@ -303,6 +351,7 @@ export function ReportPhotos({ photos, label }: { photos: PhotoRef[]; label: str
       {open && (
         <PhotoDialog
           photo={open}
+          caption={open.uploaded ? caption?.(open.uploaded) : undefined}
           onClose={() => {
             const id = open.id
             setOpen(null)

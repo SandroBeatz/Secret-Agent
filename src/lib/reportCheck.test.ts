@@ -10,7 +10,6 @@ import {
 } from './reportCheck'
 
 const q = (patch: Partial<CheckQuestion> & { id: string }): CheckQuestion => ({
-  photo: 'none',
   note_required_below: null,
   options: [
     { id: `${patch.id}-0`, points: 0 },
@@ -20,14 +19,13 @@ const q = (patch: Partial<CheckQuestion> & { id: string }): CheckQuestion => ({
 })
 
 const full: CheckInput = {
-  questions: [q({ id: 'a', note_required_below: 3 }), q({ id: 'b', photo: 'required' })],
+  questions: [q({ id: 'a', note_required_below: 3 }), q({ id: 'b' })],
   answers: {
     a: { option_id: 'a-0', not_applicable: false, note: 'Долго ждали' },
     b: { option_id: 'b-3', not_applicable: false, note: null },
   },
   hidden: [],
   unanswered: [],
-  withPhotos: new Set(['b']),
   report: {
     waiter_name: 'Айбек',
     visit_started_at: '2026-12-20T07:00:00Z',
@@ -73,14 +71,19 @@ describe('полнота отчёта (#23)', () => {
     expect(missing.receiptPhoto).toBe(false)
   })
 
-  it('примечание к низкому баллу и обязательное фото — только у видимых вопросов', () => {
+  it('примечание к низкому баллу — только у видимых вопросов', () => {
     const input: CheckInput = {
       ...full,
       answers: { ...full.answers, a: { option_id: 'a-0', not_applicable: false, note: ' ' } },
-      withPhotos: new Set(),
     }
-    expect(missingParts(input)).toMatchObject({ notes: ['a'], photos: ['b'] })
-    expect(missingParts({ ...input, hidden: ['a', 'b'] })).toMatchObject({ notes: [], photos: [] })
+    expect(missingParts(input)).toMatchObject({ notes: ['a'] })
+    expect(missingParts({ ...input, hidden: ['a', 'b'] })).toMatchObject({ notes: [] })
+  })
+
+  it('фото отправку не задерживают: в списке недостающего их нет', () => {
+    const missing = missingParts(full)
+    expect(missing).not.toHaveProperty('photos')
+    expect(isComplete(missing)).toBe(true)
   })
 
   it('порог примечания: на пороге и выше не нужно, «Неприменимо» — не нужно', () => {

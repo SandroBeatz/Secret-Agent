@@ -56,7 +56,6 @@ const base: CheckInput = {
   answers: {},
   hidden: [],
   unanswered: [],
-  withPhotos: new Set(),
   report: {
     waiter_name: 'Официант',
     visit_started_at: '2026-12-20T07:00:00Z',
@@ -247,17 +246,18 @@ async function serverAnswer(visit: Visit, photos: string[]) {
   return { status: response.status, missing: json.missing, rpc: server.rpc[0] }
 }
 
-const sorted = (m: Missing) => ({
-  ...m,
-  answers: [...m.answers].sort(),
-  notes: [...m.notes].sort(),
-  photos: [...m.photos].sort(),
-})
+// photos: [] сервер добавляет для старых приложений; фото отправку не задерживают.
+const sorted = (m: Missing & { photos?: string[] }) => {
+  const { photos, ...rest } = m
+  void photos
+  return { ...rest, answers: [...m.answers].sort(), notes: [...m.notes].sort() }
+}
 
 const cases: [string, Visit, string[]][] = [
   ['всё заполнено', visitOf(fullAnswers), ['greet']],
+  ['вопросы «Всегда фото» без фото — отправить можно', visitOf(fullAnswers), []],
   [
-    'низкий балл открыл условный вопрос: нужны ответ, примечание и фото',
+    'низкий балл открыл условный вопрос: нужны ответ и примечание, фото — нет',
     visitOf({ ...fullAnswers, greet: pick('greet-0') }),
     [],
   ],
@@ -294,7 +294,7 @@ const cases: [string, Visit, string[]][] = [
 
 describe('экран и сервер на одних данных (#80, п. 5)', () => {
   it.each(cases)('%s: одинаковый список недостающего', async (_name, visit, photos) => {
-    const screen = visitMissing(visit, new Set(photos), false)
+    const screen = visitMissing(visit, false)
     const server = await serverAnswer(visit, photos)
     if (isComplete(screen)) {
       expect(server.status).toBe(200)
@@ -319,7 +319,7 @@ describe('экран и сервер на одних данных (#80, п. 5)',
 
   it('чек ещё на телефоне: экран пускает, сервер — нет, пока чек не дошёл', async () => {
     const visit = visitOf(fullAnswers, { receipt_path: null })
-    expect(isComplete(visitMissing(visit, new Set(['greet']), true))).toBe(true)
+    expect(isComplete(visitMissing(visit, true))).toBe(true)
     const server = await serverAnswer(visit, ['greet'])
     expect(server.status).toBe(422)
     expect(server.missing?.receiptPhoto).toBe(true)

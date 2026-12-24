@@ -312,7 +312,7 @@ function QuestionView({
   const rules = [
     question.not_applicable === 'max' && t('questionnaires.detail.naMax'),
     question.not_applicable === 'exclude' && t('questionnaires.detail.naExclude'),
-    question.photo === 'optional' && t('questionnaires.detail.photoOptional'),
+    question.photo === 'low_score' && t('questionnaires.detail.photoLowScore'),
     question.photo === 'required' && t('questionnaires.detail.photoRequired'),
     question.note_required_below !== null &&
       t('questionnaires.detail.noteBelow', { points: question.note_required_below }),

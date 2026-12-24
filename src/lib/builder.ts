@@ -151,7 +151,7 @@ export function newQuestion(categoryId: string): DraftQuestion {
     text: '',
     hints: '',
     notApplicable: 'forbidden',
-    photo: 'none',
+    photo: 'low_score',
     noteBelow: null,
     showIf: null,
     options: PRESETS.zeroToThree.map((p) => ({ ...p, id: newId() })),

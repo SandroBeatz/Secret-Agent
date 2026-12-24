@@ -49,18 +49,13 @@ export async function submitReport(taskId: string, request: string): Promise<Res
 }
 
 /** Чего не хватает визиту для отправки: так же, как проверит сервер. */
-export function visitMissing(
-  visit: Visit,
-  withPhotos: ReadonlySet<string>,
-  receiptPending: boolean,
-): Missing {
+export function visitMissing(visit: Visit, receiptPending: boolean): Missing {
   const result = score(visit.sections, visit.answers)
   const report = visit.report
   return missingParts({
     questions: visit.sections.flatMap((s) =>
       s.questions.map((q) => ({
         id: q.id,
-        photo: q.photo,
         note_required_below: q.note_required_below,
         options: q.question_options,
       })),
@@ -68,7 +63,6 @@ export function visitMissing(
     answers: visit.answers,
     hidden: result.hidden,
     unanswered: result.unanswered,
-    withPhotos,
     receiptPending,
     report: {
       waiter_name: report?.waiter_name ?? null,

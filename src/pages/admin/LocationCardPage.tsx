@@ -20,7 +20,7 @@ import {
 } from '../../lib/analytics'
 import { useCityAdmin } from '../../lib/auth'
 import { formatDate, formatPercent, formatPeriodYear } from '../../lib/format'
-import { ReportPhotos } from '../agent/QuestionPhotos'
+import { ReportPhotos } from '../agent/Photos'
 import { Problems, Trend } from './analyticsParts'
 
 type Load =
@@ -288,7 +288,7 @@ function Notes({ details }: { details: LocationDetails }) {
         <ul className="location-list" role="list">
           {notes.map((n, i) => (
             <li
-              key={`${n.assignment_id}-${n.question_id ?? 'review'}`}
+              key={`${n.assignment_id}-${n.question_id ?? (n.note === null ? 'photos' : 'review')}`}
               className="location-note"
               {...(all && i === NOTES ? { ref: firstNew, tabIndex: -1 } : {})}
             >
@@ -296,7 +296,9 @@ function Notes({ details }: { details: LocationDetails }) {
                 <Link to={`/admin/review/${n.assignment_id}?from=${from}`}>{meta(n)}</Link>
               </p>
               <p className="small strong">
-                {n.question ? `${n.section} · ${n.question}` : t('locationCard.review')}
+                {n.question
+                  ? `${n.section} · ${n.question}`
+                  : t(n.note === null ? 'locationCard.reviewPhotos' : 'locationCard.review')}
               </p>
               {n.note && <p>{n.note}</p>}
               <ReportPhotos

@@ -4,6 +4,7 @@
 // POST { assignment, request }: агент отправляет отчёт куратору. Сервер заново проверяет
 // полноту (тот же модуль src/lib/reportCheck.ts, что и экран), считает балл модулем
 // src/lib/scoring.ts и вызывает submit_report: смена статуса и балл в одной транзакции.
+// Фото отправку не задерживают: опросник только напоминает о них агенту.
 //
 // Ответ: { status } или { error: '<код>', missing? }. Тексты для людей — в src/i18n/ru.ts.
 
@@ -13,7 +14,6 @@ import {
   isComplete,
   missingParts,
   type CheckAnswer,
-  type CheckQuestion,
   type CheckReport,
 } from '../../../src/lib/reportCheck.ts'
 
@@ -45,7 +45,6 @@ interface QuestionRow {
   not_applicable: ScoreQuestion['notApplicable']
   show_if_question_id: string | null
   show_if_option_ids: string[] | null
-  photo: CheckQuestion['photo']
   note_required_below: number | null
   question_options: { id: string; points: number }[]
 }
@@ -90,21 +89,19 @@ export function createHandler(admin: Admin) {
     if (!report.data) return fail(409, 'invalid_transition')
     const row = report.data as ReportRow
 
-    const [questions, answers, photos] = await Promise.all([
+    const [questions, answers] = await Promise.all([
       admin
         .from('questions')
         .select(
-          'id, section_id, category_id, not_applicable, show_if_question_id, show_if_option_ids, photo, note_required_below, question_options (id, points)',
+          'id, section_id, category_id, not_applicable, show_if_question_id, show_if_option_ids, note_required_below, question_options (id, points)',
         )
         .eq('version_id', row.questionnaire_version_id),
       admin
         .from('answers')
         .select('question_id, option_id, not_applicable, note')
         .eq('report_id', row.id),
-      admin.from('photos').select('question_id').eq('report_id', row.id),
     ])
-    for (const result of [questions, answers, photos])
-      if (result.error) return dbFailure(result.error)
+    for (const result of [questions, answers]) if (result.error) return dbFailure(result.error)
 
     const list = (questions.data ?? []) as QuestionRow[]
     const answerMap: Record<string, CheckAnswer> = {}
@@ -127,25 +124,20 @@ export function createHandler(admin: Admin) {
       })),
       scoreAnswers,
     )
-    const withPhotos = new Set(
-      ((photos.data ?? []) as { question_id: string | null }[])
-        .map((p) => p.question_id)
-        .filter((id): id is string => !!id),
-    )
     const missing = missingParts({
       questions: list.map((q) => ({
         id: q.id,
-        photo: q.photo,
         note_required_below: q.note_required_below,
         options: q.question_options,
       })),
       answers: answerMap,
       hidden: result.hidden,
       unanswered: result.unanswered,
-      withPhotos,
       report: row,
     })
-    if (!isComplete(missing)) return fail(422, 'incomplete', { missing })
+    // photos: [] — для приложения из старого кеша, которое ещё ждёт это поле.
+    if (!isComplete(missing))
+      return fail(422, 'incomplete', { missing: { ...missing, photos: [] } })
 
     const submitted = await admin.rpc('submit_report', {
       assignment,

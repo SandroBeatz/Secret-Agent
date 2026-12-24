@@ -47,6 +47,8 @@ test.describe('чек, отзыв и отправка отчёта', () => {
     await page.getByLabel('Итоговый отзыв').fill('Уютно, но долго ждали меню.')
     await page.getByLabel('Итоговый отзыв').blur()
 
+    // Фото визита не обязательны: отчёт уходит и без них.
+    await expect(page.getByRole('region', { name: 'Фото визита' })).toContainText('0 из 15')
     await expect(missing).toBeHidden()
     await expect(page.getByText('Требования: 1 из 2')).toBeVisible()
     await expect(send).toBeEnabled()
