@@ -25,7 +25,8 @@ let trail: Record<number, Entry> | null = null
 function load(): Record<number, Entry> {
   if (trail) return trail
   try {
-    trail = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '{}') as Record<number, Entry>
+    const parsed: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '{}')
+    trail = parsed && typeof parsed === 'object' ? (parsed as Record<number, Entry>) : {}
   } catch {
     trail = {}
   }
@@ -47,10 +48,17 @@ function currentIndex(): number | null {
 
 /** Запоминает адрес текущей записи. Вызывается в каркасе роли. */
 export function useHistoryTrail() {
-  const { key, pathname, search } = useLocation()
+  const { key, pathname, search, hash, state } = useLocation()
+  const navigate = useNavigate()
   useEffect(() => {
     const idx = currentIndex()
     if (idx === null) return
+    // Каждая новая загрузка документа (адрес вручную, внешняя ссылка, пуш) получает ключ
+    // «default»: по нему записи разных загрузок не отличить. Выдаём записи настоящий ключ.
+    if (key === 'default') {
+      void navigate(pathname + search + hash, { replace: true, state })
+      return
+    }
     const list = load()
     const known = list[idx]
     list[idx] = {
@@ -59,7 +67,7 @@ export function useHistoryTrail() {
       prev: known?.key === key ? known.prev : (list[idx - 1]?.key ?? null),
     }
     save()
-  }, [key, pathname, search])
+  }, [key, pathname, search, hash, state, navigate])
 }
 
 /**

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { createBrowserRouter, Link, Outlet, RouterProvider } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { previousHref, resetHistoryTrail, useHistoryTrail } from '../lib/historyTrail'
 import { BackLink } from './BackLink'
 
@@ -129,6 +129,25 @@ describe('след истории', () => {
     saved[first!]!.key = 'other'
     resetHistoryTrail()
     sessionStorage.setItem('history-trail', JSON.stringify(saved))
+    expect(previousHref(router.state.location.key)).toBeNull()
+  })
+
+  it('у записи новой загрузки (пуш, адрес вручную) настоящий ключ, а не «default»', async () => {
+    const router = setup('/admin/review')
+    // Ключ «default» у каждой новой загрузки: записи разных загрузок по нему не отличить.
+    await vi.waitFor(() => expect(router.state.location.key).not.toBe('default'))
+    const saved = JSON.parse(sessionStorage.getItem('history-trail')!) as Record<
+      string,
+      { key: string }
+    >
+    expect(Object.values(saved).map((e) => e.key)).not.toContain('default')
+  })
+
+  it('испорченный след (не объект) не ломает кнопку', async () => {
+    const router = setup('/admin/review')
+    await openReport()
+    resetHistoryTrail()
+    sessionStorage.setItem('history-trail', 'null')
     expect(previousHref(router.state.location.key)).toBeNull()
   })
 })
