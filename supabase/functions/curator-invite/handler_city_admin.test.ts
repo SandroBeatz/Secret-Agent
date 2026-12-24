@@ -34,9 +34,10 @@ function fakeAdmin(caller: Row, permissions: string[]) {
         }
         if (table === 'manager_locations') {
           if (filters.manager_id !== TARGET) return []
-          return admin.managerLocations
-            .filter((id) => cityOf[id] === filters['locations.city_id'])
-            .map((id) => ({ location_id: id }))
+          return admin.managerLocations.map((id) => ({
+            location_id: id,
+            locations: { city_id: cityOf[id] },
+          }))
         }
         return []
       }
@@ -222,7 +223,10 @@ Deno.test('админ города: новая ссылка — только с�
   fake.target = { email: 'm@example.test', role: 'manager', status: 'active', city_id: null }
   fake.managerLocations = [LOC_O]
   assertEquals(await call(fake, managerLink), [404, { error: 'not_found' }])
+  // С заведениями и в другом городе — ведает админ сети: по ссылке админ города увидел бы чужой город.
   fake.managerLocations = [LOC_O, LOC_B]
+  assertEquals(await call(fake, managerLink), [404, { error: 'not_found' }])
+  fake.managerLocations = [LOC_B]
   assertEquals((await call(fake, managerLink))[0], 200)
   // Ссылки выдавались только своим.
   assertEquals(fake.log.filter((x) => x.startsWith('link:')).length, 2)
@@ -238,4 +242,49 @@ Deno.test('админ города: без города в профиле — 40
     origin: ORIGIN,
   })
   assertEquals(status, 403)
+})
+
+Deno.test(
+  'админ города: отключённый не заводит и не выпускает ссылки даже в своём городе',
+  async () => {
+    const off = () =>
+      fakeAdmin({ role: 'city_admin', status: 'deactivated', city_id: BISHKEK }, CITY_RIGHTS)
+    const calls = [
+      {
+        action: 'create',
+        full_name: 'К',
+        email: 'k@example.test',
+        city_id: BISHKEK,
+        origin: ORIGIN,
+      },
+      {
+        action: 'create',
+        role: 'manager',
+        full_name: 'У',
+        email: 'u@example.test',
+        location_ids: [LOC_B],
+        origin: ORIGIN,
+      },
+      { action: 'link', curator_id: TARGET, origin: ORIGIN },
+    ]
+    for (const body of calls) {
+      const fake = off()
+      fake.target = { email: 'c@example.test', role: 'curator', status: 'active', city_id: BISHKEK }
+      assertEquals((await call(fake, body))[0], 403)
+      assertEquals(fake.log, [])
+    }
+  },
+)
+
+Deno.test('админ города: чужой город в другом регистре букв — всё равно чужой', async () => {
+  const fake = cityAdmin()
+  const [status, body] = await call(fake, {
+    action: 'create',
+    full_name: 'Куратор',
+    email: 'cur@example.test',
+    city_id: OSH.toUpperCase(),
+    origin: ORIGIN,
+  })
+  assertEquals([status, body.error], [400, 'city_required'])
+  assertEquals(fake.log, [])
 })

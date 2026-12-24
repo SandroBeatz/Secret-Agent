@@ -108,15 +108,20 @@ export function createHandler(admin: Admin) {
   }
 
   /** Ведёт ли управляющий хотя бы одну локацию города админа города. */
+  /**
+   * Управляющий целиком в городе админа: все его заведения в этом городе. С заведениями
+   * и в другом городе им ведает админ сети: иначе по ссылке админ города вошёл бы под ним
+   * и увидел отчёты чужого города.
+   */
   async function managerInScope(id: string, scope: string): Promise<boolean> {
     const { data, error } = await admin
       .from('manager_locations')
       .select('location_id, locations!inner(city_id)')
       .eq('manager_id', id)
-      .eq('locations.city_id', scope)
-      .limit(1)
     if (error) throw error
-    return (data ?? []).length > 0
+    const rows = (data ?? []) as { locations: { city_id: string } | { city_id: string }[] }[]
+    const cities = rows.flatMap((r) => (Array.isArray(r.locations) ? r.locations : [r.locations]))
+    return cities.length > 0 && cities.every((l) => l.city_id === scope)
   }
 
   async function link(email: string, redirectTo: string) {

@@ -116,6 +116,25 @@ language sql stable security definer set search_path = '' as $$
   from (select public.my_scope_city() as city) s
 $$;
 
+-- Профиль целиком в городе: свой город, а у управляющего — все заведения в городе (и хотя
+-- бы одно). Менять, отключать и выдавать ссылку админ города может только таким: управляющим
+-- с заведениями и в другом городе ведает админ сети.
+create function public.profile_owned_by_scope(profile uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select s.city is null or exists (
+    select 1 from public.profiles p
+    where p.id = profile and (
+      (p.role <> 'manager' and p.city_id = s.city)
+      or (p.role = 'manager'
+          and exists (select 1 from public.manager_locations m where m.manager_id = p.id)
+          and not exists (
+            select 1 from public.manager_locations m join public.locations l on l.id = m.location_id
+            where m.manager_id = p.id and l.city_id <> s.city))))
+  from (select public.my_scope_city() as city) s
+$$;
+revoke execute on function public.profile_owned_by_scope(uuid) from public, anon;
+grant execute on function public.profile_owned_by_scope(uuid) to authenticated;
+
 revoke execute on function public.my_scope_city(), public.in_scope(uuid),
   public.location_in_scope(uuid), public.assignment_in_scope(uuid),
   public.venue_report_in_scope(uuid), public.profile_in_scope(uuid)
@@ -298,6 +317,10 @@ begin
     'venue_month_ready:' || month)
   from public.profiles p
   where p.role = 'city_admin' and p.status = 'active'
+    -- Без заданий города в месяце отчитываться не о чем.
+    and exists (
+      select 1 from public.assignments a join public.locations l on l.id = a.location_id
+      where a.period_id = any (month_ids) and l.city_id = p.city_id)
     and not exists (
       select 1 from public.assignments a join public.locations l on l.id = a.location_id
       where a.period_id = any (month_ids) and l.city_id = p.city_id
@@ -368,14 +391,14 @@ create policy profiles_update on public.profiles for update to authenticated
     (id = (select auth.uid()) and (select public.my_role()) is not null)
     or ((select public.has_permission('team.curators.manage'))
         and ((select public.my_scope_city()) is null
-             or (role in ('curator', 'agent', 'manager') and public.profile_in_scope(id))))
+             or (role in ('curator', 'agent', 'manager') and public.profile_owned_by_scope(id))))
     or ((select public.has_permission('team.agents.manage')) and curator_id = (select auth.uid()))
   )
   with check (
     id = (select auth.uid())
     or ((select public.has_permission('team.curators.manage'))
         and ((select public.my_scope_city()) is null
-             or (role in ('curator', 'agent', 'manager') and public.profile_in_scope(id))))
+             or (role in ('curator', 'agent', 'manager') and public.profile_owned_by_scope(id))))
     or ((select public.has_permission('team.agents.manage')) and curator_id = (select auth.uid()))
   );
 
@@ -1118,7 +1141,15 @@ begin
 
   update public.plan_items i set changed = false
   where i.period_id = period and i.location_id = any (processed);
-  update public.periods set plan_sent_at = now() where id = period;
+  if scope is null then
+    update public.periods set plan_sent_at = now() where id = period;
+    insert into public.period_city_plans (period_id, city_id)
+    select period, c.id from public.cities c
+    on conflict (period_id, city_id) do update set sent_at = now();
+  else
+    insert into public.period_city_plans (period_id, city_id) values (period, scope)
+    on conflict (period_id, city_id) do update set sent_at = now();
+  end if;
 
   -- «Новый план периода» (SPEC, раздел 10) — каждому куратору, чьи задания изменились.
   insert into public.notifications (user_id, type, payload)
@@ -1771,3 +1802,186 @@ begin
 end $function$
 ;
 
+-- Средние по бренду и сети в отчёте заведению — по всей сети, кто бы его ни открыл или
+-- отправил: иначе у админа города «бренд в среднем» считался бы только по его городу
+-- и замораживался так в snapshot. Только для внутренних функций, клиенту не выдана.
+create function public.network_reports(periods uuid[], brand uuid default null)
+returns table (location_id uuid, percent numeric)
+language sql stable security definer set search_path = '' as $$
+  select l.id,
+    case when r.score_max > 0
+      then least(100, greatest(0, r.score_points * 100.0 / r.score_max)) end
+  from public.assignments a
+  join public.reports r on r.assignment_id = a.id
+  join public.locations l on l.id = a.location_id
+  where a.period_id = any (periods) and a.status = 'approved' and r.score_max is not null
+    and (network_reports.brand is null or l.brand_id = network_reports.brand)
+$$;
+revoke execute on function public.network_reports(uuid[], uuid) from public, anon, authenticated;
+
+create or replace function public.venue_report_live(report uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  with recursive v as (
+    select * from public.venue_reports where id = report
+  ),
+  per as (
+    -- Выбранные периоды месяца; пусто — все.
+    select p.id, p.starts_on, p.ends_on from public.periods p, v
+    where p.id = any (public.month_periods(v.month))
+      and (cardinality(v.period_ids) = 0 or p.id = any (v.period_ids))
+  ),
+  rep as (
+    select r.*, x.visit_started_at, x.visit_ended_at, x.submitted_at, x.review, x.waiter_name,
+      p.starts_on, p.ends_on
+    from v, public.analytics_reports(array(select id from per)) r
+    join public.reports x on x.id = r.report_id
+    join public.periods p on p.id = r.period_id
+    where r.location_id = v.location_id
+  ),
+  prev as (
+    select avg(r.percent) as percent from v,
+      public.analytics_reports(public.month_periods((v.month - interval '1 month')::date)) r
+    where r.location_id = v.location_id
+  ),
+  brand as (
+    select avg(r.percent) as percent from v
+    join public.locations l on l.id = v.location_id,
+      public.network_reports(array(select id from per), l.brand_id) r
+  ),
+  network as (
+    select avg(r.percent) as percent from public.network_reports(array(select id from per)) r
+  ),
+  cats as (
+    select c.id, c.code, c.name, avg((e.value ->> 'percent')::numeric) as percent
+    from rep r, jsonb_each(coalesce(r.details -> 'byCategory', '{}')) e
+    join public.categories c on c.id::text = e.key
+    where e.value ->> 'percent' is not null
+    group by c.id, c.code, c.name
+  ),
+  ans as (
+    select x.lineage_id, x.question_text, x.percent, x.points, x.maximum, x.report_id
+    from v, public.analytics_answers(array(select id from per), null, null, v.location_id) x
+    where x.percent is not null
+  ),
+  qs as (
+    select distinct on (a.lineage_id) a.lineage_id, a.question_text,
+      avg(a.percent) over (partition by a.lineage_id) as percent
+    from ans a order by a.lineage_id
+  ),
+  shown (report_id, question_id) as (
+    select r.report_id, q.id
+    from rep r join public.questions q on q.version_id = r.version_id
+    where q.show_if_option_ids is null
+    union
+    select s.report_id, c.id
+    from shown s
+    join public.questions c on c.show_if_question_id = s.question_id
+    join public.answers x on x.report_id = s.report_id and x.question_id = s.question_id
+    where x.option_id = any (c.show_if_option_ids)
+  ),
+  note as (
+    select r.assignment_id::text || ':' || q.id::text as key, r.visit_started_at,
+      r.submitted_at, q.text as question, sn.title as section, nullif(btrim(x.note), '') as note,
+      -- Только id фото: в пути хранилища есть id агента, его в отчёт не отдаём.
+      coalesce((select jsonb_agg(jsonb_build_object('id', ph.id,
+          'hidden', ph.id = any (v.hidden_photos)) order by ph.created_at)
+        from public.photos ph where ph.report_id = r.report_id and ph.question_id = q.id), '[]')
+        as photos,
+      sn.position as sp, q.position as qp
+    from v, rep r
+    join shown sh on sh.report_id = r.report_id
+    join public.questions q on q.id = sh.question_id
+    join public.sections sn on sn.id = q.section_id
+    left join public.answers x on x.report_id = r.report_id and x.question_id = q.id
+    where nullif(btrim(x.note), '') is not null
+       or exists (select 1 from public.photos ph where ph.report_id = r.report_id and ph.question_id = q.id)
+    union all
+    select r.assignment_id::text || ':review', r.visit_started_at, r.submitted_at, null, null,
+      btrim(r.review), '[]'::jsonb, -1, -1
+    from rep r where nullif(btrim(r.review), '') is not null
+  )
+  select jsonb_build_object(
+    'id', v.id,
+    'month', v.month,
+    'status', v.status,
+    'location', (select jsonb_build_object('id', l.id, 'brand_name', b.name, 'address', l.address,
+        'city_name', c.name)
+      from public.locations l join public.brands b on b.id = l.brand_id
+      join public.cities c on c.id = l.city_id where l.id = v.location_id),
+    'periods', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'starts_on', p.starts_on,
+        'ends_on', p.ends_on, 'selected', cardinality(v.period_ids) = 0 or p.id = any (v.period_ids))
+        order by p.starts_on), '[]')
+      from public.periods p where p.id = any (public.month_periods(v.month))),
+    'percent', (select avg(r.percent) from rep r),
+    'reports', (select count(*) from rep),
+    'previous', (select percent from prev),
+    'brand', (select percent from brand),
+    'network', (select percent from network),
+    'categories', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'code', c.code,
+        'name', c.name, 'percent', c.percent) order by c.code) from cats c), '[]'),
+    'visits', coalesce((select jsonb_agg(jsonb_build_object(
+        'assignment_id', r.assignment_id, 'starts_on', r.starts_on, 'ends_on', r.ends_on,
+        'started_at', coalesce(r.visit_started_at, r.submitted_at), 'ended_at', r.visit_ended_at,
+        'percent', r.percent) order by coalesce(r.visit_started_at, r.submitted_at)) from rep r), '[]'),
+    'strengths', coalesce((select jsonb_agg(jsonb_build_object('text', q.question_text,
+        'percent', q.percent) order by q.percent desc, q.question_text)
+      from (select * from qs where percent >= 100 order by question_text limit 5) q), '[]'),
+    'weaknesses', coalesce((select jsonb_agg(jsonb_build_object('text', q.question_text,
+        'percent', q.percent) order by q.percent, q.question_text)
+      from (select * from qs where percent < 100 order by percent, question_text limit 5) q), '[]'),
+    'notes', coalesce((select jsonb_agg(jsonb_build_object('key', n.key,
+        'visited_at', coalesce(n.visit_started_at, n.submitted_at), 'question', n.question,
+        'section', n.section, 'note', n.note, 'photos', n.photos,
+        'hidden', n.key = any (v.hidden_notes))
+        order by coalesce(n.visit_started_at, n.submitted_at), n.sp, n.qp) from note n), '[]'),
+    'summary', v.summary,
+    'recommendations', v.recommendations,
+    'reviewed', v.reviewed,
+    'show_time', v.show_time,
+    -- Всё скрытое, и из невыбранных периодов тоже: клиент переключает по этим спискам.
+    'hidden_notes', to_jsonb(v.hidden_notes),
+    'hidden_photos', to_jsonb(v.hidden_photos),
+    'manager_email', coalesce(v.manager_email, (select manager_email from public.locations
+      where id = v.location_id)),
+    'sent_at', v.sent_at
+  )
+  from v
+$$;
+revoke execute on function public.venue_report_live(uuid) from public, anon, authenticated;
+
+-- Отметка «план отправлен» — у каждого города своя. Админ города отправляет только свой
+-- город и не трогает periods.plan_sent_at (её видит админ сети); админ сети отмечает все.
+create table public.period_city_plans (
+  period_id uuid not null references public.periods (id) on delete cascade,
+  city_id uuid not null references public.cities (id) on delete cascade,
+  sent_at timestamptz not null default now(),
+  primary key (period_id, city_id)
+);
+alter table public.period_city_plans enable row level security;
+-- Пишут только функции плана (security definer); читает тот, кто ведёт план, — свой город.
+grant select on public.period_city_plans to authenticated;
+create policy period_city_plans_read on public.period_city_plans for select to authenticated
+  using ((select public.has_permission('plan.manage')) and public.in_scope(city_id));
+
+create or replace function public.plan_periods() returns setof public.periods
+language plpgsql security definer set search_path = '' as $$
+declare
+  today date := (now() at time zone 'Asia/Bishkek')::date;
+  scope uuid := public.my_scope_city();
+  cur public.periods;
+  nxt public.periods;
+begin
+  if not public.has_permission('plan.manage') then
+    raise exception 'Нет права вести план' using errcode = '42501';
+  end if;
+  cur := public.ensure_period(today);
+  nxt := public.ensure_period(cur.ends_on + 1);
+  if scope is not null then
+    cur.plan_sent_at := (select c.sent_at from public.period_city_plans c
+                         where c.period_id = cur.id and c.city_id = scope);
+    nxt.plan_sent_at := (select c.sent_at from public.period_city_plans c
+                         where c.period_id = nxt.id and c.city_id = scope);
+  end if;
+  return next cur;
+  return next nxt;
+end $$;
