@@ -62,10 +62,20 @@ beforeEach(() => {
 const ops = () => db.calls.map((c) => c.op)
 const values = { name: 'Капито', questionnaire_id: null, check_limit: 2000, visit_requirements: [] }
 const png = { blob: new Blob(['png'], { type: 'image/png' }), ext: 'png' as const }
+const HEADERS: Record<string, number[]> = {
+  'image/png': [0x89, 0x50, 0x4e, 0x47],
+  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
+}
+function signed(type: string, size: number) {
+  const bytes = new Uint8Array(size)
+  bytes.set((HEADERS[type] ?? []).slice(0, size))
+  return bytes
+}
 
 describe('подготовка логотипа', () => {
+  /** Файл с настоящей сигнатурой PNG или JPEG по типу: формат сверяется по байтам. */
   const file = (name: string, type: string, size = 10) =>
-    new File([new Uint8Array(size)], name, { type })
+    new File([signed(type, size)], name, { type })
   const never = () => Promise.reject(new Error('не должен вызываться'))
 
   it('PNG и JPEG — как есть', async () => {
@@ -76,7 +86,7 @@ describe('подготовка логотипа', () => {
   })
 
   it('SVG переводится в PNG: PDF встраивает только PNG и JPEG', async () => {
-    const out = new Blob(['png'], { type: 'image/png' })
+    const out = new Blob([signed('image/png', 10)], { type: 'image/png' })
     const rasterize = vi.fn().mockResolvedValue(out)
     const svg = file('a.svg', 'image/svg+xml')
     expect(await prepareLogo(svg, rasterize)).toEqual({
@@ -99,6 +109,17 @@ describe('подготовка логотипа', () => {
     // PNG из SVG тоже не больше 1 МБ.
     const huge = new Blob([new Uint8Array(LOGO_MAX_BYTES + 1)], { type: 'image/png' })
     expect((await prepareLogo(svg, () => Promise.resolve(huge))).problem).toBe('size')
+  })
+
+  it('формат сверяется по содержимому: WebP под именем .png — отказ', async () => {
+    const webp = new File([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0])], 'a.png', {
+      type: 'image/png',
+    })
+    expect((await prepareLogo(webp, never)).problem).toBe('type')
+    // JPEG под именем .png тоже не годится: путь получил бы не то расширение.
+    expect((await prepareLogo(file('a.png', 'image/jpeg'), never)).problem).toBe(null)
+    const jpegAsPng = new File([signed('image/jpeg', 10)], 'a.png', { type: 'image/png' })
+    expect((await prepareLogo(jpegAsPng, never)).problem).toBe('type')
   })
 })
 
@@ -159,7 +180,8 @@ describe('сохранение бренда с логотипом', () => {
     expect(db.calls.at(-1)).toEqual({ op: 'brand-logos.remove', args: [['b1/old.png']] })
     db.calls = []
     await saveBrand({ id: 'b1', logo_path: 'b1/old.png' }, values, { kind: 'keep' })
-    expect(db.calls[0]!.args[0]).toEqual({ ...values, logo_path: 'b1/old.png' })
+    // Путь не пишем: в открытом справочнике он мог устареть (другой админ сменил логотип).
+    expect(db.calls[0]!.args[0]).toEqual(values)
     expect(ops()).not.toContain('brand-logos.remove')
   })
 

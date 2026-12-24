@@ -738,7 +738,11 @@ describe('справочники: логотип бренда', () => {
     return { user, dialog: await screen.findByRole('dialog') }
   }
 
-  const png = (size = 10) => new File([new Uint8Array(size)], 'logo.png', { type: 'image/png' })
+  const png = (size = 10) => {
+    const bytes = new Uint8Array(size)
+    bytes.set([0x89, 0x50, 0x4e, 0x47].slice(0, size))
+    return new File([bytes], 'logo.png', { type: 'image/png' })
+  }
   /** Превью-картинка (а не пустая рамка, пока файл готовится). */
   const shown = (dialog: HTMLElement) =>
     waitFor(() =>

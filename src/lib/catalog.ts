@@ -203,8 +203,10 @@ export async function saveBrand(
     const failed = await uploadLogo(path, logo.file)
     if (failed) return failed
   }
+  // Логотип не трогали — путь не пишем: в открытом справочнике он мог устареть.
+  const update = (logo.kind === 'keep' ? values : { ...values, logo_path: path }) as Draft['brands']
   const error = record
-    ? await saveRecord('brands', id, { ...values, logo_path: path })
+    ? await saveRecord('brands', id, update)
     : await saveRecord('brands', null, { id, ...values, logo_path: path } as Draft['brands'])
   if (error) {
     if (logo.kind === 'replace' && path) await removeLogo(path)

@@ -1,6 +1,7 @@
 // Логотип бренда для отчёта заведению (SPEC, раздел 9). Файл — в приватном хранилище
 // brand-logos по пути <id бренда>/<случайный id>.<png|jpg>. Кто его видит и кто меняет,
 // решает база (миграция brand_logos): здесь только загрузка и подготовка файла.
+import { imageKind } from './imageKind'
 import { getQueryClient, queryKeys, unwrap } from './query'
 import { getSupabase } from './supabase'
 
@@ -68,6 +69,9 @@ export async function prepareLogo(
     }
   } else return { file: null, problem: 'type' }
   if (ready.blob.size > LOGO_MAX_BYTES) return { file: null, problem: 'size' }
+  // Тип и расширение — лишь имя файла: WebP под именем .png PDF не встроит. Сверяем по байтам.
+  const head = new Uint8Array(await ready.blob.slice(0, 4).arrayBuffer())
+  if (imageKind(head) !== ready.ext) return { file: null, problem: 'type' }
   return { file: ready, problem: null }
 }
 

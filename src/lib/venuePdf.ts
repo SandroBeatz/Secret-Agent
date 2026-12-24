@@ -5,7 +5,9 @@
 import fontkit from '@pdf-lib/fontkit'
 import { PDFDocument, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { TFunction } from 'i18next'
+export { imageKind } from './imageKind'
 import { formatDelta, formatPercent, formatsFor } from './format'
+import { imageKind } from './imageKind'
 import { monthDelta, previousMonth, visibleNotes, type VenueReport } from './venueReports'
 
 /** Что нужно кроме данных: шрифты, логотип бренда (PNG или JPEG) и сжатые фото по id. */
@@ -31,15 +33,6 @@ const TRACK = rgb(0.949, 0.941, 0.922)
 const SOFT = rgb(0.969, 0.965, 0.953)
 // Три фото в ряд на ширину строки (A4 без полей — 499 pt).
 const PHOTO = { width: 159, height: 120, gap: 10 }
-
-/** PNG или JPEG по первым байтам: PDF встраивает их разными вызовами. */
-export function imageKind(bytes: Uint8Array): 'png' | 'jpg' | null {
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-    return 'png'
-  }
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
-  return null
-}
 
 /** Разбить текст на строки по ширине. Слово длиннее строки режется по буквам. */
 type Measure = Pick<PDFFont, 'widthOfTextAtSize'>
