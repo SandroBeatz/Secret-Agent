@@ -100,15 +100,15 @@ Deno.test('примечания идут отдельным сообщением
   assert(!input[1]!.content.includes('Скрытое примечание'))
 })
 
-Deno.test('без ключа — not_configured, генерация не списывается', async () => {
-  const { handler, calls } = setup({ apiKey: undefined })
+Deno.test('без ключа — демо-текст по данным отчёта, OpenAI не вызывается', async () => {
+  const { handler, sent } = setup({ apiKey: undefined })
   const res = await handler(post({ report: ID }))
-  assertEquals(res.status, 503)
-  assertEquals((await res.json()).error, 'not_configured')
-  assertEquals(
-    calls.map((c) => c.fn),
-    ['venue_report'],
-  )
+  assertEquals(res.status, 200)
+  const body = await res.json()
+  assertEquals(sent.length, 0)
+  assert(body.summary.includes('%'))
+  assert(body.recommendations.startsWith('— '))
+  assert(!body.summary.includes('Скрытое примечание'))
 })
 
 Deno.test('лимит исчерпан — 429, в OpenAI не ходим', async () => {

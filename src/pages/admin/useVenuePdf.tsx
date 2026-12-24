@@ -10,7 +10,7 @@ type Notice = { error: boolean; text: string }
  * Кнопки «Открыть PDF» и «Скачать PDF» отчёта заведению: у админа и у управляющего (#41).
  * pdf-lib и шрифты грузятся только по нажатию.
  */
-export function useVenuePdf(report: VenueReport | null, onNotice: (notice: Notice | null) => void) {
+export function useVenuePdf(onNotice: (notice: Notice | null) => void) {
   const { t } = useTranslation()
   const [pdf, setPdf] = useState<'open' | 'download' | null>(null)
   const pdfUrl = useRef<string | null>(null)
@@ -22,8 +22,8 @@ export function useVenuePdf(report: VenueReport | null, onNotice: (notice: Notic
     [],
   )
 
-  async function run(mode: 'open' | 'download') {
-    if (pdf || !report) return
+  async function run(report: VenueReport, mode: 'open' | 'download') {
+    if (pdf) return
     // Вкладку открываем сразу по нажатию: после ожидания браузер счёл бы её всплывающим окном.
     const tab = mode === 'open' ? window.open('', '_blank') : null
     setPdf(mode)
@@ -54,13 +54,14 @@ export function useVenuePdf(report: VenueReport | null, onNotice: (notice: Notic
     )
   }
 
-  const buttons = (
+  /** Кнопки для отчёта, каким он показан: у админа — с несохранённым текстом. */
+  const buttons = (report: VenueReport) => (
     <div className="venue-actions">
       <Button
         variant="secondary"
         aria-disabled={pdf !== null || undefined}
         aria-busy={pdf === 'open' || undefined}
-        onClick={() => void run('open')}
+        onClick={() => void run(report, 'open')}
       >
         <Icon name="file" size={18} />
         {t(pdf === 'open' ? 'venuePdf.working' : 'venuePdf.open')}
@@ -69,7 +70,7 @@ export function useVenuePdf(report: VenueReport | null, onNotice: (notice: Notic
         variant="secondary"
         aria-disabled={pdf !== null || undefined}
         aria-busy={pdf === 'download' || undefined}
-        onClick={() => void run('download')}
+        onClick={() => void run(report, 'download')}
       >
         {t(pdf === 'download' ? 'venuePdf.working' : 'venuePdf.download')}
       </Button>
