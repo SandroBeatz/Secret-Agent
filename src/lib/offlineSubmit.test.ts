@@ -279,6 +279,91 @@ describe('сумма, отзыв и требования без сети', () =>
     })
   })
 
+  it('отметки, чек и отзыв без сети: друг друга не затирают, уходят одной записью', async () => {
+    online(false)
+    queueDetails(TASK, { receipt_amount: 2340 })
+    queueDetails(TASK, { time_marks: { seated: '2026-12-24T08:02:00.000Z' } })
+    queueDetails(TASK, { review: 'Уютно' })
+    queueDetails(TASK, {
+      time_marks: { seated: '2026-12-24T08:02:00.000Z', bill: '2026-12-24T09:00:00.000Z' },
+    })
+    await restart()
+    expect(withDraft(visit()).report).toMatchObject({
+      receipt_amount: 2340,
+      review: 'Уютно',
+      receipt_path: OLD,
+      time_marks: { seated: '2026-12-24T08:02:00.000Z', bill: '2026-12-24T09:00:00.000Z' },
+    })
+    online(true)
+    await sync(TASK)
+    expect(server.calls.filter((c) => c.table === 'reports')).toEqual([
+      {
+        table: 'reports',
+        op: 'update',
+        values: {
+          receipt_amount: 2340,
+          review: 'Уютно',
+          time_marks: { seated: '2026-12-24T08:02:00.000Z', bill: '2026-12-24T09:00:00.000Z' },
+        },
+        id: 'r1',
+      },
+    ])
+  })
+
+  it('отметки уже на сервере: правка чека их не трогает', async () => {
+    const marks = { seated: '2026-12-24T08:02:00.000Z' }
+    cacheVisit(visit({ report: { ...visit().report!, time_marks: marks } }))
+    queueDetails(TASK, { receipt_amount: 999 })
+    await sync(TASK)
+    const update = server.calls.find((c) => c.table === 'reports')
+    expect(update?.values).toEqual({ receipt_amount: 999 })
+    expect(cachedVisit(TASK)?.report?.time_marks).toEqual(marks)
+  })
+
+  it('обрыв сети на отправке отметок: черновик цел, повтор отправляет последний объект', async () => {
+    server.fail = (call) => (call.table === 'reports' ? { error: network } : null)
+    queueDetails(TASK, { time_marks: { seated: '2026-12-24T08:02:00.000Z' } })
+    await sync(TASK)
+    expect(draftOf(TASK).details?.row.time_marks).toEqual({ seated: '2026-12-24T08:02:00.000Z' })
+    expect(syncState(TASK)).not.toBe('rejected')
+    // Пока сети нет, отметку поправили.
+    queueDetails(TASK, {
+      time_marks: { seated: '2026-12-24T08:03:00.000Z', menu: '2026-12-24T08:09:00.000Z' },
+    })
+    await sync(TASK)
+    server.fail = null
+    server.calls = []
+    await sync(TASK)
+    expect(server.calls.filter((c) => c.table === 'reports')).toEqual([
+      {
+        table: 'reports',
+        op: 'update',
+        values: {
+          time_marks: { seated: '2026-12-24T08:03:00.000Z', menu: '2026-12-24T08:09:00.000Z' },
+        },
+        id: 'r1',
+      },
+    ])
+    expect(pendingCount()).toBe(0)
+  })
+
+  it('отметку поставили, пока уходила прежняя: на сервере и в кеше — последний объект', async () => {
+    let release!: () => void
+    server.gate = new Promise((resolve) => (release = resolve))
+    queueDetails(TASK, { time_marks: { seated: '2026-12-24T08:02:00.000Z' } })
+    const first = sync(TASK)
+    await vi.waitFor(() => expect(server.calls).toHaveLength(1))
+    const last = { seated: '2026-12-24T08:02:00.000Z', menu: '2026-12-24T08:09:00.000Z' }
+    queueDetails(TASK, { time_marks: last })
+    server.gate = null
+    release()
+    await first
+    await sync(TASK)
+    expect(server.report.time_marks).toEqual(last)
+    expect(cachedVisit(TASK)?.report?.time_marks).toEqual(last)
+    expect(pendingCount()).toBe(0)
+  })
+
   it('обрыв на записи суммы: черновик цел, требования ждут; повтор отправляет всё', async () => {
     queueRequirement(TASK, 'req2', true)
     await sync(TASK)

@@ -89,12 +89,12 @@ export function suggestedOption<T extends PointsOption>(
   return options.reduce((low, o) => (o.points < low.points ? o : low))
 }
 
-/** Насколько отметка может быть раньше прихода: вписали приход позже, чем сели. */
-const BEFORE_START_MINUTES = 3 * 60
+const DAY = 24 * 60 * 60_000
 
 /**
  * Момент отметки из времени «14:09», введённого вручную. День — день прихода по Бишкеку
- * (без прихода — сегодня); если время сильно раньше прихода, визит перешёл за полночь.
+ * (без прихода — сегодня). Визит может перейти через полночь в любую сторону, поэтому из
+ * вчера, сегодня и завтра берём момент, ближайший к приходу.
  */
 export function markAt(
   time: string,
@@ -107,8 +107,11 @@ export function markAt(
   if (Number.isNaN(at.getTime())) return null
   if (visitStartedAt) {
     const start = Date.parse(visitStartedAt)
-    if (start - at.getTime() > BEFORE_START_MINUTES * 60_000)
-      at = new Date(at.getTime() + 24 * 60 * 60_000)
+    const base = at.getTime()
+    const best = [base - DAY, base, base + DAY].reduce((a, b) =>
+      Math.abs(b - start) < Math.abs(a - start) ? b : a,
+    )
+    at = new Date(best)
   }
   return at.toISOString()
 }

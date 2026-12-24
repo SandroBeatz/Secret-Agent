@@ -1986,6 +1986,8 @@ export const ru = {
     pickLabel: 'Выбрать предложенный вариант: {{option}}',
     counted: 'Посчитано: {{minutes}} мин ({{from}} → {{to}})',
     notCounted: 'Не посчитано: нет отметок «{{from}}» и «{{to}}»',
+    missingOne: 'Не посчитано: агент не поставил отметку «{{mark}}»',
+    reviewNegative: 'Не посчитано: отметка «{{to}}» стоит раньше, чем «{{from}}»',
     builder: {
       toggle: 'Считать время по отметкам',
       toggleHint:

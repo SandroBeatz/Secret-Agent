@@ -207,3 +207,99 @@ begin
 
   drop table pg_temp.new_sections, pg_temp.new_questions, pg_temp.new_options;
 end $$;
+
+-- Публикация проверяет и вопросы на время: правила те же, что в конструкторе.
+create or replace function public.versions_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.status <> 'draft' then
+      raise exception 'Новая версия опросника создаётся черновиком' using errcode = '23514';
+    end if;
+    return new;
+  end if;
+  if tg_op = 'DELETE' then
+    if old.status = 'published' then
+      raise exception 'Опубликованную версию опросника нельзя удалить' using errcode = '23514';
+    end if;
+    return old;
+  end if;
+  if old.status = 'published' then
+    raise exception 'Опубликованную версию опросника нельзя изменить' using errcode = '23514',
+      hint = 'published';
+  end if;
+  if new.status = 'published' then
+    if not exists (select 1 from public.questions where version_id = new.id) then
+      raise exception 'В версии нет вопросов' using errcode = '23514', hint = 'no_questions';
+    end if;
+    if exists (
+      select 1 from public.sections s
+      where s.version_id = new.id
+        and (btrim(s.title, E' \t\n\r\u00a0') = ''
+             or not exists (select 1 from public.questions q where q.section_id = s.id))
+    ) then
+      raise exception 'У раздела нет названия или вопросов' using errcode = '23514',
+        hint = 'section_invalid';
+    end if;
+    if exists (select 1 from public.questions where version_id = new.id and btrim(text, E' \t\n\r\u00a0') = '') then
+      raise exception 'У вопроса нет текста' using errcode = '23514', hint = 'question_empty';
+    end if;
+    if exists (
+      select 1 from public.questions q
+      where q.version_id = new.id
+        and not exists (select 1 from public.question_options o where o.question_id = q.id)
+    ) then
+      raise exception 'У каждого вопроса должны быть варианты оценки' using errcode = '23514',
+        hint = 'no_options';
+    end if;
+    if exists (
+      select 1 from public.questions q
+      where q.version_id = new.id and q.show_if_option_ids is not null
+        and (q.show_if_question_id is null or cardinality(q.show_if_option_ids) = 0 or exists (
+          select 1 from unnest(q.show_if_option_ids) as c (option_id)
+          where not exists (
+            select 1 from public.question_options o
+            where o.id = c.option_id and o.question_id = q.show_if_question_id
+          )
+        ))
+    ) then
+      raise exception 'Условие вопроса ссылается на удалённый вопрос или варианты не того вопроса'
+        using errcode = '23514', hint = 'condition_broken';
+    end if;
+    if exists (
+      with recursive walk (start, current, path) as (
+        select q.id, q.show_if_question_id, array[q.id]
+        from public.questions q
+        where q.version_id = new.id and q.show_if_question_id is not null
+        union all
+        select w.start, q.show_if_question_id, w.path || q.id
+        from walk w join public.questions q on q.id = w.current
+        where q.show_if_question_id is not null and not q.id = any (w.path)
+      )
+      select 1 from walk where current = start
+    ) then
+      raise exception 'Условия вопросов замкнуты в круг' using errcode = '23514',
+        hint = 'condition_cycle';
+    end if;
+    -- Вопрос на время по отметкам (#43): шаги есть, идут по возрастанию минут, баллы шагов —
+    -- среди вариантов вопроса. Совпадение отметок ловит проверка колонки.
+    if exists (
+      select 1 from public.questions q
+      where q.version_id = new.id and q.timer is not null
+        and (jsonb_array_length(coalesce(q.timer -> 'steps', '[]')) = 0
+          or exists (
+            select 1 from jsonb_array_elements(q.timer -> 'steps') with ordinality s (step, n)
+            where coalesce((s.step ->> 'max_minutes')::numeric, 0) <= 0
+              or not exists (select 1 from public.question_options o
+                             where o.question_id = q.id
+                               and o.points::numeric = (s.step ->> 'points')::numeric)
+              or (s.n > 1 and (s.step ->> 'max_minutes')::numeric <=
+                  ((q.timer -> 'steps' -> (s.n::int - 2)) ->> 'max_minutes')::numeric)))
+    ) then
+      raise exception 'У вопроса на время неверные шаги' using errcode = '23514',
+        hint = 'timer_invalid';
+    end if;
+    new.published_at := coalesce(new.published_at, now());
+  end if;
+  return new;
+end $$;

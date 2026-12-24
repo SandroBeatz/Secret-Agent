@@ -86,6 +86,64 @@ select pg_temp.ok(pg_temp.marks_of((select t1 from t)) ? 'menu', 'после с�
 set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
 select pg_temp.ok((select time_marks ->> 'seated' from public.reports
   where assignment_id = (select t1 from t)) = '2026-12-24T08:02:00.000Z', 'куратор видит отметки');
+
+-- Пока отчёт у куратора, никто другой отметки не пишет: второй куратор того же города,
+-- куратор другого города, админ. Проверяем по базе, а не по ответу запроса.
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+update public.reports set time_marks = '{}' where assignment_id = (select t1 from t);
+select pg_temp.ok(pg_temp.marks_of((select t1 from t)) ? 'menu', 'второй куратор города не правит отметки');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000003';
+update public.reports set time_marks = '{}' where assignment_id = (select t1 from t);
+select pg_temp.ok((select count(*) = 0 from public.reports where assignment_id = (select t1 from t)),
+  'куратор другого города отметок не видит');
+select pg_temp.ok(pg_temp.marks_of((select t1 from t)) ? 'menu', 'куратор другого города не правит отметки');
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+update public.reports set time_marks = '{}' where assignment_id = (select t1 from t);
+select pg_temp.ok(pg_temp.marks_of((select t1 from t)) ? 'menu', 'админ не правит отметки');
+-- Чужой агент не видит отметки.
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000002';
+select pg_temp.ok((select count(*) = 0 from public.reports where assignment_id = (select t1 from t)),
+  'чужой агент не видит отчёт с отметками');
+reset role;
+-- Гость без входа: ни читать, ни писать.
+grant execute on function pg_temp.fails(text, text) to anon;
+set local role anon;
+select pg_temp.fails($q$select time_marks from public.reports$q$, '42501');
+select pg_temp.fails($q$update public.reports set time_marks = '{}'$q$, '42501');
+reset role;
+
+-- Возврат на доработку: агент снова правит отметки; повторная сдача их не трогает и балл
+-- берёт из переданного сервером, а не из отметок.
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select pg_temp.ok(public.return_report((select t1 from t), 'Уточните время подачи меню') = 'returned',
+  'отчёт возвращён');
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+update public.reports
+set time_marks = '{"seated": "2026-12-24T08:02:00.000Z", "menu": "2026-12-24T08:30:00.000Z"}'
+where assignment_id = (select t1 from t);
+select pg_temp.ok(pg_temp.marks_of((select t1 from t)) ->> 'menu' = '2026-12-24T08:30:00.000Z',
+  'после возврата агент правит отметки');
+-- Админ и куратор не правят и после возврата.
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+update public.reports set time_marks = '{}' where assignment_id = (select t1 from t);
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+update public.reports set time_marks = '{}' where assignment_id = (select t1 from t);
+select pg_temp.ok(pg_temp.marks_of((select t1 from t)) ? 'menu', 'после возврата правит только агент');
+reset role;
+
+select public.submit_report((select t1 from t), '30000000-0000-0000-0000-000000000001',
+  gen_random_uuid(), 4, 9, '{}');
+select set_config('request.jwt.claims', '', true);
+select pg_temp.ok((select score_points = 4 and score_max = 9
+    and time_marks ->> 'menu' = '2026-12-24T08:30:00.000Z'
+  from public.reports where assignment_id = (select t1 from t)),
+  'сдача пишет переданный балл и не трогает отметки');
+
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+update public.reports set time_marks = '{}' where assignment_id = (select t1 from t);
+select pg_temp.ok(pg_temp.marks_of((select t1 from t)) ? 'menu', 'после повторной сдачи отметки не меняются');
 reset role;
 
 -- ─── Вопрос на время ────────────────────────────────────────────────────────
@@ -140,6 +198,65 @@ select pg_temp.ok((select timer ->> 'from' = 'seated' and timer ->> 'to' = 'menu
     and timer -> 'steps' -> 0 ->> 'max_minutes' = '5'
   from public.questions where version_id = current_setting('test.v2')::uuid),
   'timer скопирован в новую версию');
+select pg_temp.ok((select timer = '{"from": "seated", "to": "menu", "steps": [{"max_minutes": 5, "points": 3}]}'::jsonb
+  from public.questions where version_id = current_setting('test.v2')::uuid),
+  'timer скопирован целиком');
+
+-- Опубликованная версия: связь не меняется ни через конструктор, ни прямой записью.
+select pg_temp.fails(format('select public.save_version_content(%L, %L)', current_setting('test.v'),
+  pg_temp.doc('null')), '23514');
+select pg_temp.fails(format($q$update public.questions set timer = null where id = %L$q$,
+  'b6000000-0000-0000-0000-000000000043'), '23514');
+
+-- Правка связи в новом черновике не трогает опубликованную версию.
+update public.questions
+set timer = '{"from": "seated", "to": "bill", "steps": [{"max_minutes": 30, "points": 3}]}'
+where version_id = current_setting('test.v2')::uuid;
+select pg_temp.ok((select timer ->> 'to' = 'menu' from public.questions
+  where id = 'b6000000-0000-0000-0000-000000000043'), 'опубликованная версия не изменилась');
+
+-- Куратор и агент связь не правят: ни конструктором, ни прямой записью в черновик.
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select pg_temp.fails(format('select public.save_version_content(%L, %L)', current_setting('test.v2'),
+  '[]'), '42501');
+update public.questions set timer = null where version_id = current_setting('test.v2')::uuid;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+update public.questions set timer = null where version_id = current_setting('test.v2')::uuid;
+reset role;
+select pg_temp.ok((select timer ->> 'to' = 'bill' from public.questions
+  where version_id = current_setting('test.v2')::uuid), 'куратор и агент не правят связь');
+
+
+-- Публикация проверяет шаги вопроса на время на сервере, а не только в конструкторе.
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select set_config('test.pq', public.create_questionnaire('Шаги')::text, true);
+select set_config('test.pv', (select id::text from public.questionnaire_versions
+  where questionnaire_id = current_setting('test.pq')::uuid), true);
+create function pg_temp.timer_version(steps jsonb) returns void language sql as $f$
+  select public.save_version_content(current_setting('test.pv')::uuid, jsonb_build_array(jsonb_build_object(
+    'id', 'b4300000-0000-0000-0000-000000000001', 'title', 'Подача', 'questions', jsonb_build_array(jsonb_build_object(
+      'id', 'b4300000-0000-0000-0000-000000000002', 'category_id', 'ca000000-0000-0000-0000-000000000001',
+      'text', 'Меню подали через',
+      'timer', jsonb_build_object('from', 'seated', 'to', 'menu', 'steps', steps),
+      'options', jsonb_build_array(
+        jsonb_build_object('id', 'b4300000-0000-0000-0000-000000000003', 'points', 3, 'label', 'Быстро'),
+        jsonb_build_object('id', 'b4300000-0000-0000-0000-000000000004', 'points', 0, 'label', 'Долго')))))))
+$f$;
+select pg_temp.timer_version('[]');
+select pg_temp.fails(format('update public.questionnaire_versions set status = %L where id = %L',
+  'published', current_setting('test.pv')), '23514');
+select pg_temp.timer_version('[{"max_minutes":10,"points":3},{"max_minutes":5,"points":0}]');
+select pg_temp.fails(format('update public.questionnaire_versions set status = %L where id = %L',
+  'published', current_setting('test.pv')), '23514');
+select pg_temp.timer_version('[{"max_minutes":10,"points":7}]');
+select pg_temp.fails(format('update public.questionnaire_versions set status = %L where id = %L',
+  'published', current_setting('test.pv')), '23514');
+select pg_temp.timer_version('[{"max_minutes":5,"points":3},{"max_minutes":10,"points":0}]');
+update public.questionnaire_versions set status = 'published' where id = current_setting('test.pv')::uuid;
+reset role;
+select pg_temp.ok((select status = 'published' from public.questionnaire_versions
+  where id = current_setting('test.pv')::uuid), 'верные шаги публикуются, неверные нет');
 
 rollback;
 

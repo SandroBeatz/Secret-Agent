@@ -471,13 +471,18 @@ function TimerCounted({ question, marks }: { question: FullQuestion; marks: Time
   const timer = question.timer
   if (!timer) return null
   const minutes = minutesBetween(marks, timer.from, timer.to)
+  const names = {
+    from: t(`timeMarks.marks.${timer.from}`),
+    to: t(`timeMarks.marks.${timer.to}`),
+  }
   return (
     <p className="review-time">
       {minutes === null
-        ? t(marks[timer.from] && marks[timer.to] ? 'timeMarks.negative' : 'timeMarks.notCounted', {
-            from: t(`timeMarks.marks.${timer.from}`),
-            to: t(`timeMarks.marks.${timer.to}`),
-          })
+        ? marks[timer.from] && marks[timer.to]
+          ? t('timeMarks.reviewNegative', { from: names.from, to: names.to })
+          : marks[timer.from] || marks[timer.to]
+            ? t('timeMarks.missingOne', { mark: marks[timer.from] ? names.to : names.from })
+            : t('timeMarks.notCounted', { from: names.from, to: names.to })
         : t('timeMarks.counted', {
             minutes,
             from: formatTime(marks[timer.from]!),
