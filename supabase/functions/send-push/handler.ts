@@ -7,6 +7,7 @@
 import { ru } from '../../../src/i18n/ru.ts'
 import {
   notificationHref,
+  pushRole,
   shouldPush,
   type NotifyPrefs,
   type PushRole,
@@ -28,7 +29,7 @@ export interface Store {
   ): Promise<{ id: string; user_id: string; type: string; payload: Record<string, unknown> } | null>
   profile(
     id: string,
-  ): Promise<{ role: PushRole; status: string; notify_prefs: NotifyPrefs | null } | null>
+  ): Promise<{ role: string; status: string; notify_prefs: NotifyPrefs | null } | null>
   subscriptions(userId: string): Promise<Subscription[]>
   removeSubscription(endpoint: string): Promise<void>
 }
@@ -69,14 +70,16 @@ export function createHandler(store: Store, send: Send, secret: string) {
     const note = await store.notification(id)
     if (!note) return reply(404, { error: 'not_found' })
     const profile = await store.profile(note.user_id)
+    const role = profile && pushRole(profile.role)
     if (
       !profile ||
+      !role ||
       profile.status !== 'active' ||
-      !shouldPush(profile.role, profile.notify_prefs, note.type)
+      !shouldPush(role, profile.notify_prefs, note.type)
     ) {
       return reply(200, { sent: 0, removed: 0 })
     }
-    const message = JSON.stringify(pushMessage(profile.role, note))
+    const message = JSON.stringify(pushMessage(role, note))
     let sent = 0
     let removed = 0
     for (const subscription of await store.subscriptions(note.user_id)) {

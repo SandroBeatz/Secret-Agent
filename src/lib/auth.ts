@@ -5,7 +5,7 @@ import {
   type Session,
 } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
-import type { Role } from '../app/nav'
+import { routeRole, type Role, type UserRole } from '../app/nav'
 import { clearOffline, setOfflineUser } from './offline'
 import { agentLoginEmail } from './phone'
 import { forgetPush } from './push'
@@ -24,8 +24,10 @@ export type AuthProblem =
 
 export interface Account {
   id: string
-  role: Role
+  role: UserRole
   fullName: string
+  /** Город админа города (#42); у остальных не нужен. */
+  cityId?: string | null
 }
 
 export type AuthState =
@@ -121,7 +123,7 @@ async function resolveSession(session: Session | null) {
 
   const { data, error } = await getSupabase()
     .from('profiles')
-    .select('role, status, full_name')
+    .select('role, status, full_name, city_id')
     .eq('id', session.user.id)
     .maybeSingle()
   if (current !== generation) return
@@ -136,7 +138,12 @@ async function resolveSession(session: Session | null) {
     await getSupabase().auth.signOut({ scope: 'local' })
     setState({ status: 'signedOut', problem: exitProblem })
   } else {
-    const account: Account = { id: session.user.id, role: data.role, fullName: data.full_name }
+    const account: Account = {
+      id: session.user.id,
+      role: data.role,
+      fullName: data.full_name,
+      cityId: data.role === 'city_admin' ? data.city_id : null,
+    }
     rememberAccount(account)
     setState({
       status: 'signedIn',
@@ -336,12 +343,27 @@ export function renameAccount(fullName: string) {
 }
 
 /** Главный экран роли. */
-export function homeOf(role: Role): string {
-  return `/${role}`
+export function homeOf(role: UserRole): string {
+  return `/${routeRole(role)}`
+}
+
+/**
+ * Вошёл админ города (#42): в разделах админа нет сетевого (города, бренды, категории,
+ * правка опросников, админы городов, сравнение городов), фильтры города не нужны.
+ */
+export function useCityAdmin(): boolean {
+  const auth = useAuth()
+  return auth.status === 'signedIn' && auth.account.role === 'city_admin'
+}
+
+/** Роль для подписи в разделах роли: у админа города в разделах админа — «Админ города». */
+export function useShownRole(role: Role): UserRole {
+  const cityAdmin = useCityAdmin()
+  return role === 'admin' && cityAdmin ? 'city_admin' : role
 }
 
 /** Куда вернуть после входа: на запрошенную страницу, если она своей роли, иначе на главную. */
-export function afterSignIn(role: Role, from: unknown): string {
+export function afterSignIn(role: UserRole, from: unknown): string {
   const home = homeOf(role)
   if (typeof from !== 'string') return home
   return from === home || from.startsWith(`${home}/`) || from.startsWith(`${home}?`) ? from : home

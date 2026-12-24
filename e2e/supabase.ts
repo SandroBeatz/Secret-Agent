@@ -7,7 +7,7 @@ import type { Page, Route } from '@playwright/test'
 export const SUPABASE_URL = 'https://supabase.e2e.invalid'
 const STORAGE_KEY = 'sb-supabase-auth-token'
 
-type Role = 'admin' | 'curator' | 'agent' | 'manager'
+type Role = 'admin' | 'curator' | 'agent' | 'manager' | 'city_admin'
 
 const USERS: Record<Role, { id: string; email: string; password: string }> = {
   admin: {
@@ -29,6 +29,12 @@ const USERS: Record<Role, { id: string; email: string; password: string }> = {
     id: '00000000-0000-4000-8000-00000000000f',
     email: 'manager@navat.test',
     password: 'manager-pass',
+  },
+  // Админ города Бишкек (#42): разделы админа в границах своего города.
+  city_admin: {
+    id: '00000000-0000-4000-8000-0000000000ca',
+    email: 'bishkek@navat.test',
+    password: 'city-admin-pass',
   },
 }
 
@@ -69,7 +75,8 @@ function session(user: { id: string; email: string }) {
 
 function profileOf(id: string) {
   const role = (Object.keys(USERS) as Role[]).find((r) => USERS[r].id === id)
-  if (role) return { role, status: 'active', full_name: role }
+  if (role)
+    return { role, status: 'active', full_name: role, city_id: role === 'city_admin' ? 'c1' : null }
   if (id === DEACTIVATED.id) return { role: 'curator', status: 'deactivated', full_name: 'off' }
   return null
 }
@@ -363,6 +370,8 @@ export async function fakeSupabase(page: Page) {
       ).sub
       return Object.entries(USERS).find(([, u]) => u.id === sub)
     }
+    // Админу города (#42) база отдаёт только его город: Бишкек.
+    const cityOf = () => (me()?.[0] === 'city_admin' ? 'c1' : null)
     if (url.pathname === '/rest/v1/notifications') {
       const user = me()
       const mine = visits.notes.filter((n) => n.user_id === user?.[1].id)
@@ -399,6 +408,7 @@ export async function fakeSupabase(page: Page) {
             curator: 'Айгерим К.',
             agent: 'Агент Первый',
             manager: 'Управляющий',
+            city_admin: 'Админ Бишкека',
           }[role],
           phone: role === 'agent' ? '+996000000001' : null,
           email: u.email,
@@ -506,7 +516,16 @@ export async function fakeSupabase(page: Page) {
     }
     if (url.pathname === '/functions/v1/curator-invite') {
       const body = request.postDataJSON() as Record<string, unknown>
-      if (body.action === 'create') {
+      if (body.action === 'create' && body.role === 'city_admin') {
+        team.cityAdmins.push({
+          id: `city-admin-${team.cityAdmins.length + 1}`,
+          full_name: String(body.full_name),
+          email: String(body.email),
+          city_id: String(body.city_id),
+          status: 'active',
+          signed_in: false,
+        })
+      } else if (body.action === 'create') {
         if (team.curators.some((c) => c.email === body.email)) {
           return json(route, 409, { error: 'email_taken' })
         }
@@ -529,7 +548,10 @@ export async function fakeSupabase(page: Page) {
       const sub = (
         JSON.parse(Buffer.from(token, 'base64url').toString() || '{}') as { sub?: string }
       ).sub
-      const mine = team.agents.filter((a) => sub !== USERS.curator.id || a.curator_id === sub)
+      const city = cityOf()
+      const mine = team.agents.filter(
+        (a) => (sub !== USERS.curator.id || a.curator_id === sub) && (!city || a.city_id === city),
+      )
       return json(route, 200, mine)
     }
     if (url.pathname === '/rest/v1/rpc/analytics_agents') {
@@ -567,7 +589,19 @@ export async function fakeSupabase(page: Page) {
           .map((a) => ({ agent_id: a.id, declined: 0, visits: a.visits, ...stat(a.id) })),
       )
     }
-    if (url.pathname === '/rest/v1/rpc/team_curators') return json(route, 200, team.curators)
+    // Как в базе: админы городов — только админу сети.
+    if (url.pathname === '/rest/v1/rpc/team_curators') {
+      const city = cityOf()
+      return json(
+        route,
+        200,
+        team.curators.filter((c) => !city || c.city_id === city),
+      )
+    }
+    if (url.pathname === '/rest/v1/rpc/team_city_admins') {
+      if (me()?.[0] !== 'admin') return json(route, 403, { code: '42501', message: 'x' })
+      return json(route, 200, team.cityAdmins)
+    }
     if (url.pathname === '/rest/v1/rpc/team_managers') return json(route, 200, [])
     if (url.pathname === '/rest/v1/rpc/deactivate_curator') {
       const { curator, successor } = request.postDataJSON() as Record<string, string>
@@ -585,7 +619,7 @@ export async function fakeSupabase(page: Page) {
     if (url.pathname === '/rest/v1/profiles' && request.method() === 'PATCH') {
       const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? ''
       const { status } = request.postDataJSON() as { status: 'active' | 'deactivated' }
-      const person = [...team.agents, ...team.curators].find((p) => p.id === id)
+      const person = [...team.agents, ...team.curators, ...team.cityAdmins].find((p) => p.id === id)
       if (!person) return json(route, 200, [])
       const busy = team.agents.find((a) => a.id === id)?.task_status === 'in_progress'
       if (status === 'deactivated' && busy) {
@@ -617,6 +651,16 @@ export async function fakeSupabase(page: Page) {
     const table = /^\/rest\/v1\/(cities|brands|locations|categories|questionnaires)$/.exec(
       url.pathname,
     )?.[1]
+    if (table === 'cities' && cityOf() && request.method() === 'GET') {
+      return json(
+        route,
+        200,
+        filtered(
+          url,
+          tables.cities!.filter((c) => c.id === cityOf()),
+        ),
+      )
+    }
     if (table) return restTable(route, tables, table)
     // План периода (#17).
     if (url.pathname === '/rest/v1/rpc/plan_periods') return json(route, 200, plan.periods)
@@ -988,6 +1032,16 @@ function teamTables() {
         open_tasks: 0,
       },
     ] as (TeamRow & { email: string; agents: number })[],
+    cityAdmins: [
+      {
+        id: USERS.city_admin.id,
+        full_name: 'Админ Бишкека',
+        email: USERS.city_admin.email,
+        city_id: 'c1',
+        status: 'active',
+        signed_in: true,
+      },
+    ] as (TeamRow & { email: string; city_id: string; signed_in: boolean })[],
   }
 }
 

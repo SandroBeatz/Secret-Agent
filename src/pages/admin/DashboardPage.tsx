@@ -30,6 +30,7 @@ import {
 } from '../../lib/analytics'
 import { formatDelta, formatNumber, formatPercent, formatPeriodYear } from '../../lib/format'
 import { exportAnalytics } from '../../lib/analyticsExport'
+import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
 import { Problems, Trend } from './analyticsParts'
 
@@ -66,7 +67,9 @@ export function DashboardPage() {
   const period = options
     ? (options.periods.find((p) => p.id === wanted) ?? defaultAnalyticsPeriod(options.periods))?.id
     : null
-  const city = params.get('city')
+  // У админа города (#42) вся аналитика — по его городу: фильтр города не нужен.
+  const cityAdmin = useCityAdmin()
+  const city = cityAdmin ? null : params.get('city')
   const brand = params.get('brand')
 
   const setFilter = (key: 'period' | 'city' | 'brand' | 'view', value: string) => {
@@ -165,7 +168,7 @@ export function DashboardPage() {
           <p className="muted">
             {current ? formatPeriodYear(current.starts_on, current.ends_on) : ''}
           </p>
-          <h1>{t('dashboard.title')}</h1>
+          <h1>{t(cityAdmin ? 'dashboard.titleCity' : 'dashboard.title')}</h1>
         </div>
         <ButtonLink className="dashboard-venue" to="/admin/venue-reports">
           {t('dashboard.venueReports')}
@@ -186,18 +189,20 @@ export function DashboardPage() {
               </option>
             ))}
           </SelectField>
-          <SelectField
-            label={t('dashboard.city')}
-            value={city ?? ''}
-            onChange={(e) => setFilter('city', e.target.value)}
-          >
-            <option value="">{t('dashboard.allCities')}</option>
-            {options.cities.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </SelectField>
+          {!cityAdmin && (
+            <SelectField
+              label={t('dashboard.city')}
+              value={city ?? ''}
+              onChange={(e) => setFilter('city', e.target.value)}
+            >
+              <option value="">{t('dashboard.allCities')}</option>
+              {options.cities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </SelectField>
+          )}
           <SelectField
             label={t('dashboard.brand')}
             value={brand ?? ''}
@@ -284,6 +289,7 @@ function Dashboard({
   onView: (view: View) => void
 }) {
   const { t } = useTranslation()
+  const cityAdmin = useCityAdmin()
   const { overview } = data
   const empty = overview.score.reports === 0
   return (
@@ -309,7 +315,7 @@ function Dashboard({
           <div className="dashboard-row">
             <Problems
               questions={data.questions}
-              title={t('dashboard.problems')}
+              title={t(cityAdmin ? 'dashboard.problemsCity' : 'dashboard.problems')}
               lead={t('dashboard.problemsLead')}
             />
             <Trend points={data.trend} title={t('dashboard.trend')} />
@@ -337,6 +343,7 @@ function DeltaBadge({ value }: { value: number | null }) {
 
 function Summary({ overview, filtered }: { overview: Overview; filtered: boolean }) {
   const { t } = useTranslation()
+  const cityAdmin = useCityAdmin()
   const { score, visits, payouts } = overview
   const change = delta(score.percent, score.previous)
   const done = visits.submitted
@@ -344,7 +351,15 @@ function Summary({ overview, filtered }: { overview: Overview; filtered: boolean
     <section className="dashboard-kpis" aria-label={t('dashboard.summary')}>
       <div className="card highlight dashboard-kpi">
         <div className="dashboard-kpi-head">
-          <h2 className="muted">{t(filtered ? 'dashboard.scoreFiltered' : 'dashboard.score')}</h2>
+          <h2 className="muted">
+            {t(
+              filtered
+                ? 'dashboard.scoreFiltered'
+                : cityAdmin
+                  ? 'dashboard.scoreCity'
+                  : 'dashboard.score',
+            )}
+          </h2>
           <DeltaBadge value={change} />
         </div>
         <p className="metric">
@@ -596,6 +611,7 @@ function Rating({
 
 function Categories({ categories }: { categories: CategoryAverage[] }) {
   const { t } = useTranslation()
+  const cityAdmin = useCityAdmin()
   const shown = categories.filter((c) => c.percent !== null)
   if (shown.length === 0) return null
   const weakest = shown.reduce((a, b) => ((b.percent ?? 0) < (a.percent ?? 0) ? b : a))
@@ -603,7 +619,9 @@ function Categories({ categories }: { categories: CategoryAverage[] }) {
   const change = delta(weakest.percent, weakest.previous)
   return (
     <section className="card dashboard-card" aria-labelledby="categories-title">
-      <h2 id="categories-title">{t('dashboard.categories')}</h2>
+      <h2 id="categories-title">
+        {t(cityAdmin ? 'dashboard.categoriesCity' : 'dashboard.categories')}
+      </h2>
       <ul className="dashboard-bars" role="list">
         {categories.map((c) => (
           <li key={c.id} className="dashboard-bar">

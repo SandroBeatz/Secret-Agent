@@ -373,3 +373,31 @@ Deno.test('длинный и http-адрес подписки передаютс
   assertEquals(await (await call()).json(), { sent: 2, removed: 0 })
   assertEquals(sent[0]!.endpoint, long)
 })
+
+Deno.test('админ города получает пуши админа со ссылкой в разделы админа (#42)', async () => {
+  const { call, sent } = rig({
+    profile: { role: 'city_admin', status: 'active', notify_prefs: {} },
+    type: 'payout_received',
+  })
+  assertEquals(await (await call()).json(), { sent: 1, removed: 0 })
+  assertEquals(JSON.parse(sent[0]!.payload).url, '/admin/payouts?status=received')
+  // Событие куратора админу города не приходит, у управляющего пушей нет вовсе.
+  assertEquals(
+    await (
+      await rig({
+        profile: { role: 'city_admin', status: 'active', notify_prefs: {} },
+        type: 'report_submitted',
+      }).call()
+    ).json(),
+    { sent: 0, removed: 0 },
+  )
+  assertEquals(
+    await (
+      await rig({
+        profile: { role: 'manager', status: 'active', notify_prefs: {} },
+        type: 'payout_received',
+      }).call()
+    ).json(),
+    { sent: 0, removed: 0 },
+  )
+})

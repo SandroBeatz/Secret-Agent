@@ -320,10 +320,16 @@ function QuestionnaireSelect({
 export function LocationForm({ record, catalog, onClose, onDone }: FormProps<Location>) {
   const { t } = useTranslation()
   const required = useRequired()
-  const [city, setCity] = useState(record?.city_id ?? '')
+  // Город один (у админа города — всегда, #42): выбирать нечего.
+  const onlyCity = catalog.cities.length === 1 ? catalog.cities[0]!.id : ''
+  const [city, setCity] = useState(record?.city_id ?? onlyCity)
   const [brand, setBrand] = useState(record?.brand_id ?? '')
   const [address, setAddress] = useState(record?.address ?? '')
-  const [curator, setCurator] = useState(record?.curator_id ?? '')
+  const onlyCurator = () => {
+    const inCity = curatorsOf(catalog, onlyCity)
+    return inCity.length === 1 ? inCity[0]!.id : ''
+  }
+  const [curator, setCurator] = useState(record ? (record.curator_id ?? '') : onlyCurator)
   const [questionnaire, setQuestionnaire] = useState(record?.questionnaire_id ?? '')
   const [limit, setLimit] = useState(record?.check_limit == null ? '' : String(record.check_limit))
   const [email, setEmail] = useState(record?.manager_email ?? '')

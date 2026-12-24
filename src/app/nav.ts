@@ -1,7 +1,16 @@
 import type { IconName } from '../components/Icon'
 import type { ru } from '../i18n/ru'
 
+/** Роль разделов: у каждой свой адрес /<роль>. */
 export type Role = 'admin' | 'curator' | 'agent' | 'manager'
+
+/** Роль из профиля. Админ города (#42) работает в разделах админа, ограниченных его городом. */
+export type UserRole = Role | 'city_admin'
+
+/** В чьих разделах работает человек с этой ролью. */
+export function routeRole(role: UserRole): Role {
+  return role === 'city_admin' ? 'admin' : role
+}
 
 export interface Section {
   key: keyof (typeof ru)['nav']

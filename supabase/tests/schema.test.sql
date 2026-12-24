@@ -61,6 +61,11 @@ select pg_temp.throws(
   $q$insert into profiles (id, role, full_name, email) values (gen_random_uuid(), 'curator', 'X', 'x@example.test')$q$,
   'profiles_city_by_role');
 
+-- Админ города (#42), как и куратор, привязан к городу.
+select pg_temp.throws(
+  $q$insert into profiles (id, role, full_name, email) values (gen_random_uuid(), 'city_admin', 'X', 'x@example.test')$q$,
+  'profiles_city_by_role');
+
 select pg_temp.throws(
   $q$update profiles set phone = '0700 123' where role = 'agent'$q$,
   'profiles_phone_check');
@@ -697,6 +702,7 @@ select pg_temp.ok(my_role() is null, 'у гостя нет роли');
 select pg_temp.ok(not has_permission('reports.fill'), 'у гостя нет прав');
 
 -- Админ: всё, кроме заполнения отчётов и взгляда управляющего на свои заведения (#41).
+-- В том числе только сетевое team.city_admins.manage (#42): права админа города — в city_admins.test.sql.
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
 select pg_temp.ok(my_role() = 'admin', 'роль админа');
 select pg_temp.ok(

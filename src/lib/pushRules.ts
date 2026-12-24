@@ -3,6 +3,15 @@
 
 export type PushRole = 'admin' | 'curator' | 'agent'
 
+/**
+ * Чьи правила пушей и ссылок у роли из профиля. Админ города (#42) работает в разделах админа.
+ * У управляющего уведомлений нет: null.
+ */
+export function pushRole(role: string): PushRole | null {
+  if (role === 'city_admin') return 'admin'
+  return role === 'admin' || role === 'curator' || role === 'agent' ? role : null
+}
+
 /** События, на которые можно отключить пуш. Отказ и просрочка агента — один переключатель. */
 export const PUSH_EVENTS = {
   admin: ['curator_approved', 'payout_received'],

@@ -27,6 +27,7 @@ import {
   type AppNotification,
   type NotificationsError,
 } from '../../lib/notifications'
+import { useShownRole } from '../../lib/auth'
 import { loadMyProfile, type MyProfile } from '../../lib/profile'
 import { percentOf } from '../../lib/review'
 import { PushPrefs } from './PushPrefs'
@@ -115,6 +116,7 @@ export function NotificationsPage({ role }: { role: PushRole }) {
   }
 
   const title = t('nav.notifications')
+  const shownRole = useShownRole(role)
 
   return (
     <>
@@ -127,7 +129,7 @@ export function NotificationsPage({ role }: { role: PushRole }) {
           </Link>
         )}
         <div className="page-title">
-          <p className="muted">{t(`roles.${role}`)}</p>
+          <p className="muted">{t(`roles.${shownRole}`)}</p>
           <h1>{title}</h1>
         </div>
         {load.state === 'ready' && items.length > 0 && (

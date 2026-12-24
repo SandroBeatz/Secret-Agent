@@ -18,6 +18,7 @@ import {
   type LocationCard,
   type LocationDetails,
 } from '../../lib/analytics'
+import { useCityAdmin } from '../../lib/auth'
 import { formatDate, formatPercent, formatPeriodYear } from '../../lib/format'
 import { ReportPhotos } from '../agent/QuestionPhotos'
 import { Problems, Trend } from './analyticsParts'
@@ -30,6 +31,8 @@ type Load =
 /** Карточка локации (#33): тренд, место в сети, системы и разделы, худшие вопросы, примечания и фото, официанты, исходные отчёты. */
 export function LocationCardPage() {
   const { t } = useTranslation()
+  // Место в рейтинге у админа города (#42) — среди локаций его города.
+  const cityAdmin = useCityAdmin()
   const { id = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const [periods, setPeriods] = useState<AnalyticsPeriod[] | null>(null)
@@ -117,7 +120,7 @@ export function LocationCardPage() {
           <p className="location-card-place">
             {card.score ? (
               <Badge tone={percentTone(card.score.percent, card.score.place === 1)}>
-                {t('locationCard.place', {
+                {t(cityAdmin ? 'locationCard.placeCity' : 'locationCard.place', {
                   percent: formatPercent(card.score.percent),
                   place: card.score.place,
                   count: card.ranked,

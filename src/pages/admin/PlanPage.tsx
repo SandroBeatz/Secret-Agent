@@ -16,6 +16,7 @@ import {
   formatNumber,
   formatPeriod,
 } from '../../lib/format'
+import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
 import {
   byCity,
@@ -65,6 +66,8 @@ type Open =
 export function PlanPage() {
   const { t } = useTranslation()
   const phone = usePhone()
+  // Период общий для всей сети: его дедлайн меняет только админ сети (#42).
+  const cityAdmin = useCityAdmin()
   const [which, setWhich] = useState<Which | null>(null)
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   // Правки на экране поверх сохранённого: ключ — локация.
@@ -320,7 +323,7 @@ export function PlanPage() {
             <section className="card stack-tight">
               <h2 className="muted plan-stat-label">{t('plan.stats.deadline')}</h2>
               <p className="metric">{formatDayShort(deadlineDay(period.deadline))}</p>
-              {canEdit && (
+              {canEdit && !cityAdmin && (
                 <button
                   type="button"
                   className="text-link plan-stat-action"

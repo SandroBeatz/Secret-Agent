@@ -1310,6 +1310,8 @@ export type Database = {
         }
       }
       has_permission: { Args: { permission: string }; Returns: boolean }
+      in_scope: { Args: { city: string }; Returns: boolean }
+      my_scope_city: { Args: Record<PropertyKey, never>; Returns: string | null }
       my_role: {
         Args: Record<PropertyKey, never>
         Returns: Database["public"]["Enums"]["user_role"]
@@ -1422,6 +1424,17 @@ export type Database = {
         }[]
       }
       manager_report: { Args: { report: string }; Returns: Json }
+      team_city_admins: {
+        Args: Record<string, never>
+        Returns: {
+          id: string
+          full_name: string
+          email: string | null
+          city_id: string
+          status: Database['public']['Enums']['user_status']
+          signed_in: boolean
+        }[]
+      }
       team_managers: {
         Args: Record<string, never>
         Returns: {
@@ -1650,7 +1663,7 @@ export type Database = {
       not_applicable_rule: "forbidden" | "max" | "exclude"
       payout_status: "pending" | "sent" | "received"
       photo_rule: "none" | "optional" | "required"
-      user_role: "admin" | "curator" | "agent" | "manager"
+      user_role: "admin" | "curator" | "agent" | "manager" | "city_admin"
       user_status: "active" | "deactivated"
       version_status: "draft" | "published"
     }
@@ -1797,7 +1810,7 @@ export const Constants = {
       not_applicable_rule: ["forbidden", "max", "exclude"],
       payout_status: ["pending", "sent", "received"],
       photo_rule: ["none", "optional", "required"],
-      user_role: ["admin", "curator", "agent", "manager"],
+      user_role: ["admin", "curator", "agent", "manager", "city_admin"],
       user_status: ["active", "deactivated"],
       version_status: ["draft", "published"],
     },

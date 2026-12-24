@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { ErrorState, LoadingState } from '../components/States'
-import { homeOf, retryAuth, useAuth } from '../lib/auth'
-import type { Role } from './nav'
+import { homeOf, retryAuth, useAuth, useCityAdmin } from '../lib/auth'
+import { NotFoundPage } from '../pages/NotFoundPage'
+import { routeRole, type Role } from './nav'
 
 const NEW_PASSWORD = '/login/new-password'
 
@@ -29,7 +30,9 @@ export function RequireRole({ role, children }: { role: Role; children: ReactNod
       )
     case 'signedIn':
       if (auth.recovery) return <Navigate to={NEW_PASSWORD} replace />
-      if (auth.account.role !== role) return <Navigate to={homeOf(auth.account.role)} replace />
+      if (routeRole(auth.account.role) !== role) {
+        return <Navigate to={homeOf(auth.account.role)} replace />
+      }
       return children
     default: {
       // После «Выйти» не запоминаем страницу: следующий вход ведёт на главную.
@@ -43,6 +46,11 @@ export function RequireRole({ role, children }: { role: Role; children: ReactNod
       )
     }
   }
+}
+
+/** Экран только админа сети (#42): админ города видит «Страница не найдена». */
+export function NetworkOnly({ children }: { children: ReactNode }) {
+  return useCityAdmin() ? <NotFoundPage /> : children
 }
 
 /** Корень сайта: вошедшего — на главную его роли, остальных — на вход. */

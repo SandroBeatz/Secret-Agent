@@ -6,6 +6,7 @@ import { Button } from '../../components/Button'
 import { SelectField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { formatDate, formatPoints } from '../../lib/format'
+import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
 import {
   builderPath,
@@ -33,6 +34,8 @@ export function QuestionnairePage() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const phone = usePhone()
+  // Админ города опросники только смотрит (#42).
+  const cityAdmin = useCityAdmin()
   const [detail, setDetail] = useState<Load<QuestionnaireDetail>>({ state: 'loading' })
   const [content, setContent] = useState<Load<FullSection[]>>({ state: 'loading' })
   const [editing, setEditing] = useState(false)
@@ -164,7 +167,7 @@ export function QuestionnairePage() {
           <h1>{q.name}</h1>
         </div>
         {/* Конструктор работает на компьютере: на телефоне опросник только смотрят. */}
-        {!phone && (
+        {!phone && !cityAdmin && (
           <div className="page-actions">
             <Button onClick={() => void edit()} loading={editing}>
               {t('questionnaires.edit')}

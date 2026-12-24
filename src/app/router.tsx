@@ -35,7 +35,7 @@ import { LoginPage } from '../pages/auth/LoginPage'
 import { NewPasswordPage } from '../pages/auth/NewPasswordPage'
 import { ResetPasswordPage } from '../pages/auth/ResetPasswordPage'
 import { ROLES, SECTIONS, type Role } from './nav'
-import { HomeRedirect, RequireRole } from './RequireRole'
+import { HomeRedirect, NetworkOnly, RequireRole } from './RequireRole'
 import { RoleLayout } from './RoleLayout'
 
 /** Готовые экраны разделов. Остальные пока показывают заглушку SectionPage. */
@@ -75,7 +75,14 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
 const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
   admin: [
     { path: 'questionnaires/:id', element: <QuestionnairePage /> },
-    { path: 'questionnaires/:id/edit', element: <BuilderPage /> },
+    {
+      path: 'questionnaires/:id/edit',
+      element: (
+        <NetworkOnly>
+          <BuilderPage />
+        </NetworkOnly>
+      ),
+    },
     { path: 'review/:id', element: <ReviewPage role="admin" /> },
     { path: 'locations/:id', element: <LocationCardPage /> },
     { path: 'venue-reports/:id', element: <VenueReportPage /> },

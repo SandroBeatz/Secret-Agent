@@ -66,9 +66,9 @@ test.describe('команда', () => {
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
 
-    await page.getByLabel('Город').selectOption({ label: 'Ош' })
+    await page.getByLabel('Город', { exact: true }).selectOption({ label: 'Ош' })
     await expect(page.getByRole('heading', { name: 'Агенты · 1' })).toBeVisible()
-    await page.getByLabel('Город').selectOption({ label: 'Все города' })
+    await page.getByLabel('Город', { exact: true }).selectOption({ label: 'Все города' })
 
     await page.getByRole('button', { name: 'Пригласить куратора' }).click()
     const invite = page.getByRole('dialog', { name: 'Новый куратор' })

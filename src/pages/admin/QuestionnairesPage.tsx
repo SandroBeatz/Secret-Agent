@@ -10,6 +10,7 @@ import { Icon } from '../../components/Icon'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { formatDate } from '../../lib/format'
 import { focusFirstInvalid } from '../../lib/forms'
+import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
 import {
   assignBrands,
@@ -34,6 +35,8 @@ type Open = { kind: 'copy'; source?: string } | { kind: 'new' } | { kind: 'assig
 export function QuestionnairesPage() {
   const { t } = useTranslation()
   const phone = usePhone()
+  // Опросники общие для сети: админ города их только смотрит (#42).
+  const cityAdmin = useCityAdmin()
   const navigate = useNavigate()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [dialog, setDialog] = useState<Open | null>(null)
@@ -93,18 +96,20 @@ export function QuestionnairesPage() {
           <p className="muted">{t('questionnaires.eyebrow')}</p>
           <h1>{t('nav.questionnaires')}</h1>
         </div>
-        <div className="row-wrap page-actions">
-          <Button
-            variant="secondary"
-            onClick={() => open({ kind: 'copy' })}
-            disabled={!ready || !ready.list.some((q) => q.stats.sections > 0)}
-          >
-            {t('questionnaires.createCopy')}
-          </Button>
-          <Button onClick={() => open({ kind: 'new' })} disabled={!ready}>
-            {t('questionnaires.createNew')}
-          </Button>
-        </div>
+        {!cityAdmin && (
+          <div className="row-wrap page-actions">
+            <Button
+              variant="secondary"
+              onClick={() => open({ kind: 'copy' })}
+              disabled={!ready || !ready.list.some((q) => q.stats.sections > 0)}
+            >
+              {t('questionnaires.createCopy')}
+            </Button>
+            <Button onClick={() => open({ kind: 'new' })} disabled={!ready}>
+              {t('questionnaires.createNew')}
+            </Button>
+          </div>
+        )}
       </header>
 
       {load.state === 'loading' && <LoadingState />}
@@ -122,7 +127,9 @@ export function QuestionnairesPage() {
       )}
       {ready && (
         <div className="stack-section">
-          <p className="inset muted">{t('questionnaires.note')}</p>
+          <p className="inset muted">
+            {t(cityAdmin ? 'questionnaires.readOnlyNetwork' : 'questionnaires.note')}
+          </p>
           {problem && (
             <p className="auth-notice auth-notice-error" role="alert">
               {t(`questionnaires.errors.${problem}`)}
@@ -140,9 +147,9 @@ export function QuestionnairesPage() {
                     questionnaire={q}
                     editing={editing === q.id}
                     // Конструктор работает на компьютере: на телефоне опросник только смотрят.
-                    onEdit={phone ? undefined : () => void edit(q.id)}
-                    onCopy={() => open({ kind: 'copy', source: q.id })}
-                    onAssign={() => open({ kind: 'assign', id: q.id })}
+                    onEdit={phone || cityAdmin ? undefined : () => void edit(q.id)}
+                    onCopy={cityAdmin ? undefined : () => open({ kind: 'copy', source: q.id })}
+                    onAssign={cityAdmin ? undefined : () => open({ kind: 'assign', id: q.id })}
                   />
                 </li>
               ))}
@@ -187,8 +194,8 @@ function QuestionnaireCard({
   questionnaire: QuestionnaireSummary
   editing: boolean
   onEdit?: () => void
-  onCopy: () => void
-  onAssign: () => void
+  onCopy?: () => void
+  onAssign?: () => void
 }) {
   const { t } = useTranslation()
   const line = q.published
@@ -243,15 +250,17 @@ function QuestionnaireCard({
             {t('questionnaires.edit')}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={onCopy}
-          disabled={q.stats.sections === 0}
-          aria-label={t('questionnaires.copyLabel', { name: q.name })}
-        >
-          {t('questionnaires.copy')}
-        </Button>
+        {onCopy && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onCopy}
+            disabled={q.stats.sections === 0}
+            aria-label={t('questionnaires.copyLabel', { name: q.name })}
+          >
+            {t('questionnaires.copy')}
+          </Button>
+        )}
         <Link
           className="btn btn-secondary btn-sm"
           to={questionnairePath(q.id)}
@@ -259,14 +268,16 @@ function QuestionnaireCard({
         >
           {t('questionnaires.view')}
         </Link>
-        <Button
-          size="sm"
-          variant="light"
-          onClick={onAssign}
-          aria-label={t('questionnaires.assignLabel', { name: q.name })}
-        >
-          {t('questionnaires.assign')}
-        </Button>
+        {onAssign && (
+          <Button
+            size="sm"
+            variant="light"
+            onClick={onAssign}
+            aria-label={t('questionnaires.assignLabel', { name: q.name })}
+          >
+            {t('questionnaires.assign')}
+          </Button>
+        )}
       </div>
     </article>
   )
