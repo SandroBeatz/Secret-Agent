@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../i18n/ru'
 import { getQueryClient } from '../lib/query'
 import { PullToRefresh } from './PullToRefresh'
-import { PULL_THRESHOLD, REFRESH_TIMEOUT, resist } from './pullRefresh'
+import { PULL_THRESHOLD, REFRESH_TIMEOUT, resist, STALE_GESTURE } from './pullRefresh'
 
 function setPhone(matches: boolean) {
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -107,12 +107,78 @@ describe('потянуть вниз, чтобы обновить', () => {
     expect(onRefresh).not.toHaveBeenCalled()
   })
 
-  it('во вложенной прокручиваемой области жест не начинается', () => {
+  it('во вложенной области с вертикальной прокруткой жест не начинается', () => {
+    const { onRefresh, page } = setup()
+    page.style.overflowY = 'auto'
+    Object.defineProperty(page, 'scrollHeight', { value: 800 })
+    Object.defineProperty(page, 'clientHeight', { value: 300 })
+    pull(page, 270)
+    expect(onRefresh).not.toHaveBeenCalled()
+  })
+
+  it('с блока, прокручиваемого вбок (доска, вкладки), тянуть вниз можно', () => {
     const { onRefresh, page } = setup()
     page.style.overflowX = 'auto'
     Object.defineProperty(page, 'scrollWidth', { value: 800 })
     Object.defineProperty(page, 'clientWidth', { value: 300 })
     pull(page, 270)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('со списка (select) тянуть можно, а простое касание списка не трогаем', () => {
+    const { onRefresh, page } = setup()
+    const select = document.createElement('select')
+    page.append(select)
+    touch('touchstart', select, [[100, 10]])
+    const tap = touch('touchend', select, [])
+    expect(tap.defaultPrevented).toBe(false)
+    expect(document.querySelector('.pull-refresh')).toBeNull()
+    pull(select, 270)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('в поле текста жест не начинается', () => {
+    const { onRefresh, page } = setup()
+    const area = document.createElement('textarea')
+    page.append(area)
+    pull(area, 270)
+    expect(onRefresh).not.toHaveBeenCalled()
+  })
+
+  it('touchmove не пассивный только на время жеста, а не на всём окне', () => {
+    const add = vi.spyOn(window, 'addEventListener')
+    const { page } = setup()
+    expect(add.mock.calls.some(([type]) => type === 'touchmove')).toBe(false)
+    const remove = vi.spyOn(page, 'removeEventListener')
+    pull(page, 50)
+    expect(remove.mock.calls.map(([type]) => type)).toContain('touchmove')
+    add.mockRestore()
+  })
+
+  it('элемент под пальцем убрали из DOM посреди жеста — значок не зависает', () => {
+    const { onRefresh, page } = setup()
+    const item = document.createElement('button')
+    page.append(item)
+    touch('touchstart', item, [[100, 10]])
+    touch('touchmove', item, [[100, 30]])
+    touch('touchmove', item, [[100, 100]])
+    expect(document.querySelector('.pull-refresh')).not.toBeNull()
+    // До window такой touchend не доходит: экран перерисовался, кнопки в DOM уже нет.
+    item.remove()
+    touch('touchend', item, [])
+    expect(document.querySelector('.pull-refresh')).toBeNull()
+    expect(onRefresh).not.toHaveBeenCalled()
+  })
+
+  it('конец касания так и не пришёл — значок уходит сам', () => {
+    vi.useFakeTimers()
+    const { onRefresh, page } = setup()
+    touch('touchstart', page, [[100, 10]])
+    touch('touchmove', page, [[100, 30]])
+    touch('touchmove', page, [[100, 300]])
+    expect(document.querySelector('.pull-refresh')).not.toBeNull()
+    act(() => void vi.advanceTimersByTime(STALE_GESTURE))
+    expect(document.querySelector('.pull-refresh')).toBeNull()
     expect(onRefresh).not.toHaveBeenCalled()
   })
 

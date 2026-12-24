@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../i18n/ru'
@@ -166,5 +166,44 @@ describe('нижняя панель на подстраницах', () => {
     const navs = await screen.findAllByRole('navigation', { name: ru.nav.main })
     expect(navs).toHaveLength(1)
     expect(navs[0]).toHaveClass('sidebar')
+  })
+})
+
+describe('переходы по нижней панели', () => {
+  beforeEach(() => resetAuthForTests())
+
+  function openRouter(path: string) {
+    const router = createMemoryRouter(routes, { initialEntries: [path] })
+    render(<RouterProvider router={router} />)
+    return router
+  }
+
+  it('у агента вкладка заменяет раздел в истории: «свайп назад» не уводит на прошлую', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: AGENT_ID })
+    const router = openRouter('/agent/history')
+    const tabbar = await screen.findByRole('navigation', { name: ru.nav.main })
+    fireEvent.click(within(tabbar).getByRole('link', { name: ru.nav.profile }))
+    expect(router.state.location.pathname).toBe('/agent/profile')
+    expect(router.state.historyAction).toBe('REPLACE')
+  })
+
+  it('у админа на телефоне вкладки и «Ещё» заменяют раздел, а боковое меню — обычный шаг', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: ADMIN_ID })
+    const router = openRouter('/admin/review')
+    await screen.findAllByRole('navigation', { name: ru.nav.main })
+    const tabbar = document.querySelector<HTMLElement>('.tabbar')!
+    fireEvent.click(within(tabbar).getByRole('link', { name: ru.nav.payouts }))
+    expect(router.state.location.pathname).toBe('/admin/payouts')
+    expect(router.state.historyAction).toBe('REPLACE')
+
+    fireEvent.click(within(tabbar).getByRole('link', { name: ru.nav.more }))
+    expect(router.state.location.pathname).toBe('/admin/more')
+    expect(router.state.historyAction).toBe('REPLACE')
+
+    const sidebar = document.querySelector<HTMLElement>('.sidebar')!
+    fireEvent.click(within(sidebar).getByRole('link', { name: ru.nav.review }))
+    expect(router.state.location.pathname).toBe('/admin/review')
+    expect(router.state.historyAction).toBe('PUSH')
+    resetAuthForTests()
   })
 })

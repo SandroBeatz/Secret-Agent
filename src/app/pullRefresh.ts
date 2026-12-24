@@ -13,6 +13,14 @@ export const REFRESH_TIMEOUT = 15_000
 
 /** Где жест работает: сенсорный экран телефона. На компьютере и планшете — нет. */
 export const PHONE_QUERY = '(pointer: coarse) and (max-width: 767px)'
+/**
+ * Агент видит мобильный каркас на любой ширине (и телефон, повёрнутый боком), поэтому у него
+ * жест работает на любом сенсорном экране. Те же условия — у overscroll-behavior в global.css:
+ * где браузер не обновляет страницу сам, там обновляет жест.
+ */
+export const TOUCH_QUERY = '(pointer: coarse)'
+/** Палец стоит без движения так долго — жест считаем брошенным, значок убираем. */
+export const STALE_GESTURE = 4_000
 
 /** Палец уходит на dy, а значок — меньше и всё медленнее: тянется с сопротивлением. */
 export function resist(dy: number): number {
@@ -26,18 +34,19 @@ export function pageScrollTop(): number {
 
 /**
  * Можно ли начать жест с этого места. Не начинаем: страница прокручена, открыт диалог,
- * палец на прокручиваемой области (вбок или вглубь) или в поле, где тянут текст.
+ * палец на области, прокручиваемой по вертикали, или в поле, где тянут текст или ползунок.
+ * Блоки, прокручиваемые вбок (доска, вкладки), жесту не мешают: движение вбок отбросит onMove.
+ * Список (select) тоже: пока палец не ушёл вниз дальше SLOP, касание работает как обычно.
  */
 export function canStartAt(target: EventTarget | null): boolean {
   if (pageScrollTop() > 0) return false
   if (document.querySelector('dialog[open], [aria-modal="true"]')) return false
   let el = target instanceof Element ? target : null
-  if (el?.closest('textarea, select, input[type="range"], [contenteditable="true"]')) return false
+  if (el?.closest('textarea, input[type="range"], [contenteditable="true"]')) return false
   for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-    const style = getComputedStyle(el)
-    const scrollsY = /auto|scroll/.test(style.overflowY) && el.scrollHeight > el.clientHeight
-    const scrollsX = /auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth
-    if (scrollsX || scrollsY) return false
+    const scrollsY =
+      /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight
+    if (scrollsY) return false
   }
   return true
 }

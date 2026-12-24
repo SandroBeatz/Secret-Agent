@@ -12,6 +12,7 @@ import {
   REFRESH_TIMEOUT,
   resist,
   SLOP,
+  STALE_GESTURE,
 } from './pullRefresh'
 
 type State = 'idle' | 'pulling' | 'refreshing'
@@ -23,9 +24,12 @@ type State = 'idle' | 'pulling' | 'refreshing'
  */
 export function PullToRefresh({
   enabled,
+  media = PHONE_QUERY,
   onRefresh,
 }: {
   enabled: boolean
+  /** На каких экранах работает жест (media query). */
+  media?: string
   /** По умолчанию — запросы открытого экрана. */
   onRefresh?: () => Promise<unknown>
 }) {
@@ -43,42 +47,77 @@ export function PullToRefresh({
 
   useEffect(() => {
     if (!enabled) return
-    const phone = window.matchMedia?.(PHONE_QUERY)
+    const touchscreen = window.matchMedia?.(media)
     let alive = true
-    // Жест: где начался, решено ли уже, что это «потянуть», и сколько натянуто.
-    let gesture: { x: number; y: number; pulling: boolean; distance: number } | null = null
+    // Жест: где начался, на каком элементе, решено ли уже, что это «потянуть», и сколько натянуто.
+    let gesture: {
+      x: number
+      y: number
+      target: EventTarget
+      pulling: boolean
+      distance: number
+    } | null = null
+    let staleTimer: ReturnType<typeof setTimeout> | undefined
+
+    /** Жест окончен: снять его слушатели. Возвращает, каким он был. */
+    const finish = () => {
+      clearTimeout(staleTimer)
+      const ended = gesture
+      gesture = null
+      if (ended) {
+        ended.target.removeEventListener('touchmove', onMove)
+        ended.target.removeEventListener('touchend', onEnd)
+        ended.target.removeEventListener('touchcancel', reset)
+      }
+      return ended
+    }
 
     const reset = () => {
-      gesture = null
+      finish()
       setState('idle')
       setDistance(0)
     }
 
-    const onStart = (e: TouchEvent) => {
-      if (busy.current) return
-      // Второй палец (масштаб): это уже не «потянуть».
-      if (e.touches.length !== 1) {
-        if (gesture?.pulling) reset()
-        else gesture = null
-        return
-      }
-      if (!phone?.matches || !canStartAt(e.target)) return
-      const touch = e.touches[0]!
-      gesture = { x: touch.clientX, y: touch.clientY, pulling: false, distance: 0 }
+    // Палец застыл, или конец касания не пришёл вовсе: значок не остаётся висеть.
+    const armStale = () => {
+      clearTimeout(staleTimer)
+      staleTimer = setTimeout(reset, STALE_GESTURE)
     }
 
-    const onMove = (e: TouchEvent) => {
+    const onStart = (e: TouchEvent) => {
+      if (busy.current) return
+      // Прошлый жест не закончился (второй палец или потерянный touchend): сбросить.
+      if (gesture) {
+        if (gesture.pulling) reset()
+        else finish()
+      }
+      if (e.touches.length !== 1) return
+      if (!touchscreen?.matches || !canStartAt(e.target)) return
+      const touch = e.touches[0]!
+      const target = e.target ?? window
+      gesture = { x: touch.clientX, y: touch.clientY, target, pulling: false, distance: 0 }
+      // Слушаем сам элемент под пальцем, а не window: так события дойдут, даже если экран
+      // уберёт его из DOM посреди жеста. И touchmove не пассивный только на время жеста.
+      target.addEventListener('touchmove', onMove, { passive: false })
+      target.addEventListener('touchend', onEnd)
+      target.addEventListener('touchcancel', reset)
+      armStale()
+    }
+
+    function onMove(event: Event) {
+      const e = event as TouchEvent
       if (!gesture) return
       if (e.touches.length !== 1) return reset()
+      armStale()
       const touch = e.touches[0]!
       const dx = touch.clientX - gesture.x
       const dy = touch.clientY - gesture.y
       if (!gesture.pulling) {
         // Вбок — это карусель или таблица; вверх — обычная прокрутка.
-        if (Math.abs(dx) > SLOP && Math.abs(dx) >= Math.abs(dy)) return void (gesture = null)
-        if (dy < -SLOP) return void (gesture = null)
+        if (Math.abs(dx) > SLOP && Math.abs(dx) >= Math.abs(dy)) return void finish()
+        if (dy < -SLOP) return void finish()
         if (dy <= SLOP) return
-        if (pageScrollTop() > 0) return void (gesture = null)
+        if (pageScrollTop() > 0) return void finish()
         gesture.pulling = true
         // Отсчёт с этого места, чтобы значок не прыгал на величину порога.
         gesture.y = touch.clientY
@@ -90,11 +129,14 @@ export function PullToRefresh({
       setDistance(gesture.distance)
     }
 
-    const onEnd = () => {
-      if (!gesture?.pulling) return void (gesture = null)
-      const ready = gesture.distance >= PULL_THRESHOLD
-      gesture = null
-      if (!ready) return reset()
+    function onEnd() {
+      const ended = finish()
+      if (!ended?.pulling) return
+      if (ended.distance < PULL_THRESHOLD) {
+        setState('idle')
+        setDistance(0)
+        return
+      }
       busy.current = true
       setState('refreshing')
       setDistance(PULL_HOLD)
@@ -114,22 +156,16 @@ export function PullToRefresh({
     }
 
     window.addEventListener('touchstart', onStart, { passive: true })
-    window.addEventListener('touchmove', onMove, { passive: false })
-    window.addEventListener('touchend', onEnd)
-    window.addEventListener('touchcancel', reset)
     return () => {
       alive = false
       window.removeEventListener('touchstart', onStart)
-      window.removeEventListener('touchmove', onMove)
-      window.removeEventListener('touchend', onEnd)
-      window.removeEventListener('touchcancel', reset)
       // Экран без жеста (визит агента): значок не остаётся висеть.
-      gesture = null
+      finish()
       busy.current = false
       setState('idle')
       setDistance(0)
     }
-  }, [enabled])
+  }, [enabled, media])
 
   const ready = state === 'refreshing' || distance >= PULL_THRESHOLD
   return (
