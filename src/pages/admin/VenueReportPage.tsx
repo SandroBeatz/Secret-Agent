@@ -7,6 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { CheckField, TextAreaField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { ErrorState, LoadingState } from '../../components/States'
+import { loadVenueEmails, sendVenueEmail, type VenueEmail } from '../../lib/venueEmail'
 import { generateVenueSummary } from '../../lib/venueSummary'
 import { formatDate, formatDateTime, formatMonth, formatPeriod } from '../../lib/format'
 import {
@@ -77,7 +78,10 @@ export function VenueReportPage() {
   const [texts, setTexts] = useState<Texts>({ summary: '', recommendations: '', email: '' })
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
-  const [confirm, setConfirm] = useState(false)
+  // Подтверждение отправки: письмом или только отметкой (без письма).
+  const [confirm, setConfirm] = useState<'email' | 'manual' | null>(null)
+  const [emails, setEmails] = useState<VenueEmail[]>([])
+  const [emailing, setEmailing] = useState(false)
   const [ai, setAi] = useState(false)
   const [aiConfirm, setAiConfirm] = useState(false)
   const [pdf, setPdf] = useState<'open' | 'download' | null>(null)
@@ -103,6 +107,7 @@ export function VenueReportPage() {
       if (r.error) return setLoad({ state: 'error', error: r.error })
       setLoad({ state: 'ready', report: r.data })
       if (!keepTexts) setTexts(textsOf(r.data))
+      setEmails(await loadVenueEmails(id))
     },
     [id],
   )
@@ -132,6 +137,7 @@ export function VenueReportPage() {
   }
 
   const report = load.report
+  const lastEmail = emails[0] ?? null
   const sent = report.status === 'sent'
   const saved = textsOf(report)
   const dirty =
@@ -173,8 +179,13 @@ export function VenueReportPage() {
   const emailOk = EMAIL.test(texts.email.trim())
   const selected = report.periods.filter((p) => p.selected).map((p) => p.id)
 
-  async function send() {
-    setConfirm(false)
+  // Что видно в предпросмотре, то и в PDF: с несохранённым текстом.
+  const shown: VenueReport = sent
+    ? report
+    : { ...report, summary: blank(texts.summary), recommendations: blank(texts.recommendations) }
+
+  async function send(mode: 'email' | 'manual') {
+    setConfirm(null)
     if (busy) return
     setBusy(true)
     setNotice(null)
@@ -185,6 +196,14 @@ export function VenueReportPage() {
         setBusy(false)
         return setNotice({ error: true, text: t(`venueReports.errors.${error}`) })
       }
+    }
+    if (mode === 'email') {
+      // PDF собирается из сохранённого отчёта с несохранённым текстом — как в предпросмотре.
+      const r = await sendVenueEmail(t, shown)
+      await reload(true)
+      setBusy(false)
+      if (r.error) return setNotice({ error: true, text: t(`venueEmail.errors.${r.error}`) })
+      return setNotice({ error: false, text: t('venueEmail.sent') })
     }
     const r = await markVenueReportSent(id)
     setBusy(false)
@@ -230,11 +249,6 @@ export function VenueReportPage() {
   const hasText = texts.summary.trim() !== '' || texts.recommendations.trim() !== ''
 
   const monthName = formatMonth(report.month)
-  // Что видно в предпросмотре, то и в PDF: с несохранённым текстом.
-  const shown: VenueReport = sent
-    ? report
-    : { ...report, summary: blank(texts.summary), recommendations: blank(texts.recommendations) }
-
   /** Собрать PDF и открыть во вкладке или скачать. */
   async function runPdf(mode: 'open' | 'download') {
     if (pdf) return
@@ -330,6 +344,7 @@ export function VenueReportPage() {
                   email: report.manager_email ?? '—',
                 })}
               </p>
+              {lastEmail && <EmailStatusLine email={lastEmail} />}
               {pdfButtons}
             </section>
           ) : (
@@ -516,7 +531,16 @@ export function VenueReportPage() {
                       <Button
                         variant="primary"
                         aria-disabled={busy || undefined}
-                        onClick={() => setConfirm(true)}
+                        onClick={() => !busy && setConfirm('email')}
+                      >
+                        {busy && confirm === null && emailing
+                          ? t('venueEmail.working')
+                          : t('venueEmail.send')}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        aria-disabled={busy || undefined}
+                        onClick={() => !busy && setConfirm('manual')}
                       >
                         {t('venueReport.markSent')}
                       </Button>
@@ -530,6 +554,7 @@ export function VenueReportPage() {
                     </>
                   )}
                 </div>
+                {lastEmail && <EmailStatusLine email={lastEmail} />}
                 {report.status === 'draft' && (!report.reviewed || !emailOk) && (
                   <p id="venue-ready-hint" className="muted">
                     {t(report.reviewed ? 'venueReport.emailHint' : 'venueReport.readyHint')}
@@ -562,21 +587,44 @@ export function VenueReportPage() {
         }
       />
       <Dialog
-        open={confirm}
-        onClose={() => setConfirm(false)}
-        title={t('venueReport.confirmTitle')}
-        description={t('venueReport.confirmText', { email: texts.email.trim() || '—' })}
+        open={confirm !== null}
+        onClose={() => setConfirm(null)}
+        title={t(confirm === 'email' ? 'venueEmail.confirmTitle' : 'venueReport.confirmTitle')}
+        description={t(confirm === 'email' ? 'venueEmail.confirmText' : 'venueReport.confirmText', {
+          email: texts.email.trim() || '—',
+        })}
         actions={
           <>
-            <Button variant="secondary" onClick={() => setConfirm(false)}>
+            <Button variant="secondary" onClick={() => setConfirm(null)}>
               {t('venueReport.cancel')}
             </Button>
-            <Button variant="primary" onClick={() => void send()}>
-              {t('venueReport.markSent')}
+            <Button
+              variant="primary"
+              onClick={() => {
+                const mode = confirm ?? 'manual'
+                setEmailing(mode === 'email')
+                void send(mode)
+              }}
+            >
+              {t(confirm === 'email' ? 'venueEmail.send' : 'venueReport.markSent')}
             </Button>
           </>
         }
       />
     </>
+  )
+}
+
+/** Статус последнего письма: отправляется, отправлено, доставлено, не дошло. */
+function EmailStatusLine({ email }: { email: VenueEmail }) {
+  const { t } = useTranslation()
+  const bad = email.status === 'bounced' || email.status === 'failed'
+  return (
+    <p className={bad ? 'venue-email-status venue-email-failed' : 'venue-email-status muted'}>
+      {t(`venueEmail.status.${email.status}`, {
+        email: email.to_email,
+        date: formatDateTime(email.created_at),
+      })}
+    </p>
   )
 }

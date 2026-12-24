@@ -1052,6 +1052,23 @@ export type Database = {
           },
         ]
       }
+      venue_report_emails: {
+        Row: {
+          id: string
+          report_id: string
+          request: string
+          to_email: string
+          status: string
+          provider_id: string | null
+          error: string | null
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       venue_reports: {
         Row: {
           id: string
@@ -1379,6 +1396,14 @@ export type Database = {
       venue_report: { Args: { report: string }; Returns: Json }
       venue_report_mark_sent: { Args: { report: string }; Returns: Json }
       ai_usage_take: { Args: { report: string }; Returns: boolean }
+      venue_email_start: {
+        Args: { report: string; request: string }
+        Returns: Database['public']['Tables']['venue_report_emails']['Row']
+      }
+      venue_email_finish: {
+        Args: { email: string; provider: string | null; failure: string | null }
+        Returns: Json
+      }
       analytics_location: {
         Args: { location: string; period: string; size?: number }
         Returns: Json

@@ -83,13 +83,16 @@ Deno.test('тестовый стенд: письмо уходит на тест�
   assert(String(sent[0]!.body.subject).includes('boss@example.com'))
 })
 
-Deno.test('без ключа — not_configured, сбой записан', async () => {
+Deno.test('без ключа — демо: письмо не уходит, отчёт отмечается отправленным', async () => {
   const { handler, calls, sent } = setup({ apiKey: undefined })
   const res = await handler(post())
-  assertEquals(res.status, 503)
-  assertEquals((await res.json()).error, 'not_configured')
+  assertEquals(res.status, 200)
+  assertEquals((await res.json()).demo, true)
   assertEquals(sent.length, 0)
-  assertEquals(calls.at(-1)?.args.failure, 'not_configured')
+  assertEquals(calls.at(-1), {
+    fn: 'venue_email_finish',
+    args: { email: 'e1', provider: `demo-${REQUEST}`, failure: null },
+  })
 })
 
 Deno.test('Resend ответил ошибкой — send_failed, отчёт не отмечается', async () => {

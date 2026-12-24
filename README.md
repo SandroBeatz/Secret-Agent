@@ -49,6 +49,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/agent_stats.test.sql` | Статистика агентов: визиты, срывы, возвраты, метки «щедрый» и «строгий», выгрузка ответов |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/venue_reports.test.sql` | Отчёты заведениям: список месяца, черновики, без имени агента, скрытые примечания, заморозка при отправке, уведомление «месяц готов» |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/ai_usage.test.sql` | ИИ-резюме: только админ, не для отправленного отчёта, лимит 100 генераций в сутки |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/venue_emails.test.sql` | Письма заведениям: только готовый отчёт, без двойной отправки, успех замораживает отчёт, доставка и недоставка |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/questionnaires.test.sql` | Проверки опросников: копия, черновик новой версии, бренды, версии заданий |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/builder.test.sql` | Проверки конструктора: сохранение черновика, условия, проверки перед публикацией |
 | `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/lifecycle_race.test.sql` | Гонки двух одновременных смен статуса (нужен dblink и суперпользователь, в CI не запускается) |
@@ -70,9 +71,13 @@ npm run dev
 
 - `send-push` — пуши (#28): база вызывает её на каждое новое уведомление, если у получателя есть подписки. Функция проверяет секрет вызова и настройки пушей, отправляет Web Push и удаляет недействительные подписки. Ключи лежат в Supabase Vault: `push_hook_url` (адрес функции), `push_hook_secret`, `vapid_public_key`, `vapid_private_key`. Открытый VAPID-ключ публичный и записан также в `src/lib/push.ts`.
 
-- `venue-summary` — черновик резюме и рекомендаций отчёта заведению от OpenAI (#39). Читает отчёт от имени пользователя (права проверяет база), учитывает генерацию в `ai_usage` (100 в сутки на сеть). Ключ: `supabase secrets set OPENAI_API_KEY=…`, модель по желанию: `OPENAI_MODEL=…`. Без ключа отвечает `not_configured`, и админ пишет текст вручную.
+- `venue-summary` — черновик резюме и рекомендаций отчёта заведению от OpenAI (#39). Читает отчёт от имени пользователя (права проверяет база), учитывает генерацию в `ai_usage` (100 в сутки на сеть). Ключ: `supabase secrets set OPENAI_API_KEY=…`, модель по желанию: `OPENAI_MODEL=…`. Без ключа — демо-режим: текст собирается по шаблону из данных отчёта (`demo.ts`), OpenAI не вызывается.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report`, `send-push` и `venue-summary`. Функции сами проверяют, кто их вызывает.
+- `send-venue-report` — письмо с PDF отчёта заведению управляющему через Resend (#40). PDF собирает браузер и кладёт в хранилище `venue-pdfs`, функция отправляет его от имени админа (права проверяет база) с ключом идемпотентности: двойное нажатие не отправит второе письмо. Успешное письмо отмечает отчёт отправленным. Без `RESEND_API_KEY` функция работает в демо-режиме: письмо не уходит, отчёт отмечается отправленным. Секреты: `RESEND_API_KEY`, `RESEND_FROM` («Нават <reports@домен>», домен подтверждён в Resend), на тестовом стенде `EMAIL_TEST_RECIPIENT` — тогда все письма уходят на этот адрес, а реальный получатель пишется в теме.
+
+- `resend-webhook` — события доставки от Resend: «доставлено» и «не дошло» (тогда админам уходит уведомление). Подпись проверяется секретом `RESEND_WEBHOOK_SECRET`; адрес функции указывается в Resend → Webhooks, события `email.delivered`, `email.bounced`, `email.failed`.
+
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report`, `send-push`, `venue-summary`, `send-venue-report` и `resend-webhook`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 

@@ -135,10 +135,6 @@ export function createHandler(deps: Deps) {
     const finish = async (provider: string | null, failure: string | null) =>
       db.rpc('venue_email_finish', { email: email.id, provider, failure })
 
-    if (!deps.apiKey || !deps.from) {
-      await finish(null, 'not_configured')
-      return fail(503, 'not_configured')
-    }
     const read = await db.rpc('venue_report', { report })
     if (read.error) {
       await finish(null, 'report')
@@ -148,6 +144,14 @@ export function createHandler(deps: Deps) {
     if (!pdf) {
       await finish(null, 'no_pdf')
       return fail(400, 'no_pdf')
+    }
+
+    // Без ключа Resend — демо-режим (проект для презентации): письмо не уходит, но попытка
+    // записана с id «demo-…», отчёт отмечается отправленным, как после настоящего письма.
+    if (!deps.apiKey || !deps.from) {
+      const done = await finish(`demo-${request}`, null)
+      if (done.error) return dbFailure(done.error)
+      return reply(200, { status: 'sent', report: done.data, demo: true })
     }
 
     const content = letter(read.data as ReportData)
