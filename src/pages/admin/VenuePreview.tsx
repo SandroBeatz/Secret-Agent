@@ -42,7 +42,7 @@ export function VenuePreview({
   ].filter(Boolean)
 
   return (
-    <article className="venue-paper" aria-label={t('venuePreview.label')}>
+    <article className="venue-paper" lang="ru" aria-label={t('venuePreview.label')}>
       <header className="venue-paper-top">
         {/* Бумага всегда светлая, поэтому логотип светлой темы и в тёмной. */}
         <img className="venue-paper-logo" src="/navat-logo.svg" alt={t('app.brand')} height={32} />

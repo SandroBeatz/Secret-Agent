@@ -53,8 +53,9 @@ const bishkekParts = new Intl.DateTimeFormat('en-CA', {
 })
 
 function partsOf(value: Date) {
+  const parts = bishkekParts.formatToParts(value)
   const part = (type: Intl.DateTimeFormatPartTypes) =>
-    bishkekParts.formatToParts(value).find((p) => p.type === type)?.value ?? ''
+    parts.find((p) => p.type === type)?.value ?? ''
   return {
     year: part('year'),
     month: Number(part('month')) - 1,
@@ -182,6 +183,12 @@ function build(language: FormatLanguage) {
     },
     /** Период с годом: «1–15 февраля 2026»; через год — «16 декабря 2026 – 15 января 2027». */
     formatPeriodYear: (startsOn: string, endsOn: string) => {
+      // По-кыргызски год впереди, как у остальных дат: «2026-ж., 16–31-декабрь».
+      if (language === 'ky') {
+        if (startsOn.slice(0, 4) === endsOn.slice(0, 4))
+          return `${startsOn.slice(0, 4)}-ж., ${f.formatPeriod(startsOn, endsOn)}`
+        return `${startsOn.slice(0, 4)}-ж., ${f.formatDay(startsOn)} \u2013 ${endsOn.slice(0, 4)}-ж., ${f.formatDay(endsOn)}`
+      }
       if (startsOn.slice(0, 4) === endsOn.slice(0, 4)) {
         return `${f.formatPeriod(startsOn, endsOn)} ${startsOn.slice(0, 4)}`
       }
