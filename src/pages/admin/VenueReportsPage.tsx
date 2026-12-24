@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -10,6 +11,7 @@ import { Tabs } from '../../components/Tabs'
 import { percentTone } from '../../lib/analytics'
 import { formatMonth, formatMonthName, formatPercent } from '../../lib/format'
 import { usePhone } from '../../lib/media'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { sendVenueEmail } from '../../lib/venueEmail'
 import {
   generateVenueReports,
@@ -26,55 +28,39 @@ import { STATE_TONES } from './venueStates'
 type Filter = 'all' | VenueState
 const FILTERS: Filter[] = ['all', 'waiting', 'draft', 'ready', 'sent']
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: VenueError }
-  | { state: 'ready'; rows: VenueRow[] }
-
 /** Отчёты заведениям за месяц (#37, макеты VenueReports и MAdminVenue). */
 export function VenueReportsPage() {
   const { t } = useTranslation()
   const phone = usePhone()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [months, setMonths] = useState<VenueMonth[] | null>(null)
-  const [monthsError, setMonthsError] = useState<VenueError | null>(null)
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const monthsQuery = useQuery<VenueMonth[], LoadError<VenueError>>({
+    queryKey: queryKeys.venueReports.months(),
+    queryFn: () => unwrap(loadVenueMonths()),
+  })
+  const monthsView = viewOf(monthsQuery)
+  const months = monthsView.state === 'ready' ? monthsView.data : null
+  const monthsError = monthsView.state === 'error' ? monthsView.error : null
   const [filter, setFilter] = useState<Filter>('all')
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
   const [confirmSend, setConfirmSend] = useState(false)
   const [progress, setProgress] = useState<string | null>(null)
-  const latest = useRef(0)
 
   const wanted = params.get('month')
   const month = months ? (months.find((m) => m.month === wanted) ?? months[0])?.month : null
 
-  const loadMonths = useCallback(async () => {
-    setMonthsError(null)
-    const r = await loadVenueMonths()
-    if (r.error) return setMonthsError(r.error)
-    setMonths(r.data)
-  }, [])
-
-  const reload = useCallback(async (m: string) => {
-    const call = ++latest.current
-    const r = await loadVenueMonth(m)
-    if (call !== latest.current) return
-    setLoad(r.error ? { state: 'error', error: r.error } : { state: 'ready', rows: r.data })
-  }, [])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadMonths()
-  }, [loadMonths])
-
-  useEffect(() => {
-    if (month) void reload(month)
-  }, [month, reload])
+  const monthQuery = useQuery<VenueRow[], LoadError<VenueError>>({
+    queryKey: queryKeys.venueReports.month(month ?? ''),
+    queryFn: () => unwrap(loadVenueMonth(month!)),
+    enabled: !!month,
+  })
+  const load = viewOf(monthQuery)
+  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.venueReports.all })
 
   const failed = monthsError ?? (load.state === 'error' ? load.error : null)
-  const rows = load.state === 'ready' ? load.rows : []
+  const rows = load.state === 'ready' ? load.data : []
   const count = (f: Filter) =>
     f === 'all' ? rows.length : rows.filter((r) => r.state === f).length
   const shown = filter === 'all' ? rows : rows.filter((r) => r.state === filter)
@@ -88,7 +74,7 @@ export function VenueReportsPage() {
     setBusy(null)
     if (r.error) return setNotice({ error: true, text: t(`venueReports.errors.${r.error}`) })
     setNotice({ error: false, text: t('venueReports.generated', { count: r.data }) })
-    void reload(month)
+    void reload()
   }
 
   const toSend = rows.filter((r) => r.state === 'ready' && r.report_id && r.manager_email)
@@ -123,7 +109,7 @@ export function VenueReportsPage() {
             }),
           },
     )
-    void reload(month)
+    void reload()
   }
 
   async function open(row: VenueRow) {
@@ -136,9 +122,16 @@ export function VenueReportsPage() {
       setBusy(null)
       return setNotice({ error: true, text: t(`venueReports.errors.${r.error}`) })
     }
-    const next = await loadVenueMonth(month)
+    // Свежий список месяца — и в кэш: в нём теперь есть отчёт этой локации.
+    const next = await queryClient
+      .fetchQuery({
+        queryKey: queryKeys.venueReports.month(month),
+        queryFn: () => unwrap(loadVenueMonth(month)),
+        staleTime: 0,
+      })
+      .catch(() => null)
     setBusy(null)
-    const id = next.data?.find((x) => x.location_id === row.location_id)?.report_id
+    const id = next?.find((x) => x.location_id === row.location_id)?.report_id
     if (id) navigate(`/admin/venue-reports/${id}`)
     else setNotice({ error: true, text: t('venueReports.errors.server') })
   }
@@ -203,7 +196,6 @@ export function VenueReportsPage() {
               disabled={busy !== null}
               onChange={(event) => {
                 setNotice(null)
-                setLoad({ state: 'loading' })
                 setParams({ month: event.target.value }, { replace: true })
               }}
             >
@@ -261,7 +253,9 @@ export function VenueReportsPage() {
                   ? 'ui.errorText'
                   : 'venueReports.errors.server',
             )}
-            onRetry={() => (monthsError || !month ? void loadMonths() : void reload(month))}
+            onRetry={() =>
+              monthsError || !month ? void monthsQuery.refetch() : void monthQuery.refetch()
+            }
           />
         </section>
       ) : months && months.length === 0 ? (

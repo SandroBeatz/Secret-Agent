@@ -126,7 +126,7 @@ describe('мои задания', () => {
   it('приветствие, группы, прогресс и доработка', async () => {
     open('/agent')
     expect(await screen.findByText('Привет, Арсен')).toBeInTheDocument()
-    const current = screen.getByRole('region', { name: a.groups.current })
+    const current = await screen.findByRole('region', { name: a.groups.current })
     expect(within(current).getByText('34 / 56')).toBeInTheDocument()
     expect(within(current).getByText('Куратор вернул: Нет фото чека')).toBeInTheDocument()
     const fresh = screen.getByRole('region', { name: a.groups.new })

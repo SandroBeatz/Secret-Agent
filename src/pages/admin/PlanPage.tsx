@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useBlocker } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -18,6 +19,7 @@ import {
 } from '../../lib/format'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   byCity,
   deadlineDay,
@@ -54,6 +56,30 @@ type Load =
       curators: PlanCurator[]
     }
 
+interface PlanData {
+  rows: PlanRow[]
+  curators: PlanCurator[]
+}
+
+/** По умолчанию — текущий период, пока его план не отправлен; потом следующий. */
+const defaultWhich = (periods: PlanPeriod[]): Which =>
+  periods[0]?.plan_sent_at && periods[1] ? 'next' : 'current'
+
+const periodOf = (periods: PlanPeriod[], which: Which) => periods[which === 'next' ? 1 : 0]
+
+function planView(
+  periods: UseQueryResult<PlanPeriod[], LoadError<PlanError>>,
+  plan: UseQueryResult<PlanData, LoadError<PlanError>>,
+  period: PlanPeriod | undefined,
+): Load {
+  const p = viewOf(periods)
+  if (p.state !== 'ready') return p
+  if (!period) return { state: 'error', error: 'not_found' }
+  const r = viewOf(plan)
+  if (r.state !== 'ready') return r
+  return { state: 'ready', periods: p.data, ...r.data }
+}
+
 type Notice = { tone: 'error' | 'info'; text: string } | null
 
 type Open =
@@ -68,8 +94,26 @@ export function PlanPage() {
   const phone = usePhone()
   // Период общий для всей сети: его дедлайн меняет только админ сети (#42).
   const cityAdmin = useCityAdmin()
-  const [which, setWhich] = useState<Which | null>(null)
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  // Период, выбранный на экране; null — по умолчанию (defaultWhich).
+  const [picked, setPicked] = useState<Which | null>(null)
+  const periodsQuery = useQuery<PlanPeriod[], LoadError<PlanError>>({
+    queryKey: queryKeys.plan.periods(),
+    queryFn: () => unwrap(loadPeriods()),
+  })
+  const periods = periodsQuery.data
+  const which = picked ?? (periods ? defaultWhich(periods) : null)
+  // Период по умолчанию выбирается один раз — по свежему списку после открытия экрана (из кэша
+  // он может быть старым). Дальше его меняет только админ: фоновое обновление с новым
+  // plan_sent_at не переключает экран на следующий период под несохранёнными правками.
+  if (picked === null && which !== null && periodsQuery.isFetchedAfterMount) setPicked(which)
+  const shownPeriod = periods && which ? periodOf(periods, which) : undefined
+  const planQuery = useQuery<PlanData, LoadError<PlanError>>({
+    queryKey: queryKeys.plan.rows(shownPeriod?.id ?? ''),
+    queryFn: () => unwrap(loadPlan(shownPeriod!.id)),
+    enabled: !!shownPeriod,
+  })
+  const load = planView(periodsQuery, planQuery, shownPeriod)
   // Правки на экране поверх сохранённого: ключ — локация.
   const [choices, setChoices] = useState<Map<string, PlanChoice>>(new Map())
   const [busy, setBusy] = useState<'save' | 'send' | null>(null)
@@ -77,25 +121,11 @@ export function PlanPage() {
   const [dialog, setDialog] = useState<Open | null>(null)
   const opener = useRef<HTMLElement | null>(null)
 
-  const reload = useCallback(async (next: Which | null) => {
-    const periods = await loadPeriods()
-    if (periods.error) return setLoad({ state: 'error', error: periods.error })
-    // По умолчанию — текущий период, пока его план не отправлен; потом следующий.
-    const chosen = next ?? (periods.data[0]?.plan_sent_at && periods.data[1] ? 'next' : 'current')
-    const period = periods.data[chosen === 'next' ? 1 : 0]
-    if (!period) return setLoad({ state: 'error', error: 'not_found' })
-    const plan = await loadPlan(period.id)
-    if (plan.error) return setLoad({ state: 'error', error: plan.error })
-    setWhich(chosen)
+  /** Сохранённое изменилось: свежие строки из базы, правки на экране — заново. */
+  async function reload() {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.plan.all })
     setChoices(new Map())
-    setLoad({ state: 'ready', periods: periods.data, ...plan.data })
-  }, [])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload(null)
-  }, [reload])
+  }
 
   const ready = load.state === 'ready' ? load : null
   const period = ready && which ? ready.periods[which === 'next' ? 1 : 0] : undefined
@@ -104,14 +134,11 @@ export function PlanPage() {
     (row: PlanRow) => choices.get(row.location_id) ?? savedChoice(row),
     [choices],
   )
-  const dirty = useMemo(
-    () =>
-      ready?.rows.some((row) => {
-        const choice = choices.get(row.location_id)
-        return choice !== undefined && !sameChoice(choice, savedChoice(row))
-      }) ?? false,
-    [ready, choices],
-  )
+  const dirty =
+    ready?.rows.some((row) => {
+      const choice = choices.get(row.location_id)
+      return choice !== undefined && !sameChoice(choice, savedChoice(row))
+    }) ?? false
   const pending = ready?.rows.some((row) => row.item_changed) ?? false
 
   // Переход внутри приложения с несохранёнными правками — спрашиваем сами.
@@ -126,6 +153,8 @@ export function PlanPage() {
   }, [dirty])
 
   function choose(row: PlanRow, patch: Partial<PlanChoice>) {
+    // Правки начаты на этом периоде: он больше не меняется сам.
+    setPicked(which)
     setNotice(null)
     setChoices((prev) => new Map(prev).set(row.location_id, { ...current(row), ...patch }))
   }
@@ -145,6 +174,8 @@ export function PlanPage() {
 
   async function save(): Promise<boolean> {
     if (!ready || !period) return false
+    // Отправленный план сдвигает период по умолчанию на следующий: остаёмся на этом.
+    setPicked(which)
     const error = await savePlan(period.id, ready.rows, choices)
     if (error) {
       setNotice({ tone: 'error', text: t(`plan.errors.${error}`) })
@@ -157,7 +188,7 @@ export function PlanPage() {
     setBusy('save')
     const ok = await save()
     if (ok) {
-      await reload(which)
+      await reload()
       setNotice({ tone: 'info', text: t('plan.saved') })
     }
     setBusy(null)
@@ -182,10 +213,10 @@ export function PlanPage() {
     const result = await sendPlan(period.id)
     if (result.error) {
       // Черновик уже сохранён: показываем его, а ошибку — сверху.
-      await reload(which)
+      await reload()
       setNotice({ tone: 'error', text: t(`plan.errors.${result.error}`) })
     } else {
-      await reload(which)
+      await reload()
       setNotice({
         tone: 'info',
         text: result.data ? t('plan.sentDone', { count: result.data }) : t('plan.sentNothing'),
@@ -199,7 +230,17 @@ export function PlanPage() {
     // Правки текущего периода не теряются: сохраняем черновик перед переходом.
     if (dirty && !(await save())) return
     setNotice(null)
-    await reload(next)
+    // Как раньше: экран переключается, когда новый период уже загружен.
+    const nextPeriod = periods && periodOf(periods, next)
+    await queryClient.invalidateQueries({ queryKey: queryKeys.plan.periods() })
+    if (nextPeriod)
+      await queryClient.prefetchQuery({
+        queryKey: queryKeys.plan.rows(nextPeriod.id),
+        queryFn: () => unwrap(loadPlan(nextPeriod.id)),
+        staleTime: 0,
+      })
+    setPicked(next)
+    setChoices(new Map())
     focusTitle()
   }
 
@@ -258,10 +299,9 @@ export function PlanPage() {
         <section className="card">
           <ErrorState
             text={t(`plan.errors.${load.error === 'network' ? 'network' : 'load'}`)}
-            onRetry={() => {
-              setLoad({ state: 'loading' })
-              void reload(which)
-            }}
+            onRetry={() =>
+              void (periodsQuery.isError ? periodsQuery.refetch() : planQuery.refetch())
+            }
           />
         </section>
       )}
@@ -400,13 +440,8 @@ export function PlanPage() {
           period={period}
           onClose={close}
           onSaved={(next) => {
-            setLoad((prev) =>
-              prev.state === 'ready'
-                ? {
-                    ...prev,
-                    periods: prev.periods.map((p) => (p.id === next.id ? next : p)),
-                  }
-                : prev,
+            queryClient.setQueryData<PlanPeriod[]>(queryKeys.plan.periods(), (prev) =>
+              prev?.map((p) => (p.id === next.id ? next : p)),
             )
             close()
           }}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
@@ -38,11 +39,25 @@ import {
   formatPeriod,
 } from '../../lib/format'
 import { usePhone } from '../../lib/media'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 
 type Load =
   | { state: 'loading' }
   | { state: 'error'; error: BoardError }
   | { state: 'ready'; periods: BoardPeriod[]; tasks: BoardTask[] }
+
+/** Периоды, затем задания выбранного. Нет периодов — пустая доска. */
+function boardView(
+  periods: UseQueryResult<BoardPeriod[], LoadError<BoardError>>,
+  tasks: UseQueryResult<BoardTask[], LoadError<BoardError>>,
+): Load {
+  const p = viewOf(periods)
+  if (p.state !== 'ready') return p
+  if (!tasks.isEnabled) return { state: 'ready', periods: [], tasks: [] }
+  const r = viewOf(tasks)
+  if (r.state !== 'ready') return r
+  return { state: 'ready', periods: p.data, tasks: r.data }
+}
 
 type Open =
   | { kind: 'assign'; task: BoardTask }
@@ -60,38 +75,29 @@ const CHECKED_SHOWN = 3
 export function BoardPage() {
   const { t } = useTranslation()
   const phone = usePhone()
-  const [periodId, setPeriodId] = useState<string | null>(null)
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  // Выбранный период; null — первый в списке.
+  const [wanted, setWanted] = useState<string | null>(null)
+  const periodsQuery = useQuery<BoardPeriod[], LoadError<BoardError>>({
+    queryKey: queryKeys.board.periods(),
+    queryFn: () => unwrap(loadBoardPeriods()),
+  })
+  const periods = periodsQuery.data
+  const periodId = (periods?.find((p) => p.id === wanted) ?? periods?.[0])?.id ?? null
+  const tasksQuery = useQuery<BoardTask[], LoadError<BoardError>>({
+    queryKey: queryKeys.board.tasks(periodId ?? ''),
+    queryFn: () => unwrap(loadBoard(periodId!)),
+    enabled: periodId !== null,
+  })
+  const load = boardView(periodsQuery, tasksQuery)
   const [dialog, setDialog] = useState<Open | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
   const [column, setColumn] = useState<BoardColumn>('planned')
   const opener = useRef<HTMLElement | null>(null)
 
-  // Ответ на устаревший запрос (период уже сменили) не должен перезаписать доску.
-  const latest = useRef(0)
-  const reload = useCallback(async (wanted: string | null) => {
-    const call = ++latest.current
-    const periods = await loadBoardPeriods()
-    if (call !== latest.current) return
-    if (periods.error) return setLoad({ state: 'error', error: periods.error })
-    const period = periods.data.find((p) => p.id === wanted) ?? periods.data[0]
-    if (!period) return setLoad({ state: 'ready', periods: [], tasks: [] })
-    const tasks = await loadBoard(period.id)
-    if (call !== latest.current) return
-    if (tasks.error) return setLoad({ state: 'error', error: tasks.error })
-    setPeriodId(period.id)
-    setLoad({ state: 'ready', periods: periods.data, tasks: tasks.data })
-  }, [])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload(null)
-  }, [reload])
-
   const ready = load.state === 'ready' ? load : null
   const period = ready?.periods.find((p) => p.id === periodId) ?? null
-  const columns = useMemo(() => byColumn(ready?.tasks ?? []), [ready])
+  const columns = byColumn(ready?.tasks ?? [])
   // Что требует действия куратора, — плашкой сверху: отказ и просрочка (колонка просрочки
   // на узком экране уходит за правый край доски).
   const alerts = (ready?.tasks ?? []).filter(
@@ -117,7 +123,8 @@ export function BoardPage() {
   async function finish(text: string) {
     setDialog(null)
     setNotice({ tone: 'info', text })
-    await reload(periodId)
+    // Доска и счётчики просрочки в периодах изменились.
+    await queryClient.invalidateQueries({ queryKey: queryKeys.board.all })
     requestAnimationFrame(() => {
       const from = opener.current
       if (from?.isConnected) from.focus()
@@ -152,8 +159,7 @@ export function BoardPage() {
                 value={periodId ?? ''}
                 onChange={(event) => {
                   setNotice(null)
-                  setLoad({ state: 'loading' })
-                  void reload(event.target.value)
+                  setWanted(event.target.value)
                 }}
               >
                 {ready.periods.map((p) => (
@@ -178,10 +184,9 @@ export function BoardPage() {
         <section className="card">
           <ErrorState
             text={t(`board.errors.${load.error === 'network' ? 'network' : 'load'}`)}
-            onRetry={() => {
-              setLoad({ state: 'loading' })
-              void reload(periodId)
-            }}
+            onRetry={() =>
+              void (periodsQuery.isError ? periodsQuery.refetch() : tasksQuery.refetch())
+            }
           />
         </section>
       )}
@@ -215,10 +220,17 @@ export function BoardPage() {
                   })}
                   onClick={() => {
                     setNotice(null)
-                    setLoad({ state: 'loading' })
-                    void reload(p.id).then(() =>
-                      requestAnimationFrame(() => document.getElementById('board-title')?.focus()),
-                    )
+                    setWanted(p.id)
+                    void queryClient
+                      .prefetchQuery({
+                        queryKey: queryKeys.board.tasks(p.id),
+                        queryFn: () => unwrap(loadBoard(p.id)),
+                      })
+                      .then(() =>
+                        requestAnimationFrame(() =>
+                          document.getElementById('board-title')?.focus(),
+                        ),
+                      )
                   }}
                 >
                   {t('board.open')}
@@ -593,8 +605,14 @@ function AssignDialog({
   onDone: (name: string) => void
 }) {
   const { t } = useTranslation()
-  const [agents, setAgents] = useState<BoardAgent[] | null>(null)
-  const [loadError, setLoadError] = useState<BoardError | null>(null)
+  // Список агентов грузится при открытии окна.
+  const agentsQuery = useQuery<BoardAgent[], LoadError<BoardError>>({
+    queryKey: queryKeys.board.agents(task.id),
+    queryFn: () => unwrap(loadAgents(task.id)),
+  })
+  const agentsView = viewOf(agentsQuery)
+  const agents = agentsView.state === 'ready' ? agentsView.data : null
+  const loadError = agentsView.state === 'error' ? agentsView.error : null
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<AgentFilter>('all')
   const [chosen, setChosen] = useState<string | null>(null)
@@ -604,19 +622,6 @@ function AssignDialog({
   // Один id на все нажатия «Назначить» после ошибки сети: повтор не станет вторым действием.
   const request = useRef(crypto.randomUUID())
   const editable = actionsOf(task).requirements
-
-  const fetchAgents = useCallback(async () => {
-    setLoadError(null)
-    const result = await loadAgents(task.id)
-    if (result.error) return setLoadError(result.error)
-    setAgents(result.data)
-  }, [task.id])
-
-  useEffect(() => {
-    // Список агентов грузится при открытии окна.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchAgents()
-  }, [fetchAgents])
 
   // Просроченное прежнему агенту не переназначают: для него есть «Разрешить сдать».
   const candidates =
@@ -698,7 +703,7 @@ function AssignDialog({
             text={t(
               loadError === 'network' ? 'board.errors.network' : 'board.assignDialog.loadError',
             )}
-            onRetry={() => void fetchAgents()}
+            onRetry={() => void agentsQuery.refetch()}
           />
         )}
         {!agents && !loadError && <LoadingState />}

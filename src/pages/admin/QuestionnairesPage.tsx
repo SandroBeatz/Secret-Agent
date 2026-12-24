@@ -1,5 +1,6 @@
 import { plain, type Translate } from '../../i18n'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -12,6 +13,7 @@ import { formatDate } from '../../lib/format'
 import { focusFirstInvalid } from '../../lib/forms'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   assignBrands,
   createQuestionnaire,
@@ -24,10 +26,10 @@ import {
   type QuestionnaireSummary,
 } from '../../lib/questionnaires'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: QuestionnaireError }
-  | { state: 'ready'; list: QuestionnaireSummary[]; brands: BrandRef[] }
+interface Data {
+  list: QuestionnaireSummary[]
+  brands: BrandRef[]
+}
 
 type Open = { kind: 'copy'; source?: string } | { kind: 'new' } | { kind: 'assign'; id: string }
 
@@ -38,24 +40,16 @@ export function QuestionnairesPage() {
   // Опросники общие для сети: админ города их только смотрит (#42).
   const cityAdmin = useCityAdmin()
   const navigate = useNavigate()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<Data, LoadError<QuestionnaireError>>({
+    queryKey: queryKeys.questionnaires.list(),
+    queryFn: () => unwrap(loadQuestionnaires()),
+  })
+  const load = viewOf(query)
   const [dialog, setDialog] = useState<Open | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [problem, setProblem] = useState<QuestionnaireError | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-
-  const reload = useCallback(async () => {
-    const result = await loadQuestionnaires()
-    setLoad(
-      result.error ? { state: 'error', error: result.error } : { state: 'ready', ...result.data },
-    )
-  }, [])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
 
   function open(next: Open) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -79,7 +73,7 @@ export function QuestionnairesPage() {
     void navigate(builderPath(id))
   }
 
-  const ready = load.state === 'ready' ? load : null
+  const ready = load.state === 'ready' ? load.data : null
   const assigning =
     dialog?.kind === 'assign' ? ready?.list.find((q) => q.id === dialog.id) : undefined
 
@@ -121,7 +115,7 @@ export function QuestionnairesPage() {
                 ? 'questionnaires.errors.network'
                 : 'questionnaires.errors.load',
             )}
-            onRetry={() => void reload()}
+            onRetry={() => void query.refetch()}
           />
         </section>
       )}
@@ -175,7 +169,7 @@ export function QuestionnairesPage() {
           brands={ready.brands}
           onClose={close}
           onSaved={() => {
-            void reload()
+            void queryClient.invalidateQueries({ queryKey: queryKeys.questionnaires.all })
             close()
           }}
         />

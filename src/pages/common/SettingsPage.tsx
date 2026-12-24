@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { sectionHref, type Role } from '../../app/nav'
@@ -13,6 +14,7 @@ import { ThemeSwitch } from '../../components/ThemeSwitch'
 import { plain } from '../../i18n'
 import { MIN_PASSWORD_LENGTH, renameAccount, useShownRole } from '../../lib/auth'
 import { formatPhone, normalizePhone } from '../../lib/phone'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   changeMyPassword,
   initialsOf,
@@ -25,29 +27,14 @@ import { PushPrefs } from './PushPrefs'
 import { DevicePush } from './PushPrompt'
 import { usePushPrefs } from './usePushPrefs'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: ProfileError }
-  | { state: 'ready'; profile: MyProfile }
-
 /** Настройки (админ, куратор) и профиль агента (#29). */
 export function SettingsPage({ role }: { role: Role }) {
   const { t } = useTranslation()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
-
-  const reload = useCallback(async () => {
-    const result = await loadMyProfile()
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', profile: result.data },
-    )
-  }, [])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
+  const query = useQuery<MyProfile, LoadError<ProfileError>>({
+    queryKey: queryKeys.profile.me(),
+    queryFn: () => unwrap(loadMyProfile()),
+  })
+  const load = viewOf(query)
 
   const title = t(role === 'agent' ? 'nav.profile' : 'nav.settings')
   const shownRole = useShownRole(role)
@@ -79,21 +66,18 @@ export function SettingsPage({ role }: { role: Role }) {
               text={plain(t)(
                 load.error === 'network' ? 'settings.errors.network' : 'settings.errors.load',
               )}
-              onRetry={() => {
-                setLoad({ state: 'loading' })
-                void reload()
-              }}
+              onRetry={() => void query.refetch()}
             />
           </section>
         )}
         <div className="settings-col">
-          {load.state === 'ready' && <ProfileCard role={role} profile={load.profile} />}
+          {load.state === 'ready' && <ProfileCard role={role} profile={load.data} />}
           <PasswordCard />
         </div>
         <div className="settings-col">
           {/* Управляющему уведомлений нет: отчёты он видит в списке. */}
           {load.state === 'ready' && role !== 'manager' && (
-            <NotifyCard role={role} profile={load.profile} />
+            <NotifyCard role={role} profile={load.data} />
           )}
           {/* Тема, язык и выход работают и без связи с сервером. */}
           <section className="card stack-tight">
@@ -121,6 +105,7 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
   const shownRole = useShownRole(role)
   // Телефон управляющего не нужен, а проверка «номер занят» выдала бы ему агентов (#41).
   const withPhone = role !== 'manager'
+  const queryClient = useQueryClient()
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -137,6 +122,7 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
     renameAccount(name.trim())
     if (normalized) setPhone(formatPhone(normalized))
     setSaved(true)
+    void queryClient.invalidateQueries({ queryKey: queryKeys.profile.all })
   }
 
   const nameError = error === 'name_required' ? tr('settings.errors.name_required') : undefined

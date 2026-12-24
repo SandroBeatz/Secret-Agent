@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -17,6 +18,7 @@ import {
 import { useCityAdmin } from '../../lib/auth'
 import { formatMoney } from '../../lib/format'
 import { usePhone } from '../../lib/media'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   BrandForm,
   CategoryForm,
@@ -30,11 +32,6 @@ const TABLES: CatalogTable[] = ['locations', 'brands', 'cities', 'categories']
 /** Города, бренды и категории ведёт админ сети: админу города — только локации (#42). */
 const CITY_TABLES: CatalogTable[] = ['locations']
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: CatalogError }
-  | { state: 'ready'; catalog: Catalog }
-
 /** Справочники админа (#10): локации, бренды, города, категории. На телефоне — только просмотр. */
 export function CatalogPage() {
   const { t } = useTranslation()
@@ -42,29 +39,19 @@ export function CatalogPage() {
   const [params, setParams] = useSearchParams()
   const tables = useCityAdmin() ? CITY_TABLES : TABLES
   const tab = tables.find((x) => x === params.get('tab')) ?? 'locations'
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<Catalog, LoadError<CatalogError>>({
+    queryKey: queryKeys.catalog.all,
+    queryFn: () => unwrap(loadCatalog()),
+  })
+  const load = viewOf(query)
   const [editing, setEditing] = useState<Editing | null>(null)
   // Поиск локаций живёт здесь, чтобы не сбрасываться при смене вкладки.
   const [search, setSearch] = useState('')
   // Кнопка, открывшая окно: после закрытия фокус возвращается на неё.
   const opener = useRef<HTMLElement | null>(null)
 
-  const reload = useCallback(async () => {
-    const result = await loadCatalog()
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', catalog: result.data },
-    )
-  }, [])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
-
-  const catalog = load.state === 'ready' ? load.catalog : null
+  const catalog = load.state === 'ready' ? load.data : null
   const counts: Record<CatalogTable, number | null> = {
     locations: catalog?.locations.length ?? null,
     brands: catalog?.brands.length ?? null,
@@ -90,7 +77,7 @@ export function CatalogPage() {
 
   function closeAndReload() {
     close()
-    void reload()
+    void queryClient.invalidateQueries({ queryKey: queryKeys.catalog.all })
   }
 
   return (
@@ -134,7 +121,7 @@ export function CatalogPage() {
                     ? 'catalog.errors.loadForbidden'
                     : 'catalog.errors.load',
               )}
-              onRetry={() => void reload()}
+              onRetry={() => void query.refetch()}
             />
           </section>
         )}

@@ -1,7 +1,9 @@
-import { useSyncExternalStore } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { assignmentError } from './assignments'
+import { useAuth } from './auth'
 export { notificationHref } from './pushRules'
 import { bishkekDay } from './format'
+import { getQueryClient, LoadError, queryKeys } from './query'
 import { getSupabase } from './supabase'
 
 // Колокольчик (#27). Уведомления пишет база: триггеры на смену статусов и расписание.
@@ -117,60 +119,35 @@ export function placeOf(p: NotificationPayload): string {
 
 // ─── Счётчик непрочитанных ───────────────────────────────────────────────────
 
-let unread = 0
-const listeners = new Set<() => void>()
-let timer: ReturnType<typeof setInterval> | null = null
-let users = 0
-
-function setUnread(next: number) {
-  if (next === unread) return
-  unread = next
-  listeners.forEach((l) => l())
-}
-
-export async function refreshUnread(): Promise<void> {
-  try {
-    const { count, error } = await getSupabase()
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .is('read_at', null)
-    if (!error) setUnread(count ?? 0)
-  } catch {
-    // Нет Supabase или сети: счётчик остаётся прежним, следующий опрос попробует снова.
-  }
-}
-
-/** Раз в минуту и при возвращении на вкладку. */
+/** Раз в минуту и при возвращении на вкладку (TanStack Query следит за видимостью сам). */
 const POLL_MS = 60_000
 
-function onVisible() {
-  if (document.visibilityState === 'visible') void refreshUnread()
+async function loadUnread(): Promise<number> {
+  const { count, error } = await getSupabase()
+    .from('notifications')
+    .select('id', { count: 'exact', head: true })
+    .is('read_at', null)
+  if (error) throw new LoadError(notificationsError(error))
+  return count ?? 0
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  if (users++ === 0) {
-    void refreshUnread()
-    timer = setInterval(() => void refreshUnread(), POLL_MS)
-    document.addEventListener('visibilitychange', onVisible)
-  }
-  return () => {
-    listeners.delete(listener)
-    if (--users === 0) {
-      if (timer) clearInterval(timer)
-      timer = null
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }
+/** Список и счётчик устарели: прочитали, пришло новое. */
+export async function refreshUnread(): Promise<void> {
+  await getQueryClient().invalidateQueries({ queryKey: queryKeys.notifications.all })
 }
 
 /** Сколько непрочитанных. Опрос сервера идёт, пока счётчик кто-то показывает. */
 export function useUnread(): number {
-  return useSyncExternalStore(subscribe, () => unread)
-}
-
-export function resetUnreadForTests() {
-  unread = 0
+  // Пользователь в ключе: счётчик в шапке не перемонтируется при входе другого человека.
+  const auth = useAuth()
+  const { data } = useQuery({
+    queryKey: queryKeys.notifications.unread(auth.status === 'signedIn' ? auth.account.id : ''),
+    queryFn: loadUnread,
+    refetchInterval: POLL_MS,
+    // Нет Supabase или сети: счётчик остаётся прежним, следующий опрос попробует снова.
+    retry: false,
+  })
+  return data ?? 0
 }
 
 // ─── Текст ───────────────────────────────────────────────────────────────────

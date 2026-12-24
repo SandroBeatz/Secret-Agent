@@ -1,5 +1,6 @@
 import { plain, type Translate } from '../../i18n'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
@@ -12,6 +13,7 @@ import { focusFirstInvalid } from '../../lib/forms'
 import { createAgent, inviteUrl, issueInvite, type InviteError } from '../../lib/invites'
 import { usePhone } from '../../lib/media'
 import { formatPhone, normalizePhone } from '../../lib/phone'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { loadAgents, setActive, type TeamAgent, type TeamError } from '../../lib/team'
 import { AgentScore } from '../team/AgentStats'
 import { LinkCard } from '../team/LinkCard'
@@ -26,11 +28,6 @@ import {
 
 type Filter = 'all' | 'free' | 'invited' | 'off'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: TeamError }
-  | { state: 'ready'; agents: TeamAgent[] }
-
 const MATCH: Record<Filter, (a: TeamAgent) => boolean> = {
   all: (a) => agentState(a) !== 'off',
   free: isFree,
@@ -42,26 +39,17 @@ const MATCH: Record<Filter, (a: TeamAgent) => boolean> = {
 export function AgentsPage() {
   const { t } = useTranslation()
   const phone = usePhone()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<TeamAgent[], LoadError<TeamError>>({
+    queryKey: queryKeys.team.curatorAgents(),
+    queryFn: async () => (await unwrap(loadAgents())).agents,
+  })
+  const load = viewOf(query)
+  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.team.curatorAgents() })
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState<{ kind: 'new' } | { kind: 'agent'; id: string } | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-
-  const reload = useCallback(async () => {
-    const result = await loadAgents()
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', agents: result.data.agents },
-    )
-  }, [])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
 
   function open(next: NonNullable<typeof dialog>) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -78,7 +66,7 @@ export function AgentsPage() {
     })
   }
 
-  const agents = load.state === 'ready' ? load.agents : []
+  const agents = load.state === 'ready' ? load.data : []
   const counts = Object.fromEntries(
     (Object.keys(MATCH) as Filter[]).map((f) => [f, agents.filter(MATCH[f]).length]),
   ) as Record<Filter, number>
@@ -116,7 +104,7 @@ export function AgentsPage() {
         <section className="card">
           <ErrorState
             text={t(load.error === 'network' ? 'team.errors.network' : 'team.errors.load')}
-            onRetry={() => void reload()}
+            onRetry={() => void query.refetch()}
           />
         </section>
       )}

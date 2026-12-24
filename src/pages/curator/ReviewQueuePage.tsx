@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { Badge, type BadgeTone } from '../../components/Badge'
@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { plain } from '../../i18n'
 import { formatDateTime, formatNumber } from '../../lib/format'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   loadQueue,
   overLimit,
@@ -17,11 +18,6 @@ import {
   type ReviewError,
   type ReviewRole,
 } from '../../lib/review'
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: ReviewError }
-  | { state: 'ready'; items: QueueItem[] }
 
 type Group = 'waiting' | 'admin' | 'returned' | 'approved'
 
@@ -56,7 +52,11 @@ function statusOf(role: ReviewRole, item: QueueItem): { tone: BadgeTone; key: St
 export function ReviewQueuePage({ role = 'curator' }: { role?: ReviewRole }) {
   const groups = GROUPS[role]
   const { t } = useTranslation()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const query = useQuery<QueueItem[], LoadError<ReviewError>>({
+    queryKey: queryKeys.review.queue(role),
+    queryFn: () => unwrap(loadQueue()),
+  })
+  const load = viewOf(query)
   // Вкладка в адресе: «назад» из отчёта и обновление страницы возвращают на неё.
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = searchParams.get('tab')
@@ -64,22 +64,7 @@ export function ReviewQueuePage({ role = 'curator' }: { role?: ReviewRole }) {
   const setGroup = (g: Group) =>
     setSearchParams(g === 'waiting' ? {} : { tab: g }, { replace: true })
 
-  const reload = useCallback(async () => {
-    setLoad({ state: 'loading' })
-    const result = await loadQueue()
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', items: result.data },
-    )
-  }, [])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
-
-  const items = load.state === 'ready' ? load.items : []
+  const items = load.state === 'ready' ? load.data : []
   const count = (g: Group) => items.filter((i) => groupOf(role, i) === g).length
   const waiting = items.filter((i) => groupOf(role, i) === 'waiting')
   const fixed = waiting.filter(resubmitted).length
@@ -118,7 +103,7 @@ export function ReviewQueuePage({ role = 'curator' }: { role?: ReviewRole }) {
             text={t(
               load.error === 'network' ? 'reviewQueue.errors.network' : 'reviewQueue.errors.load',
             )}
-            onRetry={() => void reload()}
+            onRetry={() => void query.refetch()}
           />
         </section>
       )}
