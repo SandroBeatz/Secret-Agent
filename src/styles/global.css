@@ -3198,6 +3198,18 @@ button.text-link {
   background: var(--surface);
 }
 
+.dashboard-bar-track {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  width: 100%;
+  min-height: 0;
+}
+
+.dashboard-bar-track .dashboard-bar-fill {
+  max-height: none;
+}
+
 .dashboard-bar-fill.is-best {
   background: var(--teal);
 }
@@ -3807,7 +3819,9 @@ button.text-link {
 .manager-report-link {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 12px;
+  min-height: 44px;
   padding: 10px 12px;
   border-radius: var(--radius-control);
   color: inherit;
@@ -3853,4 +3867,13 @@ button.text-link {
   gap: 4px;
   max-height: 240px;
   overflow: auto;
+}
+
+/* Палец попадает в ссылку на отчёт заведения и на телефоне. */
+@media (max-width: 767px) {
+  .venue-row-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }

@@ -245,8 +245,12 @@ export async function loadManagers(): Promise<
         venues: (
           (venues.data ?? []) as { id: string; address: string; brands: { name: string } | null }[]
         )
-          .map((v) => ({ id: v.id, name: `${v.brands?.name ?? ''} · ${v.address}` }))
-          .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+          .map((v) => ({
+            id: v.id,
+            name: v.brands?.name ? `${v.brands.name} · ${v.address}` : v.address,
+          }))
+          // «Улица 2» раньше «Улица 10».
+          .sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })),
       },
       error: null,
     }
