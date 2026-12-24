@@ -5,7 +5,9 @@ import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { CheckField, TextField } from '../../components/Field'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
+import { PersonListSkeleton } from '../team/PersonSkeleton'
 import { focusFirstInvalid } from '../../lib/forms'
 import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
@@ -70,7 +72,11 @@ export function ManagersSection() {
         </Button>
       </div>
       <p className="muted">{t('team.managersLead')}</p>
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && (
+        <SkeletonRegion>
+          <PersonListSkeleton count={1} />
+        </SkeletonRegion>
+      )}
       {load.state === 'error' && (
         <ErrorState
           text={t(load.error === 'network' ? 'team.errors.network' : 'team.errors.load')}

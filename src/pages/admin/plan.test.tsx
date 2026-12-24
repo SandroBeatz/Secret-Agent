@@ -358,9 +358,10 @@ describe('план периода', () => {
   it('на телефоне — только просмотр', async () => {
     phone.value = true
     open()
-    expect(await screen.findByText(p.readOnly)).toBeInTheDocument()
+    // Пометку «только просмотр» показывает уже скелетон: ждём сами данные.
+    expect(await screen.findByRole('list', { name: 'Бишкек' })).toHaveTextContent('Ахунбаева, 129')
+    expect(screen.getByText(p.readOnly)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: p.send })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'Бишкек' })).toHaveTextContent('Ахунбаева, 129')
   })
 })

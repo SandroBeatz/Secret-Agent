@@ -8,7 +8,8 @@ import { Dialog } from '../../components/Dialog'
 import { Icon } from '../../components/Icon'
 import { CheckField, TextAreaField } from '../../components/Field'
 import { Segmented } from '../../components/Segmented'
-import { ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
+import { ErrorState } from '../../components/States'
 import { plain } from '../../i18n'
 import type { AssignmentError } from '../../lib/assignments'
 import { invalidateWork, queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
@@ -138,7 +139,27 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
     }
   }
 
-  if (load.state === 'loading') return <LoadingState />
+  if (load.state === 'loading')
+    return (
+      <>
+        <header className="page-header review-header">
+          <Link className="review-back" to={back}>
+            <Icon name="back" size={18} />
+            {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
+          </Link>
+          <div className="page-title">
+            <p className="muted">
+              <Skeleton width={260} />
+            </p>
+            <h1>
+              <span className="visually-hidden">{t('nav.review')}</span>
+              <Skeleton width="45%" />
+            </h1>
+          </div>
+        </header>
+        <ReviewSkeleton />
+      </>
+    )
   if (load.state === 'error')
     return (
       <section className="card stack-tight">
@@ -270,6 +291,119 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
         />
       )}
     </>
+  )
+}
+
+/** Отчёт без данных: итог, фото, ответы слева; визит, чек, отзыв, история справа. */
+function ReviewSkeleton() {
+  const { t } = useTranslation()
+  const rows = (widths: number[]) => (
+    <dl className="check-money">
+      {widths.map((width, index) => (
+        <div key={index}>
+          <dt>
+            <Skeleton width={width} />
+          </dt>
+          <dd>
+            <Skeleton width={60} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+  return (
+    <SkeletonRegion className="review-layout">
+      <div className="stack">
+        <section className="card stack-tight">
+          <h2 className="agent-label">{t('reviewReport.total')}</h2>
+          <p className="review-total">
+            <strong>
+              <Skeleton width={70} />
+            </strong>
+            <span className="muted">
+              <Skeleton width={90} />
+            </span>
+          </p>
+          <dl className="review-categories">
+            {[0, 1].map((i) => (
+              <div key={i}>
+                <dt>
+                  <Skeleton width={110} />
+                </dt>
+                <dd>
+                  <Skeleton width={40} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <section className="card stack-tight">
+          <h2 className="agent-label">{t('reviewReport.photos')}</h2>
+          <ul className="photo-strip">
+            {[0, 1].map((i) => (
+              <li key={i}>
+                <Skeleton
+                  shape="block"
+                  width={64}
+                  height={64}
+                  style={{ borderRadius: 'var(--radius-control)' }}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="card stack">
+          <h2 className="agent-label">{t('reviewReport.answers')}</h2>
+          <fieldset className="segmented">
+            <legend>{t('reviewReport.filterLabel')}</legend>
+            <div className="segmented-options">
+              <Skeleton shape="block" width={200} height={36} style={{ borderRadius: 16 }} />
+            </div>
+          </fieldset>
+          <section className="stack-tight">
+            <h3>
+              <Skeleton width={160} />
+            </h3>
+            <ul className="review-answers">
+              {['55%', '40%', '50%'].map((width, index) => (
+                <li key={index} className="review-answer">
+                  <div className="review-answer-head">
+                    <span className="review-code">
+                      <Skeleton width={20} />
+                    </span>
+                    <span className="review-question">
+                      <Skeleton width={width} />
+                    </span>
+                    <span className="review-points">
+                      <Skeleton width={36} />
+                    </span>
+                  </div>
+                  <p className="review-option">
+                    <Skeleton width={110} />
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </section>
+      </div>
+      <div className="stack">
+        <section className="card stack-tight">
+          <h2 className="agent-label">{t('reviewReport.visit')}</h2>
+          {rows([60, 80, 50, 60])}
+        </section>
+        <section className="card stack-tight">
+          <h2 className="agent-label">{t('reviewReport.receipt')}</h2>
+          {rows([90, 60, 110])}
+        </section>
+        <section className="card stack-tight">
+          <h2 className="agent-label">{t('reviewReport.review')}</h2>
+          <p className="review-text">
+            <SkeletonLines widths={['90%', '50%']} />
+          </p>
+        </section>
+      </div>
+    </SkeletonRegion>
   )
 }
 

@@ -7,6 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { CheckField, TextAreaField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { Segmented } from '../../components/Segmented'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { plain } from '../../i18n'
@@ -139,6 +140,11 @@ export function BoardPage() {
       <title>{`${t('nav.board')} · ${t('app.name')}`}</title>
       <header className="page-header">
         <div className="page-title">
+          {!period && load.state === 'loading' && (
+            <p className="muted">
+              <Skeleton width={260} />
+            </p>
+          )}
           {period && (
             <p className="muted">
               {t('board.period', { period: formatPeriod(period.starts_on, period.ends_on) })}
@@ -179,7 +185,7 @@ export function BoardPage() {
         </div>
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <BoardSkeleton phone={phone} />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -331,6 +337,89 @@ function deadlineText(t: ReturnType<typeof plain>, deadline: string) {
     })
   if (days <= 1) return t('board.deadlineToday')
   return t('board.daysLeft', { count: days - 1 })
+}
+
+/** Доска без данных: настоящие названия колонок, в колонках — заготовки карточек. */
+function BoardSkeleton({ phone }: { phone: boolean }) {
+  const { t } = useTranslation()
+  if (phone)
+    return (
+      <SkeletonRegion className="stack-section">
+        <div className="tabs">
+          {COLUMNS.filter((c) => c !== 'overdue').map((c) => (
+            <span key={c} className="tab">
+              {t(`board.columns.${c}`)} · <Skeleton width={8} />
+            </span>
+          ))}
+        </div>
+        <div className="tab-panel">
+          <section className="board-column">
+            <ul className="board-cards">
+              <li>
+                <BoardCardSkeleton />
+              </li>
+              <li>
+                <BoardCardSkeleton />
+              </li>
+            </ul>
+          </section>
+        </div>
+      </SkeletonRegion>
+    )
+  return (
+    <SkeletonRegion className="stack-section">
+      <div className="board">
+        {COLUMNS.map((c) => (
+          <section key={c} className={`board-column board-column-${c}`}>
+            <h2 className="board-column-head">
+              <span>{t(`board.columns.${c}`)}</span>
+              <span className="board-count">
+                <Skeleton width={8} />
+              </span>
+            </h2>
+            {c === 'overdue' ? (
+              <p className="muted board-empty">
+                <Skeleton width={50} />
+              </p>
+            ) : (
+              <ul className="board-cards">
+                <li>
+                  <BoardCardSkeleton agent={c !== 'planned'} />
+                </li>
+              </ul>
+            )}
+          </section>
+        ))}
+      </div>
+    </SkeletonRegion>
+  )
+}
+
+function BoardCardSkeleton({ agent = true }: { agent?: boolean }) {
+  return (
+    <article className="card board-card">
+      <div className="board-card-head">
+        <p className="board-brand">
+          <Skeleton width={80} />
+        </p>
+      </div>
+      <p className="muted board-address">
+        <Skeleton width={110} />
+      </p>
+      {agent && (
+        <p className="board-agent">
+          <Skeleton shape="circle" width={16} />
+          <Skeleton width={90} />
+        </p>
+      )}
+      <p className="muted">
+        <Skeleton width="75%" />
+      </p>
+      <div className="board-actions">
+        <Skeleton shape="box" className="btn btn-sm" width={110} />
+      </div>
+    </article>
+  )
 }
 
 function ColumnCards({

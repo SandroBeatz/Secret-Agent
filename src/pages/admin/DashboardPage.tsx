@@ -7,7 +7,8 @@ import { Button, ButtonLink } from '../../components/Button'
 import { SelectField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { Segmented } from '../../components/Segmented'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import {
   defaultAnalyticsPeriod,
   delta,
@@ -34,7 +35,7 @@ import { exportAnalytics } from '../../lib/analyticsExport'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
 import { LoadError, queryKeys, viewOf } from '../../lib/query'
-import { Problems, Trend } from './analyticsParts'
+import { BarsSkeleton, Problems, ProblemsSkeleton, Trend, TrendSkeleton } from './analyticsParts'
 
 interface Data {
   overview: Overview
@@ -152,7 +153,13 @@ export function DashboardPage() {
       <header className="page-header">
         <div className="page-title">
           <p className="muted">
-            {current ? formatPeriodYear(current.starts_on, current.ends_on) : ''}
+            {current ? (
+              formatPeriodYear(current.starts_on, current.ends_on)
+            ) : !failed && !options ? (
+              <Skeleton width={120} />
+            ) : (
+              ''
+            )}
           </p>
           <h1>{t(cityAdmin ? 'dashboard.titleCity' : 'dashboard.title')}</h1>
         </div>
@@ -162,6 +169,21 @@ export function DashboardPage() {
         </ButtonLink>
       </header>
 
+      {!options && !failed && (
+        <section className="dashboard-filters" aria-hidden="true">
+          {[
+            t('dashboard.period'),
+            ...(cityAdmin ? [] : [t('dashboard.city')]),
+            t('dashboard.brand'),
+          ].map((label) => (
+            <div key={label} className="field">
+              <label>{label}</label>
+              <Skeleton shape="box" className="input" />
+            </div>
+          ))}
+          <Skeleton shape="box" className="btn btn-md dashboard-export" width={170} />
+        </section>
+      )}
       {options && (
         <section className="dashboard-filters" aria-label={t('dashboard.filters')}>
           <SelectField
@@ -201,6 +223,9 @@ export function DashboardPage() {
               </option>
             ))}
           </SelectField>
+          {period && load.state === 'loading' && (
+            <Skeleton shape="box" className="btn btn-md dashboard-export" width={170} />
+          )}
           {period && load.state === 'ready' && load.data.overview.score.reports > 0 && (
             <Button
               variant="secondary"
@@ -237,7 +262,7 @@ export function DashboardPage() {
           <EmptyState icon="chart" title={t('dashboard.empty')} text={t('dashboard.emptyText')} />
         </section>
       ) : (
-        (!options || load.state === 'loading') && <LoadingState />
+        (!options || load.state === 'loading') && <DashboardSkeleton filtered={filtered} />
       )}
       {!failed && options && load.state === 'ready' && (
         <div
@@ -260,6 +285,123 @@ export function DashboardPage() {
 }
 
 type View = 'total' | 'categories'
+
+/** Дашборд без данных: четыре показателя, рейтинг и системы, проблемы и динамика. */
+function DashboardSkeleton({ filtered }: { filtered: boolean }) {
+  const { t } = useTranslation()
+  const cityAdmin = useCityAdmin()
+  const phone = usePhone()
+  const kpis = [
+    filtered ? 'dashboard.scoreFiltered' : cityAdmin ? 'dashboard.scoreCity' : 'dashboard.score',
+    'dashboard.visits',
+    'dashboard.review',
+    'dashboard.payouts',
+  ] as const
+  return (
+    <SkeletonRegion className="dashboard-body">
+      <section className="dashboard-kpis">
+        {kpis.map((key, index) => (
+          <div key={key} className={index ? 'card dashboard-kpi' : 'card highlight dashboard-kpi'}>
+            <h2 className="muted">{t(key)}</h2>
+            <p className="metric">
+              <Skeleton width={index === 3 ? 140 : 70} />
+            </p>
+            {index === 1 && <div className="dashboard-progress" />}
+            <p className="muted small">
+              <Skeleton width="70%" />
+            </p>
+          </div>
+        ))}
+      </section>
+      <div className="dashboard-row">
+        <section className="card dashboard-card dashboard-wide">
+          <div className="dashboard-card-head">
+            <h2>{t('dashboard.rating')}</h2>
+            {!phone && (
+              <Skeleton shape="block" width={196} height={44} style={{ borderRadius: 20 }} />
+            )}
+          </div>
+          {phone ? (
+            <ol className="list dashboard-list">
+              {[0, 1, 2].map((i) => (
+                <li key={i} className="dashboard-list-item">
+                  <span className="dashboard-place">
+                    <Skeleton width={10} />
+                  </span>
+                  <span className="dashboard-list-text">
+                    <strong>
+                      <Skeleton width={140} />
+                    </strong>
+                    <span className="muted small">
+                      <Skeleton width={60} />
+                    </span>
+                  </span>
+                  <Skeleton shape="box" className="badge" width={44} />
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="num">
+                      {t('dashboard.place')}
+                    </th>
+                    <th scope="col">{t('dashboard.location')}</th>
+                    <th scope="col">{t('dashboard.city')}</th>
+                    <th scope="col" className="num">
+                      {t('dashboard.change')}
+                    </th>
+                    <th scope="col" className="num">
+                      {t('dashboard.total')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {['40%', '30%', '35%'].map((width, i) => (
+                    <tr key={i}>
+                      <td className="num">
+                        <Skeleton width={10} />
+                      </td>
+                      <th scope="row">
+                        <Skeleton width={width} />
+                      </th>
+                      <td className="muted">
+                        <Skeleton width={60} />
+                      </td>
+                      <td className="num">
+                        <Skeleton width={40} />
+                      </td>
+                      <td className="num">
+                        <Skeleton shape="box" className="badge" width={44} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <section className="card dashboard-card">
+          <h2>{t(cityAdmin ? 'dashboard.categoriesCity' : 'dashboard.categories')}</h2>
+          <BarsSkeleton heights={[80, 90, 70]} />
+          <p className="muted small">
+            <Skeleton width="85%" />
+          </p>
+        </section>
+      </div>
+      <div className="dashboard-row">
+        <ProblemsSkeleton
+          title={t(cityAdmin ? 'dashboard.problemsCity' : 'dashboard.problems')}
+          lead={t('dashboard.problemsLead')}
+          rows={2}
+        />
+        <TrendSkeleton title={t('dashboard.trend')} bars={[60, 75, 85]} />
+      </div>
+    </SkeletonRegion>
+  )
+}
 
 function Dashboard({
   data,

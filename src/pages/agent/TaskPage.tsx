@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { Icon } from '../../components/Icon'
+import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { lastDay, loadAgentTask, type AgentTask, type AgentTasksError } from '../../lib/agentTasks'
 import { changeAssignment } from '../../lib/assignments'
@@ -83,6 +84,11 @@ export function TaskPage() {
           <Icon name="back" />
         </Link>
         <div className="page-title">
+          {!task && load.state === 'loading' && (
+            <p className="muted">
+              <Skeleton width={170} />
+            </p>
+          )}
           {task && (
             <p className="muted">
               {!task.deadline
@@ -96,14 +102,21 @@ export function TaskPage() {
             </p>
           )}
           <h1 id="task-title" tabIndex={-1}>
-            {task
-              ? t('agentTasks.detail.place', { brand: task.brand_name, address: task.address })
-              : t('agentTasks.title')}
+            {task ? (
+              t('agentTasks.detail.place', { brand: task.brand_name, address: task.address })
+            ) : load.state === 'loading' ? (
+              <>
+                <span className="visually-hidden">{t('agentTasks.title')}</span>
+                <Skeleton width="75%" />
+              </>
+            ) : (
+              t('agentTasks.title')
+            )}
           </h1>
         </div>
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <TaskSkeleton />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -262,6 +275,56 @@ export function TaskPage() {
         />
       )}
     </>
+  )
+}
+
+/** Пока задание грузится: факты, требования, проверка опросника и главная кнопка. */
+function TaskSkeleton() {
+  return (
+    <SkeletonRegion className="stack-section agent-detail">
+      <section className="card stack-tight">
+        <dl className="agent-facts">
+          {[0, 1].map((i) => (
+            <div key={i}>
+              <dt>
+                <Skeleton width={80} />
+              </dt>
+              <dd>
+                <Skeleton width={i ? 40 : 100} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p className="agent-address">
+          <Skeleton shape="circle" width={16} />
+          <Skeleton width="55%" />
+        </p>
+      </section>
+      <section className="card stack-tight">
+        <p className="agent-label">
+          <Skeleton width={150} />
+        </p>
+        <ul className="agent-requirements">
+          <li>
+            <Skeleton width="65%" />
+          </li>
+          <li>
+            <Skeleton width="40%" />
+          </li>
+        </ul>
+      </section>
+      <section className="card stack-tight">
+        <p className="agent-label">
+          <Skeleton width={170} />
+        </p>
+        <p>
+          <SkeletonLines widths={['95%', '90%', '55%']} />
+        </p>
+        <Skeleton shape="box" className="btn btn-md" />
+        <div />
+      </section>
+      <Skeleton shape="box" className="btn btn-md btn-block" />
+    </SkeletonRegion>
   )
 }
 

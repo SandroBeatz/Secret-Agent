@@ -8,11 +8,13 @@ import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
 import { SignOutButton } from '../../components/SignOutButton'
-import { ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
+import { ErrorState } from '../../components/States'
 import { LanguageSwitch } from '../../components/LanguageSwitch'
 import { ThemeSwitch } from '../../components/ThemeSwitch'
 import { plain } from '../../i18n'
 import { MIN_PASSWORD_LENGTH, renameAccount, useShownRole } from '../../lib/auth'
+import { usePhone } from '../../lib/media'
 import { formatPhone, normalizePhone } from '../../lib/phone'
 import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
@@ -23,7 +25,7 @@ import {
   type MyProfile,
   type ProfileError,
 } from '../../lib/profile'
-import { PushPrefs } from './PushPrefs'
+import { PushPrefs, PushPrefsSkeleton } from './PushPrefs'
 import { DevicePush } from './PushPrompt'
 import { usePushPrefs } from './usePushPrefs'
 
@@ -55,11 +57,6 @@ export function SettingsPage({ role }: { role: Role }) {
         </div>
       </header>
       <div className="settings-grid">
-        {load.state === 'loading' && (
-          <section className="card">
-            <LoadingState />
-          </section>
-        )}
         {load.state === 'error' && (
           <section className="card">
             <ErrorState
@@ -71,11 +68,21 @@ export function SettingsPage({ role }: { role: Role }) {
           </section>
         )}
         <div className="settings-col">
+          {load.state === 'loading' && (
+            <SkeletonRegion>
+              <ProfileSkeleton role={role} />
+            </SkeletonRegion>
+          )}
           {load.state === 'ready' && <ProfileCard role={role} profile={load.data} />}
           <PasswordCard />
         </div>
         <div className="settings-col">
           {/* Управляющему уведомлений нет: отчёты он видит в списке. */}
+          {load.state === 'loading' && role !== 'manager' && (
+            <div className="skeleton-contents" aria-hidden="true">
+              <NotifySkeleton role={role} />
+            </div>
+          )}
           {load.state === 'ready' && role !== 'manager' && (
             <NotifyCard role={role} profile={load.data} />
           )}
@@ -89,6 +96,80 @@ export function SettingsPage({ role }: { role: Role }) {
         </div>
       </div>
     </>
+  )
+}
+
+/** Поля профиля по роли: есть ли под полем подсказка. Порядок — как в ProfileCard. */
+const PROFILE_FIELDS: Record<Role, readonly boolean[]> = {
+  agent: [false, true, false],
+  manager: [false, false],
+  admin: [false, true, false],
+  curator: [false, true, true],
+}
+
+/** Профиль без данных: аватар, поля и кнопка на своих местах. */
+function ProfileSkeleton({ role }: { role: Role }) {
+  const { t } = useTranslation()
+  return (
+    <section className="card stack-tight settings-profile">
+      {role !== 'agent' && <h2>{t('settings.profile')}</h2>}
+      <div className="settings-who">
+        <Skeleton shape="circle" width={56} />
+        <span className="settings-who-text">
+          <strong>
+            <Skeleton width={130} />
+          </strong>
+          <span className="muted">
+            <Skeleton width={150} />
+          </span>
+        </span>
+      </div>
+      <div className="stack-tight">
+        {PROFILE_FIELDS[role].map((hint, index) => (
+          <div key={index} className="field">
+            <label>
+              <Skeleton width={70} />
+            </label>
+            <Skeleton shape="box" className="input" />
+            {hint && (
+              <p className="field-hint">
+                <Skeleton width={180} />
+              </p>
+            )}
+          </div>
+        ))}
+        <Skeleton shape="box" className="btn btn-md align-start" width={124} />
+      </div>
+    </section>
+  )
+}
+
+/** Уведомления без данных: переключатели своей роли с плашками вместо подписей. */
+function NotifySkeleton({ role }: { role: PushRole }) {
+  const { t } = useTranslation()
+  // У агента и на телефоне колонка узкая: пояснение в три строки.
+  const narrow = usePhone() || role === 'agent'
+  return (
+    <section className="card stack-tight">
+      <h2>{t('settings.notifications')}</h2>
+      <div className="stack-tight device-push">
+        <p>
+          <strong>
+            <Skeleton width={120} />
+          </strong>
+          <br />
+          <span className="muted">
+            <Skeleton width="85%" />
+            <br />
+            <Skeleton width="55%" />
+          </span>
+        </p>
+      </div>
+      <PushPrefsSkeleton role={role} />
+      <p className="muted">
+        <SkeletonLines widths={narrow ? ['90%', '95%', '30%'] : ['90%', '45%']} />
+      </p>
+    </section>
   )
 }
 

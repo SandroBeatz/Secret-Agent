@@ -660,3 +660,84 @@ html:has(.dialog[open]) {
 .check .field-error {
   margin: 0;
 }
+
+/* ─── Скелетон загрузки ──────────────────────────────────────────────────── */
+
+/* Второй селектор сильнее классов экранов (у них свой фон): плашка остаётся плашкой. */
+.skeleton,
+.skeleton-region .skeleton {
+  background: linear-gradient(
+      90deg,
+      var(--skeleton) 0%,
+      var(--skeleton-shine) 50%,
+      var(--skeleton) 100%
+    )
+    0 0 / 200% 100%;
+  color: transparent;
+  animation: skeleton-shine 1.6s ease-in-out infinite;
+}
+
+/* Строка текста: плашка в строке настоящего элемента, высоту строки задаёт он. */
+/*
+ * Строка текста: плашка ниже строки, а поля добирают её до высоты строки (1lh). Так высота
+ * совпадает с текстом и в обычном потоке, и в flex/grid, где строки как таковой нет.
+ */
+.skeleton-text {
+  display: inline-block;
+  max-width: 100%;
+  height: 0.8em;
+  margin-block: calc((1lh - 0.8em) / 2);
+  vertical-align: top;
+  border-radius: 6px;
+}
+
+/* В размер класса (badge, btn, input): отступы и высоту строки задаёт класс. */
+.skeleton-box {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.skeleton-line {
+  display: block;
+}
+
+.skeleton-block {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-inner);
+}
+
+.skeleton-circle {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+}
+
+.skeleton-region {
+  pointer-events: none;
+}
+
+/* Маркеры списков в скелетоне не нужны: на их месте пусто, как у плашек. */
+.skeleton-region ::marker {
+  color: transparent;
+}
+
+.skeleton-contents {
+  display: contents;
+}
+
+@keyframes skeleton-shine {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

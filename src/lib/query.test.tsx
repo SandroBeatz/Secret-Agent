@@ -68,6 +68,19 @@ describe('кэш экрана', () => {
     )
   }
 
+  it('первая загрузка без данных — скелетон с одной подписью «Загрузка…»', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.loadManagerReports.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { container } = open()
+    expect(screen.getByRole('status')).toHaveTextContent(ru.ui.loading)
+    const skeleton = container.querySelector('[data-skeleton]')
+    expect(skeleton).toHaveAttribute('aria-hidden', 'true')
+    answer({ data: [venue('Ахунбаева, 129')], error: null })
+    expect(await screen.findByText('Нават · Ахунбаева, 129')).toBeInTheDocument()
+    expect(container.querySelector('[data-skeleton]')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('повторный заход сразу после первого — из кэша, без запроса', async () => {
     api.loadManagerReports.mockResolvedValue({ data: [venue('Ахунбаева, 129')], error: null })
     open().unmount()
@@ -92,6 +105,7 @@ describe('кэш экрана', () => {
     // Ответа ещё нет, а данные уже на экране — без загрузки.
     expect(screen.getByText('Нават · Ахунбаева, 129')).toBeInTheDocument()
     expect(screen.queryByRole('status')).toBeNull()
+    expect(document.querySelector('[data-skeleton]')).toBeNull()
     expect(api.loadManagerReports).toHaveBeenCalledTimes(2)
     answer({ data: [venue('Ахунбаева, 129'), venue('Исанова, 2')], error: null })
     expect(await screen.findByText('Нават · Исанова, 2')).toBeInTheDocument()

@@ -8,7 +8,8 @@ import { Dialog } from '../../components/Dialog'
 import { TextAreaField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
 import { Segmented } from '../../components/Segmented'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { parseRequirements } from '../../lib/catalog'
 import {
   formatDate,
@@ -266,11 +267,24 @@ export function PlanPage() {
         <div className="page-title">
           <p className="muted">{t(which === 'next' ? 'plan.next' : 'plan.current')}</p>
           <h1 id="plan-title" tabIndex={-1}>
-            {period
-              ? t('plan.title', { period: formatPeriod(period.starts_on, period.ends_on) })
-              : t('nav.plan')}
+            {period ? (
+              t('plan.title', { period: formatPeriod(period.starts_on, period.ends_on) })
+            ) : load.state === 'loading' ? (
+              <>
+                <span className="visually-hidden">{t('nav.plan')}</span>
+                <Skeleton width={phone ? '70%' : 340} />
+              </>
+            ) : (
+              t('nav.plan')
+            )}
           </h1>
         </div>
+        {canEdit && load.state === 'loading' && (
+          <div className="row-wrap page-actions" aria-hidden="true">
+            <Skeleton shape="box" className="btn btn-md" width={160} />
+            <Skeleton shape="box" className="btn btn-md" width={200} />
+          </div>
+        )}
         {canEdit && ready && (
           <div className="row-wrap page-actions">
             <Button
@@ -297,7 +311,9 @@ export function PlanPage() {
         )}
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && (
+        <PlanSkeleton phone={phone} deadlineEdit={canEdit && !cityAdmin} />
+      )}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -501,6 +517,130 @@ export function PlanPage() {
         }
       />
     </>
+  )
+}
+
+/** План без данных: выбор периода, четыре показателя и таблица города. */
+function PlanSkeleton({ phone, deadlineEdit }: { phone: boolean; deadlineEdit: boolean }) {
+  const { t } = useTranslation()
+  const rows = ['45%', '35%', '40%']
+  return (
+    <SkeletonRegion className="stack-section">
+      <div className="plan-bar">
+        <fieldset className="segmented">
+          <legend>{t('plan.periodLabel')}</legend>
+          <div className="segmented-options">
+            <Skeleton
+              shape="block"
+              width={phone ? 220 : 440}
+              height={36}
+              style={{ borderRadius: 16 }}
+            />
+          </div>
+        </fieldset>
+        <p className="muted">
+          <Skeleton width={220} />
+        </p>
+      </div>
+      {phone && <p className="inset muted">{t('plan.readOnly')}</p>}
+      <div className="plan-stats">
+        {(['included', 'deadline', 'compensation', 'curators'] as const).map((key) => (
+          <section key={key} className="card stack-tight">
+            <h2 className="muted plan-stat-label">{t(`plan.stats.${key}`)}</h2>
+            {key === 'curators' ? (
+              <p className="plan-curators">
+                <Skeleton width="70%" />
+              </p>
+            ) : (
+              <p className="metric">
+                <Skeleton width={key === 'compensation' ? 140 : 80} />
+              </p>
+            )}
+            {key === 'deadline' && deadlineEdit && (
+              <p className="plan-stat-action">
+                <Skeleton width={110} />
+              </p>
+            )}
+          </section>
+        ))}
+      </div>
+      <section className="card stack-tight">
+        <div className="catalog-card-head">
+          <h2>
+            <Skeleton width={110} />
+          </h2>
+          <Skeleton shape="box" className="badge" width={90} />
+        </div>
+        {phone ? (
+          <ul className="catalog-cards">
+            {rows.map((width, index) => (
+              <li key={index}>
+                <div className="catalog-card-head">
+                  <strong>
+                    <Skeleton width={150} />
+                  </strong>
+                  <Skeleton shape="box" className="badge" width={70} />
+                </div>
+                <p className="muted">
+                  <Skeleton width="60%" />
+                </p>
+                <p className="muted">
+                  <Skeleton width="85%" />
+                </p>
+                <p className="muted">
+                  <Skeleton width={width} />
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="table-wrap">
+            <table className="table plan-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('plan.col.included')}</th>
+                  <th scope="col">{t('plan.col.location')}</th>
+                  <th scope="col">{t('plan.col.brand')}</th>
+                  <th scope="col">{t('plan.col.curator')}</th>
+                  <th scope="col">{t('plan.col.lastVisit')}</th>
+                  <th scope="col" className="num">
+                    {t('plan.col.score')}
+                  </th>
+                  <th scope="col">{t('plan.col.requirements')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((width, index) => (
+                  <tr key={index}>
+                    <td>
+                      <Skeleton shape="block" width={20} height={20} style={{ borderRadius: 4 }} />
+                    </td>
+                    <th scope="row">
+                      <Skeleton width={110} />
+                    </th>
+                    <td>
+                      <Skeleton width={60} />
+                    </td>
+                    <td>
+                      <Skeleton shape="box" className="input plan-select" />
+                    </td>
+                    <td className="nowrap">
+                      <Skeleton width={120} />
+                    </td>
+                    <td className="num">
+                      <Skeleton width={30} />
+                    </td>
+                    <td>
+                      <Skeleton width={width} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </SkeletonRegion>
   )
 }
 

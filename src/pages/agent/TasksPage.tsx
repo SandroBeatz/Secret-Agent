@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next'
 import { PushPrompt } from '../common/PushPrompt'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import {
   daysLeft,
   groupTasks,
@@ -89,7 +90,7 @@ export function TasksPage() {
 
       <PushPrompt />
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <TasksSkeleton />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -195,6 +196,95 @@ export function TasksPage() {
         />
       )}
     </>
+  )
+}
+
+/** Пока задания грузятся: период, текущее задание и два новых — как на готовом экране. */
+function TasksSkeleton() {
+  return (
+    <SkeletonRegion className="stack-section">
+      <p className="agent-period">
+        <span>
+          <Skeleton width={150} />
+        </span>
+        <Skeleton shape="box" className="badge" width={112} />
+      </p>
+      <section className="stack-tight">
+        <h2 className="agent-group">
+          <Skeleton width={150} />
+        </h2>
+        <ul className="agent-tasks">
+          <li>
+            <TaskCardSkeleton big />
+          </li>
+        </ul>
+      </section>
+      <section className="stack-tight">
+        <h2 className="agent-group">
+          <Skeleton width={70} />
+        </h2>
+        <ul className="agent-tasks">
+          <li>
+            <TaskCardSkeleton />
+          </li>
+          <li>
+            <TaskCardSkeleton />
+          </li>
+        </ul>
+      </section>
+    </SkeletonRegion>
+  )
+}
+
+/** Карточка задания без данных: те же блоки, что у TaskCard. Используется и в офлайн-визите. */
+export function TaskCardSkeleton({ big = false }: { big?: boolean }) {
+  return (
+    <article className={big ? 'card agent-task agent-task-current' : 'card agent-task'}>
+      <div className="agent-task-head">
+        <div>
+          <h3 className="agent-task-brand">
+            <Skeleton width={110} />
+          </h3>
+          <p className="muted">
+            <Skeleton width={130} />
+          </p>
+        </div>
+        <Skeleton shape="box" className="badge" width={big ? 72 : 100} />
+      </div>
+      {big && (
+        <dl className="agent-facts">
+          {[0, 1].map((i) => (
+            <div key={i}>
+              <dt>
+                <Skeleton width={80} />
+              </dt>
+              <dd>
+                <Skeleton width={90} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {big && (
+        <div className="stack-tight">
+          <p className="agent-label">
+            <Skeleton width={150} />
+          </p>
+          <ul className="agent-requirements">
+            <li>
+              <Skeleton width="70%" />
+            </li>
+            <li>
+              <Skeleton width="45%" />
+            </li>
+          </ul>
+        </div>
+      )}
+      <div className="agent-task-actions">
+        {!big && <Skeleton shape="box" className="btn btn-md" />}
+        <Skeleton shape="box" className="btn btn-md" />
+      </div>
+    </article>
   )
 }
 

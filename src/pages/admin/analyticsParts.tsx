@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
+import { Skeleton } from '../../components/Skeleton'
 import {
   fewData,
   LOW_PERCENT,
@@ -114,6 +115,71 @@ export function Trend({ points, title }: { points: TrendPoint[]; title: string }
             </li>
           )
         })}
+      </ul>
+    </section>
+  )
+}
+
+/** Столбики без данных: подпись значения, столбик и подпись снизу. */
+export function BarsSkeleton({ heights, trend }: { heights: number[]; trend?: boolean }) {
+  return (
+    <ul className={trend ? 'dashboard-bars dashboard-trend' : 'dashboard-bars'}>
+      {heights.map((height, index) => (
+        <li key={index} className="dashboard-bar">
+          <span className="dashboard-bar-value">
+            <Skeleton width={32} />
+          </span>
+          <Skeleton shape="block" className="dashboard-bar-fill" style={{ height: `${height}%` }} />
+          <span className="muted small">
+            <Skeleton width={28} />
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function TrendSkeleton({ title, bars }: { title: string; bars: number[] }) {
+  const { t } = useTranslation()
+  return (
+    <section className="card dashboard-card">
+      <div className="dashboard-card-head">
+        <h2>{title}</h2>
+        <span className="muted small">{t('dashboard.trendLead')}</span>
+      </div>
+      <BarsSkeleton heights={bars} trend />
+    </section>
+  )
+}
+
+export function ProblemsSkeleton({
+  title,
+  lead,
+  rows,
+}: {
+  title: string
+  lead?: string
+  rows: number
+}) {
+  return (
+    <section className="card dashboard-card">
+      <h2>{title}</h2>
+      {lead && <p className="muted small">{lead}</p>}
+      <ul className="dashboard-problems">
+        {Array.from({ length: rows }, (_, i) => (
+          <li key={i} className="dashboard-problem">
+            <Skeleton shape="box" className="badge" width={36} />
+            <span className="dashboard-problem-text">
+              <Skeleton width={i % 2 ? '55%' : '70%'} />
+              <span className="muted small">
+                <Skeleton width={120} />
+              </span>
+            </span>
+            <span className="dashboard-problem-value">
+              <Skeleton width={32} />
+            </span>
+          </li>
+        ))}
       </ul>
     </section>
   )

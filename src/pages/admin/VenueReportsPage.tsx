@@ -6,7 +6,8 @@ import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { SelectField } from '../../components/Field'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { percentTone } from '../../lib/analytics'
 import { formatMonth, formatMonthName, formatPercent } from '../../lib/format'
@@ -183,11 +184,28 @@ export function VenueReportsPage() {
         <div className="page-title">
           <p className="muted">{t('venueReports.eyebrow')}</p>
           <h1>
-            {month
-              ? t('venueReports.titleMonth', { month: formatMonthName(month) })
-              : t('nav.venueReports')}
+            {month ? (
+              t('venueReports.titleMonth', { month: formatMonthName(month) })
+            ) : !months && !failed ? (
+              <>
+                <span className="visually-hidden">{t('nav.venueReports')}</span>
+                {phone ? <SkeletonLines widths={['80%', '45%']} /> : <Skeleton width={380} />}
+              </>
+            ) : (
+              t('nav.venueReports')
+            )}
           </h1>
         </div>
+        {!months && !failed && (
+          <div className="venue-tools" aria-hidden="true">
+            <div className="field">
+              <label>{t('venueReports.month')}</label>
+              <Skeleton shape="box" className="input" width={170} />
+            </div>
+            <Skeleton shape="box" className="btn btn-md" width={200} />
+            <Skeleton shape="box" className="btn btn-md" width={170} />
+          </div>
+        )}
         {months && months.length > 0 && month && (
           <div className="venue-tools">
             <SelectField
@@ -267,7 +285,7 @@ export function VenueReportsPage() {
           />
         </section>
       ) : load.state === 'loading' || !months ? (
-        <LoadingState />
+        <VenueReportsSkeleton phone={phone} />
       ) : (
         <section className="card stack-tight">
           <Tabs
@@ -387,5 +405,89 @@ export function VenueReportsPage() {
         )}
       </Dialog>
     </>
+  )
+}
+
+/** Список отчётов месяца без данных: вкладки и таблица (на телефоне — список). */
+function VenueReportsSkeleton({ phone }: { phone: boolean }) {
+  const { t } = useTranslation()
+  const rows = ['55%', '45%', '60%', '50%']
+  return (
+    <SkeletonRegion as="section" className="card stack-tight">
+      <div className="tabs">
+        {FILTERS.map((f) => (
+          <Skeleton key={f} shape="box" className="tab" width={90} />
+        ))}
+      </div>
+      <div className="tab-panel">
+        {phone ? (
+          <ul className="venue-list">
+            {rows.map((width, index) => (
+              <li key={index} className="venue-item">
+                <span className="venue-item-main">
+                  <strong>
+                    <span className="venue-row-link">
+                      <Skeleton width={width} />
+                    </span>
+                  </strong>
+                  <span className="muted">
+                    <Skeleton width="70%" />
+                  </span>
+                </span>
+                <Skeleton shape="box" className="badge" width={80} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="table-wrap">
+            <table className="table venue-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('venueReports.col.location')}</th>
+                  <th scope="col" className="num">
+                    {t('venueReports.col.visits')}
+                  </th>
+                  <th scope="col">{t('venueReports.col.score')}</th>
+                  <th scope="col" className="wide-only">
+                    {t('venueReports.col.summary')}
+                  </th>
+                  <th scope="col" className="wide-only">
+                    {t('venueReports.col.manager')}
+                  </th>
+                  <th scope="col">{t('venueReports.col.status')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((width, index) => (
+                  <tr key={index}>
+                    <th scope="row">
+                      <Skeleton width={150} />
+                      <span className="muted venue-city">
+                        <Skeleton width={60} />
+                      </span>
+                    </th>
+                    <td className="num">
+                      <Skeleton width={40} />
+                    </td>
+                    <td>
+                      <Skeleton shape="box" className="badge" width={44} />
+                    </td>
+                    <td className="wide-only">
+                      <Skeleton width={width} />
+                    </td>
+                    <td className="wide-only muted venue-email">
+                      <Skeleton width={120} />
+                    </td>
+                    <td>
+                      <Skeleton shape="box" className="badge" width={80} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </SkeletonRegion>
   )
 }

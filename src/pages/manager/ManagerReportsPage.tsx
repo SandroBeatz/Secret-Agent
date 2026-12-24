@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { formatMonth, formatMonthName, formatPercent } from '../../lib/format'
 import { loadManagerReports, type ManagerError, type ManagerVenue } from '../../lib/manager'
 import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
@@ -24,7 +25,49 @@ export function ManagerReportsPage() {
           <h1>{t('manager.title')}</h1>
         </div>
       </header>
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && (
+        <SkeletonRegion>
+          <section className="card stack-tight manager-venue">
+            <div className="dashboard-card-head">
+              <h2>
+                <Skeleton width={240} />
+              </h2>
+              <span className="muted small">
+                <Skeleton width={150} />
+              </span>
+            </div>
+            <ul className="dashboard-bars dashboard-trend">
+              {[70, 85].map((height) => (
+                <li key={height} className="dashboard-bar">
+                  <span className="dashboard-bar-value">
+                    <Skeleton width={32} />
+                  </span>
+                  <span className="dashboard-bar-track">
+                    <Skeleton
+                      shape="block"
+                      className="dashboard-bar-fill"
+                      style={{ height: `${height}%` }}
+                    />
+                  </span>
+                  <span className="muted small">
+                    <Skeleton width={50} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <ul className="manager-reports">
+              {[0, 1].map((index) => (
+                <li key={index}>
+                  <span className="manager-report-link">
+                    <Skeleton width={110} />
+                    <Skeleton width={36} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </SkeletonRegion>
+      )}
       {load.state === 'error' && (
         <ErrorState text={t(`manager.errors.${load.error}`)} onRetry={() => void query.refetch()} />
       )}

@@ -6,7 +6,8 @@ import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { SelectField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import {
   defaultAnalyticsPeriod,
   loadAnalyticsPeriods,
@@ -23,7 +24,7 @@ import { useCityAdmin } from '../../lib/auth'
 import { formatDate, formatPercent, formatPeriodYear } from '../../lib/format'
 import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { ReportPhotos } from '../agent/Photos'
-import { Problems, Trend } from './analyticsParts'
+import { Problems, ProblemsSkeleton, Trend, TrendSkeleton } from './analyticsParts'
 
 /** Карточка локации (#33): тренд, место в сети, системы и разделы, худшие вопросы, примечания и фото, официанты, исходные отчёты. */
 export function LocationCardPage() {
@@ -85,6 +86,11 @@ export function LocationCardPage() {
       <header className="page-header review-header">
         {back}
         <div className="page-title">
+          {!details && !failed && (
+            <p className="muted">
+              <Skeleton width={260} />
+            </p>
+          )}
           {details && (
             <p className="muted">
               {details.location.questionnaire
@@ -96,11 +102,23 @@ export function LocationCardPage() {
             </p>
           )}
           <h1>
-            {details
-              ? `${details.location.brand_name} · ${details.location.address}`
-              : t('nav.locations')}
+            {details ? (
+              `${details.location.brand_name} · ${details.location.address}`
+            ) : !failed ? (
+              <>
+                <span className="visually-hidden">{t('nav.locations')}</span>
+                <Skeleton width="40%" />
+              </>
+            ) : (
+              t('nav.locations')
+            )}
           </h1>
         </div>
+        {!card && !failed && (
+          <p className="location-card-place" aria-hidden="true">
+            <Skeleton shape="box" className="badge" width={170} />
+          </p>
+        )}
         {card && (
           <p className="location-card-place">
             {card.score ? (
@@ -118,6 +136,14 @@ export function LocationCardPage() {
         )}
       </header>
 
+      {!periods && !failed && (
+        <section className="dashboard-filters" aria-hidden="true">
+          <div className="field">
+            <label>{t('locationCard.period')}</label>
+            <Skeleton shape="box" className="input" />
+          </div>
+        </section>
+      )}
       {periods && periods.length > 0 && (
         <section className="dashboard-filters" aria-label={t('dashboard.filters')}>
           <SelectField
@@ -156,7 +182,7 @@ export function LocationCardPage() {
           />
         </section>
       ) : !card || !details ? (
-        <LoadingState />
+        <LocationCardSkeleton />
       ) : (
         <div
           className={refreshing ? 'location-card is-refreshing' : 'location-card'}
@@ -178,6 +204,96 @@ export function LocationCardPage() {
         </div>
       )}
     </>
+  )
+}
+
+/** Карточка локации без данных: тренд, примечания, отчёты; справа системы, разделы и прочее. */
+function LocationCardSkeleton() {
+  const { t } = useTranslation()
+  const bars = (title: string, widths: number[]) => (
+    <section className="card dashboard-card">
+      <h2>{title}</h2>
+      <ul className="location-bars">
+        {widths.map((width, index) => (
+          <li key={index} className="location-bar">
+            <span className="location-bar-label small strong">
+              <Skeleton width={width} />
+            </span>
+            <span className="muted small">
+              <Skeleton width={28} />
+            </span>
+            <span className="location-bar-track" />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+  return (
+    <SkeletonRegion className="location-card">
+      <div className="location-card-main">
+        <TrendSkeleton title={t('locationCard.trend')} bars={[70, 85]} />
+        <section className="card dashboard-card">
+          <div className="dashboard-card-head">
+            <h2>{t('locationCard.notes')}</h2>
+            <span className="muted small">{t('locationCard.window')}</span>
+          </div>
+          <ul className="location-list">
+            {['60%', '45%'].map((width, index) => (
+              <li key={index} className="location-note">
+                <p className="muted small">
+                  <Skeleton width={170} />
+                </p>
+                <p className="small strong">
+                  <Skeleton width={150} />
+                </p>
+                <p>
+                  <Skeleton width={width} />
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="card dashboard-card">
+          <h2>{t('locationCard.reports')}</h2>
+          <p className="muted small">{t('locationCard.reportsLead')}</p>
+          <ul className="location-list">
+            {[0, 1].map((index) => (
+              <li key={index} className="location-report">
+                <a>
+                  <span className="strong">
+                    <Skeleton width={120} />
+                  </span>
+                  <span className="muted small">
+                    <Skeleton width={160} />
+                  </span>
+                </a>
+                <Skeleton shape="box" className="badge" width={44} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+      <div className="location-card-side">
+        {bars(t('locationCard.categories'), [120, 110, 90])}
+        {bars(t('locationCard.sections'), [100, 90])}
+        <ProblemsSkeleton title={t('locationCard.worst')} rows={1} />
+        <section className="card dashboard-card">
+          <h2>{t('locationCard.waiters')}</h2>
+          <ul className="list dashboard-list">
+            {[0, 1].map((index) => (
+              <li key={index} className="dashboard-list-item">
+                <span className="dashboard-list-text">
+                  <Skeleton width={80} />
+                </span>
+                <span className="small strong">
+                  <Skeleton width={90} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </SkeletonRegion>
   )
 }
 
