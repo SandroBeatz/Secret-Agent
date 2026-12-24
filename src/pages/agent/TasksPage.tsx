@@ -236,8 +236,8 @@ function TasksSkeleton() {
   )
 }
 
-/** Карточка задания без данных: те же блоки, что у TaskCard. Используется и в офлайн-визите. */
-export function TaskCardSkeleton({ big = false }: { big?: boolean }) {
+/** Карточка задания без данных: те же блоки, что у TaskCard. */
+function TaskCardSkeleton({ big = false }: { big?: boolean }) {
   return (
     <article className={big ? 'card agent-task agent-task-current' : 'card agent-task'}>
       <div className="agent-task-head">

@@ -321,27 +321,29 @@ export function PayoutsPage() {
                   aria-label={t('payouts.title')}
                   tabIndex={0}
                 >
-                  <table className="table payouts-table">
+                  <table className="table table-fixed payouts-table">
                     <caption className="visually-hidden">{t('payouts.title')}</caption>
                     <thead>
                       <tr>
-                        <th scope="col" className="payouts-check">
+                        <th scope="col" className="payouts-check col-check">
                           {pendingShown.length > 0 && selectAll}
                         </th>
                         <th scope="col">{t('payouts.col.agent')}</th>
                         <th scope="col" className="wide-only">
                           {t('payouts.col.location')}
                         </th>
-                        <th scope="col" className="wide-only">
+                        <th scope="col" className="wide-only col-md">
                           {t('payouts.col.visit')}
                         </th>
-                        <th scope="col" className="num wide-only">
+                        <th scope="col" className="num wide-only col-md">
                           {t('payouts.col.receipt')}
                         </th>
-                        <th scope="col" className="num">
+                        <th scope="col" className="num col-num">
                           {t('payouts.col.amount')}
                         </th>
-                        <th scope="col">{t('payouts.col.status')}</th>
+                        <th scope="col" className="col-xwide">
+                          {t('payouts.col.status')}
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -507,10 +509,10 @@ function PayoutsSkeleton({ phone }: { phone: boolean }) {
             </>
           ) : (
             <div className="table-wrap">
-              <table className="table payouts-table">
+              <table className="table table-fixed payouts-table">
                 <thead>
                   <tr>
-                    <th scope="col" className="payouts-check">
+                    <th scope="col" className="payouts-check col-check">
                       <span className="check">
                         <Skeleton
                           shape="block"
@@ -524,16 +526,18 @@ function PayoutsSkeleton({ phone }: { phone: boolean }) {
                     <th scope="col" className="wide-only">
                       {t('payouts.col.location')}
                     </th>
-                    <th scope="col" className="wide-only">
+                    <th scope="col" className="wide-only col-md">
                       {t('payouts.col.visit')}
                     </th>
-                    <th scope="col" className="num wide-only">
+                    <th scope="col" className="num wide-only col-md">
                       {t('payouts.col.receipt')}
                     </th>
-                    <th scope="col" className="num">
+                    <th scope="col" className="num col-num">
                       {t('payouts.col.amount')}
                     </th>
-                    <th scope="col">{t('payouts.col.status')}</th>
+                    <th scope="col" className="col-xwide">
+                      {t('payouts.col.status')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

@@ -327,22 +327,26 @@ export function VenueReportsPage() {
                 aria-label={t('venueReports.list')}
                 tabIndex={0}
               >
-                <table className="table venue-table">
+                <table className="table table-fixed venue-table">
                   <caption className="visually-hidden">{t('venueReports.list')}</caption>
                   <thead>
                     <tr>
                       <th scope="col">{t('venueReports.col.location')}</th>
-                      <th scope="col" className="num">
+                      <th scope="col" className="num col-num">
                         {t('venueReports.col.visits')}
                       </th>
-                      <th scope="col">{t('venueReports.col.score')}</th>
+                      <th scope="col" className="col-md">
+                        {t('venueReports.col.score')}
+                      </th>
                       <th scope="col" className="wide-only">
                         {t('venueReports.col.summary')}
                       </th>
-                      <th scope="col" className="wide-only">
+                      <th scope="col" className="wide-only col-wide">
                         {t('venueReports.col.manager')}
                       </th>
-                      <th scope="col">{t('venueReports.col.status')}</th>
+                      <th scope="col" className="col-wide">
+                        {t('venueReports.col.status')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -440,21 +444,25 @@ function VenueReportsSkeleton({ phone }: { phone: boolean }) {
           </ul>
         ) : (
           <div className="table-wrap">
-            <table className="table venue-table">
+            <table className="table table-fixed venue-table">
               <thead>
                 <tr>
                   <th scope="col">{t('venueReports.col.location')}</th>
-                  <th scope="col" className="num">
+                  <th scope="col" className="num col-num">
                     {t('venueReports.col.visits')}
                   </th>
-                  <th scope="col">{t('venueReports.col.score')}</th>
+                  <th scope="col" className="col-md">
+                    {t('venueReports.col.score')}
+                  </th>
                   <th scope="col" className="wide-only">
                     {t('venueReports.col.summary')}
                   </th>
-                  <th scope="col" className="wide-only">
+                  <th scope="col" className="wide-only col-wide">
                     {t('venueReports.col.manager')}
                   </th>
-                  <th scope="col">{t('venueReports.col.status')}</th>
+                  <th scope="col" className="col-wide">
+                    {t('venueReports.col.status')}
+                  </th>
                 </tr>
               </thead>
               <tbody>

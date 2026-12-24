@@ -115,7 +115,15 @@ export function QuestionnairesPage() {
           <ul className="q-grid">
             {[0, 1].map((index) => (
               <li key={index} className="card q-card">
-                <QuestionnaireCardSkeleton actions={cityAdmin ? 1 : phone ? 3 : 4} />
+                <QuestionnaireCardSkeleton
+                  actions={
+                    cityAdmin
+                      ? ['view']
+                      : phone
+                        ? ['edit', 'copy', 'view']
+                        : ['edit', 'copy', 'view', 'assign']
+                  }
+                />
               </li>
             ))}
           </ul>
@@ -193,7 +201,11 @@ export function QuestionnairesPage() {
 }
 
 /** Карточка опросника без данных: метка, версия, название, бренды, три числа, кнопки. */
-function QuestionnaireCardSkeleton({ actions }: { actions: number }) {
+function QuestionnaireCardSkeleton({
+  actions,
+}: {
+  actions: ('edit' | 'copy' | 'view' | 'assign')[]
+}) {
   const { t } = useTranslation()
   return (
     <article className="stack-tight">
@@ -220,8 +232,11 @@ function QuestionnaireCardSkeleton({ actions }: { actions: number }) {
         ))}
       </dl>
       <div className="row-wrap q-actions">
-        {[110, 64, 90, 80].slice(0, actions).map((width) => (
-          <Skeleton key={width} shape="box" className="btn btn-sm" width={width} />
+        {/* Настоящие подписи под прозрачной плашкой: кнопки той же ширины и так же переносятся. */}
+        {actions.map((action) => (
+          <span key={action} className="skeleton skeleton-box btn btn-sm">
+            {t(`questionnaires.${action}`)}
+          </span>
         ))}
       </div>
     </article>

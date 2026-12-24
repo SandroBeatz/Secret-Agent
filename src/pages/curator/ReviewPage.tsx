@@ -156,8 +156,14 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
               <Skeleton width="45%" />
             </h1>
           </div>
+          {/* Отчёт в очереди почти всегда ждёт решения: место под кнопки занято сразу. */}
+          <div className="review-actions" aria-hidden="true">
+            <Skeleton shape="box" className="btn btn-md" width={150} />
+            <Skeleton shape="box" className="btn btn-md" width={120} />
+          </div>
         </header>
         <ReviewSkeleton />
+        <div className="review-end" aria-hidden="true" />
       </>
     )
   if (load.state === 'error')
@@ -297,8 +303,8 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
 /** Отчёт без данных: итог, фото, ответы слева; визит, чек, отзыв, история справа. */
 function ReviewSkeleton() {
   const { t } = useTranslation()
-  const rows = (widths: number[]) => (
-    <dl className="check-money">
+  const rows = (widths: number[], className = 'check-money') => (
+    <dl className={className}>
       {widths.map((width, index) => (
         <div key={index}>
           <dt>
@@ -391,6 +397,14 @@ function ReviewSkeleton() {
         <section className="card stack-tight">
           <h2 className="agent-label">{t('reviewReport.visit')}</h2>
           {rows([60, 80, 50, 60])}
+          <h3 className="agent-label">{t('timeMarks.title')}</h3>
+          {rows([110, 90, 120], 'check-money review-marks')}
+          <h3 className="agent-label">{t('reviewReport.requirements')}</h3>
+          <ul className="review-requirements">
+            <li>
+              <Skeleton width="55%" /> <Skeleton shape="box" className="badge" width={70} />
+            </li>
+          </ul>
         </section>
         <section className="card stack-tight">
           <h2 className="agent-label">{t('reviewReport.receipt')}</h2>

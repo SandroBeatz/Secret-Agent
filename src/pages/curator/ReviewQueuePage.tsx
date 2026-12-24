@@ -169,7 +169,7 @@ function QueueTable({
   const admin = role === 'admin'
   return (
     <div className="table-wrap" role="region" aria-label={t('reviewQueue.tabsLabel')} tabIndex={0}>
-      <table className="table review-table">
+      <table className="table table-fixed review-table">
         <caption className="visually-hidden">{t('reviewQueue.tabsLabel')}</caption>
         <QueueHead admin={admin} />
         <tbody>
@@ -239,16 +239,16 @@ function QueueHead({ admin }: { admin: boolean }) {
             {t('reviewQueue.col.curator')}
           </th>
         )}
-        <th scope="col" className="wide-only">
+        <th scope="col" className="wide-only col-wide">
           {t(admin ? 'reviewQueue.col.approved' : 'reviewQueue.col.submitted')}
         </th>
-        <th scope="col" className="num">
+        <th scope="col" className="num col-num">
           {t('reviewQueue.col.score')}
         </th>
-        <th scope="col" className="num wide-only">
+        <th scope="col" className="num wide-only col-num">
           {t('reviewQueue.col.receipt')}
         </th>
-        <th scope="col" className={admin ? 'review-status-col' : undefined}>
+        <th scope="col" className={admin ? 'review-status-col col-xwide' : 'col-xwide'}>
           {t('reviewQueue.col.status')}
         </th>
       </tr>
@@ -276,7 +276,7 @@ function QueueSkeleton({ role }: { role: ReviewRole }) {
         </div>
         <div className="tab-panel">
           <div className="table-wrap">
-            <table className="table review-table">
+            <table className="table table-fixed review-table">
               <QueueHead admin={admin} />
               <tbody>
                 {['70%', '55%', '65%'].map((width, index) => (

@@ -79,6 +79,8 @@ async function fetchData(filter: Filter): Promise<Data> {
 /** Дашборд сети (#32): сводка периода, рейтинг локаций, системы, проблемные места, динамика. */
 export function DashboardPage() {
   const { t } = useTranslation()
+  // На телефоне кнопка выгрузки во всю ширину: плашка тоже.
+  const exportWidth = usePhone() ? undefined : 170
   const [params, setParams] = useSearchParams()
   const optionsQuery = useQuery<Options, LoadError<AnalyticsError>>({
     queryKey: queryKeys.analytics.options(),
@@ -181,7 +183,7 @@ export function DashboardPage() {
               <Skeleton shape="box" className="input" />
             </div>
           ))}
-          <Skeleton shape="box" className="btn btn-md dashboard-export" width={170} />
+          <Skeleton shape="box" className="btn btn-md dashboard-export" width={exportWidth} />
         </section>
       )}
       {options && (
@@ -224,7 +226,7 @@ export function DashboardPage() {
             ))}
           </SelectField>
           {period && load.state === 'loading' && (
-            <Skeleton shape="box" className="btn btn-md dashboard-export" width={170} />
+            <Skeleton shape="box" className="btn btn-md dashboard-export" width={exportWidth} />
           )}
           {period && load.state === 'ready' && load.data.overview.score.reports > 0 && (
             <Button
@@ -342,18 +344,20 @@ function DashboardSkeleton({ filtered }: { filtered: boolean }) {
             </ol>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-fixed">
                 <thead>
                   <tr>
-                    <th scope="col" className="num">
+                    <th scope="col" className="num col-place">
                       {t('dashboard.place')}
                     </th>
                     <th scope="col">{t('dashboard.location')}</th>
-                    <th scope="col">{t('dashboard.city')}</th>
-                    <th scope="col" className="num">
+                    <th scope="col" className="col-md">
+                      {t('dashboard.city')}
+                    </th>
+                    <th scope="col" className="num col-num">
                       {t('dashboard.change')}
                     </th>
-                    <th scope="col" className="num">
+                    <th scope="col" className="num col-num">
                       {t('dashboard.total')}
                     </th>
                   </tr>
@@ -671,14 +675,16 @@ function Rating({
         </ol>
       ) : (
         <div className="table-wrap">
-          <table className="table">
+          <table className={view === 'total' ? 'table table-fixed' : 'table'}>
             <thead>
               <tr>
-                <th scope="col" className="num">
+                <th scope="col" className="num col-place">
                   {t('dashboard.place')}
                 </th>
                 <th scope="col">{t('dashboard.location')}</th>
-                <th scope="col">{t('dashboard.city')}</th>
+                <th scope="col" className="col-md">
+                  {t('dashboard.city')}
+                </th>
                 {view === 'categories' &&
                   shownCategories.map((c) => (
                     <th key={c.id} scope="col" className="num">
@@ -686,11 +692,11 @@ function Rating({
                     </th>
                   ))}
                 {view === 'total' && (
-                  <th scope="col" className="num">
+                  <th scope="col" className="num col-num">
                     {t('dashboard.change')}
                   </th>
                 )}
-                <th scope="col" className="num">
+                <th scope="col" className="num col-num">
                   {t('dashboard.total')}
                 </th>
               </tr>

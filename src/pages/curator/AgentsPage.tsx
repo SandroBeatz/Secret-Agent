@@ -171,7 +171,7 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
   return (
     <section className="card">
       <div className="table-wrap" role="region" aria-label={t('nav.agents')} tabIndex={0}>
-        <table className="table">
+        <table className="table table-fixed">
           <caption className="visually-hidden">{t('nav.agents')}</caption>
           <AgentsHead />
           <tbody>
@@ -433,24 +433,26 @@ function AgentsHead() {
     <thead>
       <tr>
         <th scope="col">{t('team.col.agent')}</th>
-        <th scope="col" className="wide-only">
+        <th scope="col" className="wide-only col-wide">
           {t('team.col.phone')}
         </th>
         <th scope="col">{t('team.col.now')}</th>
-        <th scope="col" className="num">
+        <th scope="col" className="num col-num">
           {t('team.col.visits')}
         </th>
-        <th scope="col" className="num">
+        <th scope="col" className="num col-num">
           {t('team.col.overdue')}
         </th>
-        <th scope="col" className="num">
+        <th scope="col" className="num col-num">
           {t('team.col.returns')}
         </th>
-        <th scope="col" className="num">
+        <th scope="col" className="num col-wide">
           {t('team.col.score')}
         </th>
-        <th scope="col">{t('team.col.status')}</th>
-        <th scope="col">
+        <th scope="col" className="col-md">
+          {t('team.col.status')}
+        </th>
+        <th scope="col" className="col-md">
           <span className="visually-hidden">{t('team.col.actions')}</span>
         </th>
       </tr>
@@ -496,7 +498,7 @@ function AgentsSkeleton({ phone }: { phone: boolean }) {
         ) : (
           <section className="card">
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-fixed">
                 <AgentsHead />
                 <tbody>
                   {rows.map((width, index) => (

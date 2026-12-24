@@ -121,11 +121,6 @@ export function NotificationsPage({ role }: { role: PushRole }) {
           <p className="muted">{t(`roles.${shownRole}`)}</p>
           <h1>{title}</h1>
         </div>
-        {load.state === 'loading' && (
-          <div className="page-actions" aria-hidden="true">
-            <Skeleton shape="box" className="btn btn-md" width={150} />
-          </div>
-        )}
         {load.state === 'ready' && items.length > 0 && (
           <div className="page-actions">
             <Button

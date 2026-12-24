@@ -224,6 +224,9 @@ describe('пустая карточка и ошибки', () => {
     expect(screen.queryByRole('region', { name: ru.locationCard.sections })).not.toBeInTheDocument()
     // Выбор периода остаётся: можно уйти в более ранний.
     expect(screen.getByLabelText(ru.locationCard.period)).toBeInTheDocument()
+    // Загрузка закончилась: в шапке обычный заголовок, а не плашки скелетона.
+    expect(screen.getByRole('heading', { level: 1, name: ru.nav.locations })).toBeInTheDocument()
+    expect(document.querySelector('.skeleton')).toBeNull()
   })
 
   it('периодов нет вовсе — пустое состояние, карточка не запрашивается', async () => {
@@ -231,6 +234,9 @@ describe('пустая карточка и ошибки', () => {
     open('/admin/locations/loc-1')
     expect(await screen.findByText(ru.locationCard.empty)).toBeInTheDocument()
     expect(api.loadLocationCard).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { level: 1, name: ru.nav.locations })).toBeInTheDocument()
+    expect(document.querySelector('.skeleton')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('обрыв связи — понятная ошибка, «Повторить» загружает снова', async () => {

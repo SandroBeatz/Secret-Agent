@@ -65,6 +65,9 @@ export function LocationCardPage() {
   }
   const card = load.state === 'ready' ? load.data : null
   const details = card?.details ?? null
+  // Нет периодов (запрос карточки так и не пойдёт) или карточка без отчётов — пусто, не загрузка.
+  const empty = (!!periods && !period) || (!!card && !details)
+  const loading = !failed && !empty && !card
   const current = periods?.find((p) => p.id === period)
   const backQuery = (() => {
     const query = new URLSearchParams(params)
@@ -86,7 +89,7 @@ export function LocationCardPage() {
       <header className="page-header review-header">
         {back}
         <div className="page-title">
-          {!details && !failed && (
+          {loading && (
             <p className="muted">
               <Skeleton width={260} />
             </p>
@@ -104,7 +107,7 @@ export function LocationCardPage() {
           <h1>
             {details ? (
               `${details.location.brand_name} · ${details.location.address}`
-            ) : !failed ? (
+            ) : loading ? (
               <>
                 <span className="visually-hidden">{t('nav.locations')}</span>
                 <Skeleton width="40%" />
@@ -114,7 +117,7 @@ export function LocationCardPage() {
             )}
           </h1>
         </div>
-        {!card && !failed && (
+        {loading && (
           <p className="location-card-place" aria-hidden="true">
             <Skeleton shape="box" className="badge" width={170} />
           </p>
@@ -173,7 +176,7 @@ export function LocationCardPage() {
             onRetry={retry}
           />
         </section>
-      ) : (periods && periods.length === 0) || (card && !details) ? (
+      ) : empty ? (
         <section className="card">
           <EmptyState
             icon="chart"
