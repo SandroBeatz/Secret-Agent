@@ -7,7 +7,7 @@ export function AuthLayout({ title, children }: { title: string; children: React
   const { t } = useTranslation()
   return (
     <div className="auth">
-      <title>{`${title} · ${t('app.name')}`}</title>
+      <title>{title === t('app.name') ? title : `${title} · ${t('app.name')}`}</title>
       <section className="auth-promo" aria-label={t('app.name')}>
         <img src="/navat-mark.svg" alt={t('app.brand')} width={72} height={72} />
         <div className="auth-promo-text">
