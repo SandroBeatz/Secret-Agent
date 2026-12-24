@@ -49,6 +49,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/agent_stats.test.sql` | Статистика агентов: визиты, срывы, возвраты, метки «щедрый» и «строгий», выгрузка ответов |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/venue_reports.test.sql` | Отчёты заведениям: список месяца, черновики, без имени агента, скрытые примечания, заморозка при отправке, уведомление «месяц готов» |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/ai_usage.test.sql` | ИИ-резюме: только админ, не для отправленного отчёта, лимит 100 генераций в сутки |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/archive_reports.test.sql` | Архивные отчёты: только админ, без агента, выплат и уведомлений, повтор визита отклоняется |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/questionnaires.test.sql` | Проверки опросников: копия, черновик новой версии, бренды, версии заданий |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/builder.test.sql` | Проверки конструктора: сохранение черновика, условия, проверки перед публикацией |
 | `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/lifecycle_race.test.sql` | Гонки двух одновременных смен статуса (нужен dblink и суперпользователь, в CI не запускается) |

@@ -100,6 +100,7 @@ export type Database = {
       assignments: {
         Row: {
           agent_id: string | null
+          archived: boolean
           check_limit: number
           created_at: string
           curator_id: string
@@ -117,6 +118,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           agent_id?: string | null
+          archived?: boolean
           check_limit: number
           created_at?: string
           curator_id: string
@@ -133,6 +135,7 @@ export type Database = {
         }
         Update: {
           agent_id?: string | null
+          archived?: boolean
           check_limit?: number
           created_at?: string
           curator_id?: string
@@ -1379,6 +1382,22 @@ export type Database = {
       venue_report: { Args: { report: string }; Returns: Json }
       venue_report_mark_sent: { Args: { report: string }; Returns: Json }
       ai_usage_take: { Args: { report: string }; Returns: boolean }
+      archive_import: {
+        Args: {
+          location: string
+          version: string
+          visited_on: string
+          started_at: string | null
+          ended_at: string | null
+          guests: number | null
+          waiter: string | null
+          answers: Json
+          points: number
+          maximum: number
+          details: Json
+        }
+        Returns: string
+      }
       analytics_location: {
         Args: { location: string; period: string; size?: number }
         Returns: Json
