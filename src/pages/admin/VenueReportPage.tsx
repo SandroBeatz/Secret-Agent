@@ -17,9 +17,9 @@ import {
   type VenueError,
   type VenuePatch,
   type VenueReport,
-  venuePdfName,
 } from '../../lib/venueReports'
 import { ReportPhotos } from '../agent/QuestionPhotos'
+import { useVenuePdf } from './useVenuePdf'
 import { VenuePreview } from './VenuePreview'
 import { STATE_TONES } from './venueStates'
 
@@ -84,14 +84,7 @@ export function VenueReportPage() {
   const [emailing, setEmailing] = useState(false)
   const [ai, setAi] = useState(false)
   const [aiConfirm, setAiConfirm] = useState(false)
-  const [pdf, setPdf] = useState<'open' | 'download' | null>(null)
-  const pdfUrl = useRef<string | null>(null)
-  useEffect(
-    () => () => {
-      if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current)
-    },
-    [],
-  )
+  const pdf = useVenuePdf(setNotice)
   const latest = useRef(0)
   // Кнопки статуса сменяют друг друга: фокус переносим на сообщение о результате.
   const noticeRef = useRef<HTMLParagraphElement>(null)
@@ -249,61 +242,7 @@ export function VenueReportPage() {
   const hasText = texts.summary.trim() !== '' || texts.recommendations.trim() !== ''
 
   const monthName = formatMonth(report.month)
-  /** Собрать PDF и открыть во вкладке или скачать. */
-  async function runPdf(mode: 'open' | 'download') {
-    if (pdf) return
-    // Вкладку открываем сразу по нажатию: после ожидания браузер счёл бы её всплывающим окном.
-    const tab = mode === 'open' ? window.open('', '_blank') : null
-    setPdf(mode)
-    setNotice(null)
-    // pdf-lib и шрифты грузим только по нажатию: в основной сборке они не нужны.
-    const r = await import('../../lib/venuePdfAssets')
-      .then(({ makeVenuePdf }) => makeVenuePdf(t, shown))
-      .catch(() => ({ error: 'network' as const }))
-    setPdf(null)
-    if ('error' in r) {
-      tab?.close()
-      return setNotice({ error: true, text: t(`venuePdf.errors.${r.error}`) })
-    }
-    // Прошлый файл больше не нужен; текущий живёт, пока открыт экран: вкладка может его перечитать.
-    if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current)
-    const url = URL.createObjectURL(r.blob)
-    pdfUrl.current = url
-    if (tab) tab.location.href = url
-    else {
-      const link = document.createElement('a')
-      link.href = url
-      link.download = venuePdfName(t, shown)
-      link.click()
-    }
-    setNotice(
-      r.missed > 0
-        ? { error: true, text: t('venuePdf.missed', { count: r.missed }) }
-        : // Вкладку могли заблокировать: тогда файл скачан, так и пишем.
-          { error: false, text: t(tab ? 'venuePdf.opened' : 'venuePdf.downloaded') },
-    )
-  }
-  const pdfButtons = (
-    <div className="venue-actions">
-      <Button
-        variant="secondary"
-        aria-disabled={pdf !== null || undefined}
-        aria-busy={pdf === 'open' || undefined}
-        onClick={() => void runPdf('open')}
-      >
-        <Icon name="file" size={18} />
-        {t(pdf === 'open' ? 'venuePdf.working' : 'venuePdf.open')}
-      </Button>
-      <Button
-        variant="secondary"
-        aria-disabled={pdf !== null || undefined}
-        aria-busy={pdf === 'download' || undefined}
-        onClick={() => void runPdf('download')}
-      >
-        {t(pdf === 'download' ? 'venuePdf.working' : 'venuePdf.download')}
-      </Button>
-    </div>
-  )
+  const pdfButtons = pdf.buttons(shown)
 
   return (
     <>

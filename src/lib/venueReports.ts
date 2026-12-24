@@ -130,7 +130,7 @@ export function generateVenueReports(month: string, location?: string) {
   return call<number>('venue_reports_generate', { month, location })
 }
 
-function normalize(d: VenueReport): VenueReport {
+export function normalize(d: VenueReport): VenueReport {
   return {
     ...d,
     percent: num(d.percent),

@@ -51,6 +51,7 @@ npm run dev
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/ai_usage.test.sql` | ИИ-резюме: только админ, не для отправленного отчёта, лимит 100 генераций в сутки |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/venue_emails.test.sql` | Письма заведениям: только готовый отчёт, без двойной отправки, успех замораживает отчёт, доставка и недоставка |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/archive_reports.test.sql` | Архивные отчёты: только админ, без агента, выплат и уведомлений, повтор визита отклоняется |
+| `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/managers.test.sql` | Управляющий: только отправленные отчёты своих заведений, без скрытого, времени и данных агентов |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/questionnaires.test.sql` | Проверки опросников: копия, черновик новой версии, бренды, версии заданий |
 | `psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f supabase/tests/builder.test.sql` | Проверки конструктора: сохранение черновика, условия, проверки перед публикацией |
 | `psql -v race_conn="host=… port=… dbname=… user=postgres" -f supabase/tests/lifecycle_race.test.sql` | Гонки двух одновременных смен статуса (нужен dblink и суперпользователь, в CI не запускается) |
@@ -66,7 +67,8 @@ npm run dev
 
 - `agent-invite` — приглашения агентов: куратор заводит агента и выпускает одноразовую ссылку на 7 дней, агент по ней задаёт имя, телефон и пароль. Вход агента — по телефону: в Supabase Auth у него технический email `<цифры телефона>@agent.invalid`, потому что вход по телефону там требует СМС.
 
-- `curator-invite` — приглашения кураторов: админ заводит куратора (имя, email, город) и получает ссылку, по которой тот задаёт пароль. Письмо не отправляется, ссылку админ передаёт сам.
+- `curator-invite` — приглашения кураторов: админ заводит куратора (имя, email, город) и получает ссылку, по которой тот задаёт пароль. Письмо не отправляется, ссылку админ передаёт сам. С `role: 'manager'` так же заводится управляющий заведения (#41): вместо города — список заведений.
+- `manager-photo` — фото отчёта для управляющего (#41): путь в хранилище содержит id агента, поэтому функция сама проверяет, что фото есть в его отправленном отчёте, и отдаёт файл.
 
 - `submit-report` — отправка отчёта агентом: заново проверяет полноту (`src/lib/reportCheck.ts`), считает балл (`src/lib/scoring.ts`) и через `submit_report` в одной транзакции переводит задание к куратору и записывает балл. Эти два модуля импортирует и браузер, поэтому экран и сервер считают одинаково.
 
@@ -78,7 +80,7 @@ npm run dev
 
 - `resend-webhook` — события доставки от Resend: «доставлено» и «не дошло» (тогда админам уходит уведомление). Подпись проверяется секретом `RESEND_WEBHOOK_SECRET`; адрес функции указывается в Resend → Webhooks, события `email.delivered`, `email.bounced`, `email.failed`.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report`, `send-push`, `venue-summary`, `send-venue-report` и `resend-webhook`. Функции сами проверяют, кто их вызывает.
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report`, `send-push`, `venue-summary`, `send-venue-report`, `resend-webhook` и `manager-photo`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 

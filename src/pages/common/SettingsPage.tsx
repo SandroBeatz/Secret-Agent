@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { sectionHref, type Role } from '../../app/nav'
+import type { PushRole } from '../../lib/pushRules'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
@@ -88,7 +89,10 @@ export function SettingsPage({ role }: { role: Role }) {
           <PasswordCard />
         </div>
         <div className="settings-col">
-          {load.state === 'ready' && <NotifyCard role={role} profile={load.profile} />}
+          {/* Управляющему уведомлений нет: отчёты он видит в списке. */}
+          {load.state === 'ready' && role !== 'manager' && (
+            <NotifyCard role={role} profile={load.profile} />
+          )}
           {/* Тема и выход работают и без связи с сервером. */}
           <section className="card stack-tight">
             <h2>{t('settings.other')}</h2>
@@ -111,13 +115,15 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
   const [saved, setSaved] = useState(false)
   const [shown, setShown] = useState(profile.full_name)
   const agent = role === 'agent'
+  // Телефон управляющего не нужен, а проверка «номер занят» выдала бы ему агентов (#41).
+  const withPhone = role !== 'manager'
 
   async function save(event: FormEvent) {
     event.preventDefault()
     setSaved(false)
     if (!name.trim()) return setError('name_required')
-    const normalized = agent || !phone.trim() ? null : normalizePhone(phone)
-    if (!agent && phone.trim() && !normalized) return setError('phone_invalid')
+    const normalized = agent || !withPhone || !phone.trim() ? null : normalizePhone(phone)
+    if (!agent && withPhone && phone.trim() && !normalized) return setError('phone_invalid')
     setBusy(true)
     setError(null)
     const problem = await updateMyProfile(name.trim(), agent ? null : normalized)
@@ -165,20 +171,22 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
             setSaved(false)
           }}
         />
-        <TextField
-          label={t('settings.phone')}
-          value={phone}
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          readOnly={agent}
-          hint={agent ? t('settings.loginPhoneHint') : t('settings.phoneHint')}
-          error={phoneError}
-          onChange={(event) => {
-            setPhone(event.target.value)
-            setSaved(false)
-          }}
-        />
+        {withPhone && (
+          <TextField
+            label={t('settings.phone')}
+            value={phone}
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            readOnly={agent}
+            hint={agent ? t('settings.loginPhoneHint') : t('settings.phoneHint')}
+            error={phoneError}
+            onChange={(event) => {
+              setPhone(event.target.value)
+              setSaved(false)
+            }}
+          />
+        )}
         {!agent && profile.email && (
           <TextField
             label={t('settings.email')}
@@ -275,7 +283,7 @@ function PasswordCard() {
   )
 }
 
-function NotifyCard({ role, profile }: { role: Role; profile: MyProfile }) {
+function NotifyCard({ role, profile }: { role: PushRole; profile: MyProfile }) {
   const { t } = useTranslation()
   const { prefs, error, change } = usePushPrefs(profile.notify_prefs)
   return (

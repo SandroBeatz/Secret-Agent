@@ -7,7 +7,7 @@ import type { Page, Route } from '@playwright/test'
 export const SUPABASE_URL = 'https://supabase.e2e.invalid'
 const STORAGE_KEY = 'sb-supabase-auth-token'
 
-type Role = 'admin' | 'curator' | 'agent'
+type Role = 'admin' | 'curator' | 'agent' | 'manager'
 
 const USERS: Record<Role, { id: string; email: string; password: string }> = {
   admin: {
@@ -24,6 +24,11 @@ const USERS: Record<Role, { id: string; email: string; password: string }> = {
     id: '00000000-0000-4000-8000-00000000000e',
     email: '996000000001@agent.invalid',
     password: 'agent-pass',
+  },
+  manager: {
+    id: '00000000-0000-4000-8000-00000000000f',
+    email: 'manager@navat.test',
+    password: 'manager-pass',
   },
 }
 
@@ -385,11 +390,16 @@ export async function fakeSupabase(page: Page) {
       const [role, u] = user
       return json(route, 200, [
         {
-          full_name: { admin: 'Админ', curator: 'Айгерим К.', agent: 'Агент Первый' }[role],
+          full_name: {
+            admin: 'Админ',
+            curator: 'Айгерим К.',
+            agent: 'Агент Первый',
+            manager: 'Управляющий',
+          }[role],
           phone: role === 'agent' ? '+996000000001' : null,
           email: u.email,
           role,
-          city_name: role === 'admin' ? null : 'Бишкек',
+          city_name: role === 'admin' || role === 'manager' ? null : 'Бишкек',
           curator_name: role === 'agent' ? 'Айгерим К.' : null,
           notify_prefs: {},
         },
@@ -554,6 +564,7 @@ export async function fakeSupabase(page: Page) {
       )
     }
     if (url.pathname === '/rest/v1/rpc/team_curators') return json(route, 200, team.curators)
+    if (url.pathname === '/rest/v1/rpc/team_managers') return json(route, 200, [])
     if (url.pathname === '/rest/v1/rpc/deactivate_curator') {
       const { curator, successor } = request.postDataJSON() as Record<string, string>
       const who = team.curators.find((c) => c.id === curator)!

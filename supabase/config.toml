@@ -423,6 +423,10 @@ verify_jwt = false
 [functions.curator-invite]
 verify_jwt = false
 
+# Фото отчёта управляющему (#41): функция сама проверяет токен и отчёт.
+[functions.manager-photo]
+verify_jwt = false
+
 [functions.submit-report]
 verify_jwt = false
 

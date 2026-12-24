@@ -190,9 +190,9 @@ test('отчёт: текст, проверка, скрытое примечан�
   expect(patches.at(-1)).toMatchObject({ summary: 'Хороший месяц.' })
 
   await page.getByRole('checkbox', { name: 'Текст проверен' }).check()
-  expect(patches.at(-1)).toMatchObject({ reviewed: true })
+  await expect.poll(() => patches.at(-1)).toMatchObject({ reviewed: true })
   await page.getByRole('button', { name: 'Готов к отправке' }).click()
-  expect(patches.at(-1)).toMatchObject({ status: 'ready' })
+  await expect.poll(() => patches.at(-1)).toMatchObject({ status: 'ready' })
 
   // Текст поправили и сразу отправляют: правка не должна потеряться.
   await page.getByLabel('Резюме', { exact: true }).fill('Итог месяца.')

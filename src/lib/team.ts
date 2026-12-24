@@ -67,6 +67,8 @@ export type TeamError =
   | 'email_taken'
   | 'city_required'
   | 'curator_deactivated'
+  | 'manager_deactivated'
+  | 'locations_required'
   | 'link_failed'
   | 'curator_inactive'
   | 'use_deactivate_curator'
@@ -193,6 +195,8 @@ async function curatorCall(body: Record<string, unknown>): Promise<Result<{ link
       'email_taken',
       'city_required',
       'curator_deactivated',
+      'manager_deactivated',
+      'locations_required',
       'link_failed',
     ]
     return { data: null, error: known.includes(code as TeamError) ? (code as TeamError) : 'server' }
@@ -206,6 +210,87 @@ export const inviteCurator = (input: { full_name: string; email: string; city_id
 
 /** Новая ссылка куратору: не успел войти или забыл пароль. */
 export const curatorLink = (curator: string) => curatorCall({ action: 'link', curator_id: curator })
+
+/** Управляющий заведения (#41): видит отправленные отчёты своих заведений. */
+export interface TeamManager {
+  id: string
+  full_name: string
+  email: string | null
+  status: 'active' | 'deactivated'
+  signed_in: boolean
+  location_ids: string[]
+}
+
+/** Заведение для выбора: бренд и адрес. */
+export interface Venue {
+  id: string
+  name: string
+}
+
+/** Управляющие и все заведения (только админу). */
+export async function loadManagers(): Promise<
+  Result<{ managers: TeamManager[]; venues: Venue[] }>
+> {
+  try {
+    const db = getSupabase()
+    const [managers, venues] = await Promise.all([
+      db.rpc('team_managers'),
+      db.from('locations').select('id, address, brands(name)').order('address'),
+    ])
+    const error = managers.error ?? venues.error
+    if (error) return { data: null, error: teamError(error) }
+    return {
+      data: {
+        managers: (managers.data ?? []) as TeamManager[],
+        venues: (
+          (venues.data ?? []) as { id: string; address: string; brands: { name: string } | null }[]
+        )
+          .map((v) => ({ id: v.id, name: `${v.brands?.name ?? ''} · ${v.address}` }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+      },
+      error: null,
+    }
+  } catch {
+    return { data: null, error: 'network' }
+  }
+}
+
+/** Админ заводит управляющего с заведениями и получает ссылку для пароля. */
+export const inviteManager = (input: {
+  full_name: string
+  email: string
+  location_ids: string[]
+}) => curatorCall({ action: 'create', role: 'manager', ...input })
+
+/** Новая ссылка управляющему. */
+export const managerLink = (manager: string) =>
+  curatorCall({ action: 'link', role: 'manager', manager_id: manager })
+
+/** Заведения управляющего: добавить новые, убрать снятые. */
+export async function setManagerVenues(
+  manager: string,
+  venues: string[],
+): Promise<TeamError | null> {
+  // Не опираемся на загруженный список: после частичного сбоя или из другой вкладки
+  // повторное сохранение должно пройти. Уже привязанные пропускаются, лишние удаляются.
+  try {
+    const db = getSupabase()
+    const added = await db.from('manager_locations').upsert(
+      venues.map((location_id) => ({ manager_id: manager, location_id })),
+      { onConflict: 'manager_id,location_id', ignoreDuplicates: true },
+    )
+    if (added.error) return teamError(added.error)
+    const removed = await db
+      .from('manager_locations')
+      .delete()
+      .eq('manager_id', manager)
+      .not('location_id', 'in', `(${venues.join(',')})`)
+    if (removed.error) return teamError(removed.error)
+    return null
+  } catch {
+    return 'network'
+  }
+}
 
 /** Ссылки «отправить в WhatsApp / Telegram» с текстом приглашения. */
 export function shareLinks(url: string, text: string) {

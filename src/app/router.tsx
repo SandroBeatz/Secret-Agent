@@ -4,6 +4,8 @@ import { VenueReportPage } from '../pages/admin/VenueReportPage'
 import { VenueReportsPage } from '../pages/admin/VenueReportsPage'
 import { DashboardPage } from '../pages/admin/DashboardPage'
 import { HistoryPage } from '../pages/agent/HistoryPage'
+import { ManagerReportPage } from '../pages/manager/ManagerReportPage'
+import { ManagerReportsPage } from '../pages/manager/ManagerReportsPage'
 import { NotificationsPage } from '../pages/common/NotificationsPage'
 import { SettingsPage } from '../pages/common/SettingsPage'
 import { ReviewPage } from '../pages/curator/ReviewPage'
@@ -63,6 +65,10 @@ const SCREENS: Partial<Record<Role, Record<string, ReactElement>>> = {
     notifications: <NotificationsPage role="agent" />,
     profile: <SettingsPage role="agent" />,
   },
+  manager: {
+    '': <ManagerReportsPage />,
+    settings: <SettingsPage role="manager" />,
+  },
 }
 
 /** Вложенные экраны раздела: карточка опросника и т. п. */
@@ -75,6 +81,7 @@ const SUBSCREENS: Partial<Record<Role, RouteObject[]>> = {
     { path: 'venue-reports/:id', element: <VenueReportPage /> },
   ],
   curator: [{ path: 'review/:id', element: <ReviewPage /> }],
+  manager: [{ path: 'reports/:id', element: <ManagerReportPage /> }],
   agent: [
     { path: 'tasks/:id', element: <TaskPage /> },
     { path: 'tasks/:id/visit', element: <VisitStartPage /> },

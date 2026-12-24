@@ -696,12 +696,13 @@ select pg_temp.throws($q$truncate audit_log$q$, 'TRUNCATE');
 select pg_temp.ok(my_role() is null, 'у гостя нет роли');
 select pg_temp.ok(not has_permission('reports.fill'), 'у гостя нет прав');
 
--- Админ: всё, кроме заполнения отчётов.
+-- Админ: всё, кроме заполнения отчётов и взгляда управляющего на свои заведения (#41).
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
 select pg_temp.ok(my_role() = 'admin', 'роль админа');
 select pg_temp.ok(
-  (select bool_and(has_permission(code) = (code <> 'reports.fill')) from permissions),
-  'у админа все разрешения, кроме заполнения отчётов');
+  (select bool_and(has_permission(code) = (code not in ('reports.fill', 'venue_reports.view_own')))
+   from permissions),
+  'у админа все разрешения, кроме заполнения отчётов и своих заведений');
 
 -- Агент: только свои отчёты.
 set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';

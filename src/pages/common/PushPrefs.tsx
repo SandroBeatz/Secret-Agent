@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import type { Role } from '../../app/nav'
+import type { PushRole } from '../../lib/pushRules'
 import { CheckField } from '../../components/Field'
 import { plain } from '../../i18n'
 import { PUSH_EVENTS, eventOn, pushOn, withEvent, type NotifyPrefs } from '../../lib/profile'
@@ -11,7 +11,7 @@ export function PushPrefs({
   disabled,
   onChange,
 }: {
-  role: Role
+  role: PushRole
   prefs: NotifyPrefs
   disabled?: boolean
   onChange: (next: NotifyPrefs) => void

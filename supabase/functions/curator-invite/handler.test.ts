@@ -19,6 +19,7 @@ function fakeAdmin() {
     curator: { email: 'c@example.test', role: 'curator', status: 'active' } as Row,
     createError: null as { code?: string } | null,
     insertError: null as { code?: string } | null,
+    linksError: null as { code?: string } | null,
     linkError: null as { message: string } | null,
     from(table: string) {
       const filters: Record<string, unknown> = {}
@@ -41,8 +42,15 @@ function fakeAdmin() {
         },
         insert: (row: unknown) => {
           log.push(`insert:${table}:${JSON.stringify(row)}`)
-          return Promise.resolve({ data: null, error: admin.insertError })
+          const error = table === 'manager_locations' ? admin.linksError : admin.insertError
+          return Promise.resolve({ data: null, error })
         },
+        delete: () => ({
+          eq: (_column: string, value: unknown) => {
+            log.push(`delete:${table}:${value}`)
+            return Promise.resolve({ error: null })
+          },
+        }),
       }
       return query
     },
@@ -179,4 +187,84 @@ Deno.test('ссылка не получилась после создания: �
   const [status, body] = await call(admin, NEW)
   assertEquals([status, body], [502, { error: 'link_failed' }])
   assertEquals(admin.log.includes(`deleteUser:${CURATOR}`), false)
+})
+
+const LOC = '10c00000-0000-0000-0000-000000000001'
+
+Deno.test('управляющий: заводится с заведениями и получает ссылку', async () => {
+  const admin = fakeAdmin()
+  const [status, body] = await call(admin, {
+    action: 'create',
+    role: 'manager',
+    full_name: ' Управляющий ',
+    email: 'Boss@Example.test',
+    location_ids: [LOC, LOC],
+    origin: ORIGIN,
+  })
+  assertEquals(status, 200)
+  assertEquals(body.manager_id, CURATOR)
+  assertEquals(admin.log.slice(0, 3), [
+    'createUser:boss@example.test',
+    `insert:profiles:${JSON.stringify({ id: CURATOR, role: 'manager', full_name: 'Управляющий', email: 'boss@example.test' })}`,
+    `insert:manager_locations:${JSON.stringify([{ manager_id: CURATOR, location_id: LOC }])}`,
+  ])
+})
+
+Deno.test('управляющий: без заведений — ошибка, ничего не создано', async () => {
+  const admin = fakeAdmin()
+  const [status, body] = await call(admin, {
+    action: 'create',
+    role: 'manager',
+    full_name: 'У',
+    email: 'u@example.test',
+    location_ids: [],
+    origin: ORIGIN,
+  })
+  assertEquals([status, body.error], [400, 'locations_required'])
+  assertEquals(admin.log, [])
+})
+
+Deno.test('управляющий: заведение не найдено — профиль и пользователь удалены', async () => {
+  const admin = fakeAdmin()
+  admin.linksError = { code: '23503' }
+  const [status, body] = await call(admin, {
+    action: 'create',
+    role: 'manager',
+    full_name: 'У',
+    email: 'u@example.test',
+    location_ids: [LOC],
+    origin: ORIGIN,
+  })
+  assertEquals([status, body.error], [400, 'locations_required'])
+  assertEquals(admin.log.slice(-2), [`delete:profiles:${CURATOR}`, `deleteUser:${CURATOR}`])
+})
+
+Deno.test('управляющий: нужна роль с правом вести управляющих', async () => {
+  const admin = fakeAdmin()
+  admin.rights = { admin: false }
+  const [status] = await call(admin, {
+    action: 'create',
+    role: 'manager',
+    full_name: 'У',
+    email: 'u@example.test',
+    location_ids: [LOC],
+    origin: ORIGIN,
+  })
+  assertEquals(status, 403)
+})
+
+Deno.test('управляющий: новая ссылка — только управляющему', async () => {
+  const admin = fakeAdmin()
+  admin.curator = { email: 'm@example.test', role: 'manager', status: 'active' }
+  const [status, body] = await call(admin, {
+    action: 'link',
+    role: 'manager',
+    manager_id: CURATOR,
+    origin: ORIGIN,
+  })
+  assertEquals(status, 200)
+  assertEquals(body.manager_id, CURATOR)
+  // Куратору как управляющему ссылку не выпустить, и наоборот.
+  const [asCurator] = await call(admin, { action: 'link', curator_id: CURATOR, origin: ORIGIN })
+  assertEquals(asCurator, 404)
 })

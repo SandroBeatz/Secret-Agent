@@ -3,18 +3,24 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../i18n/ru'
 import { resetAuthForTests } from '../lib/auth'
-import { ADMIN_ID, AGENT_ID, CURATOR_ID, PROFILES } from '../test/fakeSupabase'
+import { ADMIN_ID, AGENT_ID, CURATOR_ID, MANAGER_ID, PROFILES } from '../test/fakeSupabase'
 import { installFakeSupabase } from '../test/supabaseMock'
 import { ROLES, SECTIONS, sectionHref, type Role } from './nav'
 import { routes } from './router'
 
 vi.mock('../lib/supabase', () => import('../test/supabaseMock').then((m) => m.supabaseModule))
 
-const USERS: Record<Role, string> = { admin: ADMIN_ID, curator: CURATOR_ID, agent: AGENT_ID }
+const USERS: Record<Role, string> = {
+  admin: ADMIN_ID,
+  curator: CURATOR_ID,
+  agent: AGENT_ID,
+  manager: MANAGER_ID,
+}
 const HOME_TITLE: Record<Role, string> = {
   admin: ru.dashboard.title,
   curator: ru.nav.board,
   agent: ru.nav.tasks,
+  manager: ru.manager.title,
 }
 
 function open(path: string) {
