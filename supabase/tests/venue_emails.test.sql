@@ -220,11 +220,12 @@ insert into storage.objects (bucket_id, name)
 values ('venue-pdfs', 'ee100000-0000-0000-0000-000000000001/f1000000-0000-0000-0000-000000000001.pdf');
 select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'venue-pdfs') = 1, 'админ видит PDF');
 update storage.objects set name = 'x.pdf' where bucket_id = 'venue-pdfs';
-delete from storage.objects where bucket_id = 'venue-pdfs';
+-- Прямое удаление из storage.objects Supabase запрещает сам; что API не даст удалить,
+-- проверяет rls.test.sql: у venue-pdfs политик на удаление и обновление нет.
 reset role;
 select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'venue-pdfs'
   and name = 'ee100000-0000-0000-0000-000000000001/f1000000-0000-0000-0000-000000000001.pdf') = 1,
-  'PDF письма не перезаписать и не удалить');
+  'PDF письма не перезаписать');
 select pg_temp.ok((select not public and allowed_mime_types = array['application/pdf']
   from storage.buckets where id = 'venue-pdfs'), 'бакет PDF закрытый и только для PDF');
 set local role authenticated;
