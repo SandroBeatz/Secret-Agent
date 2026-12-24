@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toContent, type Draft } from '../../../lib/builder'
+import { queryKeys } from '../../../lib/query'
 import { saveVersionContent, type QuestionnaireError } from '../../../lib/questionnaires'
 
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error'
@@ -12,6 +14,7 @@ export const AUTOSAVE_DELAY = 800
  * Пока идёт сохранение, новые правки ждут и уходят следующим запросом.
  */
 export function useAutosave(versionId: string, draft: Draft) {
+  const queryClient = useQueryClient()
   const [saved, setSaved] = useState(draft)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<QuestionnaireError | null>(null)
@@ -34,9 +37,15 @@ export function useAutosave(versionId: string, draft: Draft) {
       lastSaved.current = snapshot
       setSaved(snapshot)
       setError(null)
+      // Просмотр опросника из кэша отстал от черновика: при заходе туда — перечитать.
+      // Конструктор сам себя не перечитывает (refetchType: 'none').
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questionnaires.all,
+        refetchType: 'none',
+      })
     }
     return null
-  }, [versionId])
+  }, [versionId, queryClient])
 
   /** Сохранить сейчас, не дожидаясь паузы. Ждёт и уже идущее сохранение. */
   const flush = useCallback(() => {
@@ -72,9 +81,12 @@ export function useAutosave(versionId: string, draft: Draft) {
     () => () => {
       window.clearTimeout(timer.current)
       if (lastSaved.current !== latest.current)
-        void saveVersionContent(versionId, toContent(latest.current))
+        void saveVersionContent(versionId, toContent(latest.current)).then(() =>
+          // Экран, на который ушли, мог успеть прочитать черновик до этого сохранения.
+          queryClient.invalidateQueries({ queryKey: queryKeys.questionnaires.all }),
+        )
     },
-    [versionId],
+    [versionId, queryClient],
   )
 
   const status: SaveStatus = saving ? 'saving' : error ? 'error' : dirty ? 'pending' : 'saved'

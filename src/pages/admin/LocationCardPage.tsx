@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -20,13 +21,9 @@ import {
 } from '../../lib/analytics'
 import { useCityAdmin } from '../../lib/auth'
 import { formatDate, formatPercent, formatPeriodYear } from '../../lib/format'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { ReportPhotos } from '../agent/Photos'
 import { Problems, Trend } from './analyticsParts'
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: AnalyticsError }
-  | { state: 'ready'; card: LocationCard; refreshing?: boolean }
 
 /** Карточка локации (#33): тренд, место в сети, системы и разделы, худшие вопросы, примечания и фото, официанты, исходные отчёты. */
 export function LocationCardPage() {
@@ -35,49 +32,37 @@ export function LocationCardPage() {
   const cityAdmin = useCityAdmin()
   const { id = '' } = useParams()
   const [params, setParams] = useSearchParams()
-  const [periods, setPeriods] = useState<AnalyticsPeriod[] | null>(null)
-  const [periodsError, setPeriodsError] = useState<AnalyticsError | null>(null)
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
-  const latest = useRef(0)
+  const periodsQuery = useQuery<AnalyticsPeriod[], LoadError<AnalyticsError>>({
+    queryKey: queryKeys.analytics.periods(),
+    queryFn: () => unwrap(loadAnalyticsPeriods()),
+  })
+  const periodsView = viewOf(periodsQuery)
+  const periods = periodsView.state === 'ready' ? periodsView.data : null
+  const periodsError = periodsView.state === 'error' ? periodsView.error : null
 
   const wanted = params.get('period')
   const period = periods
     ? (periods.find((p) => p.id === wanted) ?? defaultAnalyticsPeriod(periods))?.id
     : null
 
-  const loadPeriods = useCallback(async () => {
-    setPeriodsError(null)
-    const r = await loadAnalyticsPeriods()
-    if (r.error) return setPeriodsError(r.error)
-    setPeriods(r.data)
-  }, [])
-
-  const reload = useCallback(async (location: string, periodId: string) => {
-    const call = ++latest.current
-    setLoad((prev) =>
-      prev.state === 'ready' ? { ...prev, refreshing: true } : { state: 'loading' },
-    )
-    const r = await loadLocationCard(location, periodId)
-    if (call !== latest.current) return
-    setLoad(r.error ? { state: 'error', error: r.error } : { state: 'ready', card: r.data })
-  }, [])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadPeriods()
-  }, [loadPeriods])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (period) void reload(id, period)
-  }, [id, period, reload])
+  const cardQuery = useQuery<LocationCard, LoadError<AnalyticsError>>({
+    queryKey: queryKeys.analytics.location(id, period ?? ''),
+    queryFn: () => unwrap(loadLocationCard(id, period!)),
+    enabled: !!period,
+    // Другой период: прежняя карточка видна приглушённой, пока идёт новая. Чужую локацию
+    // вместо этой не показываем.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === id ? keepPreviousData(previous) : undefined,
+  })
+  const load = viewOf(cardQuery)
+  const refreshing = cardQuery.isPlaceholderData
 
   const failed = periodsError ?? (load.state === 'error' ? load.error : null)
   const retry = () => {
-    if (periodsError) return void loadPeriods()
-    if (period) void reload(id, period)
+    if (periodsError) return void periodsQuery.refetch()
+    if (period) void cardQuery.refetch()
   }
-  const card = load.state === 'ready' ? load.card : null
+  const card = load.state === 'ready' ? load.data : null
   const details = card?.details ?? null
   const current = periods?.find((p) => p.id === period)
   const backQuery = (() => {
@@ -174,12 +159,8 @@ export function LocationCardPage() {
         <LoadingState />
       ) : (
         <div
-          className={
-            load.state === 'ready' && load.refreshing
-              ? 'location-card is-refreshing'
-              : 'location-card'
-          }
-          aria-busy={(load.state === 'ready' && load.refreshing) || undefined}
+          className={refreshing ? 'location-card is-refreshing' : 'location-card'}
+          aria-busy={refreshing || undefined}
           // Новый период — заново свёрнутые списки.
           key={period}
         >

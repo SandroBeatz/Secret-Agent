@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { plain, type Translate } from '../../../i18n'
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,6 +18,7 @@ import {
 } from '../../../lib/builder'
 import { formatDate } from '../../../lib/format'
 import { useNarrow } from '../../../lib/media'
+import { queryKeys, unwrap, type LoadError, type QueryView } from '../../../lib/query'
 import {
   discardDraft,
   editQuestionnaire,
@@ -26,6 +28,7 @@ import {
   publishVersion,
   questionnairePath,
   type CategoryRef,
+  type FullSection,
   type QuestionnaireDetail,
   type QuestionnaireError,
   type Version,
@@ -44,35 +47,74 @@ type State =
   | { state: 'no_draft'; detail: QuestionnaireDetail }
   | ({ state: 'ready' } & Loaded)
 
+/**
+ * Конструктор открывается только по свежему ответу базы, не по кэшу: черновик из кэша мог
+ * отстать от автосохранения, и тогда оно затёрло бы сохранённое старым.
+ */
+function freshView<T>(q: UseQueryResult<T, LoadError<QuestionnaireError>>) {
+  if (!q.isFetchedAfterMount || (q.isFetching && q.isError)) return { state: 'loading' as const }
+  if (q.isError) return { state: 'error' as const, error: q.error.code }
+  if (q.data === undefined) return { state: 'loading' as const }
+  return { state: 'ready' as const, data: q.data }
+}
+
+/** Пока конструктор открыт, ответы не перечитываются: правки живут на экране. */
+const BUILDER_QUERY = {
+  // Ответ из кэша, даже недавний, устарел: черновик берём только из базы (и при смене версии).
+  staleTime: 0,
+  refetchOnMount: 'always',
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const
+
+function builderState(
+  detail: QueryView<QuestionnaireDetail, QuestionnaireError>,
+  version: Version | undefined,
+  content: QueryView<FullSection[], QuestionnaireError>,
+): State {
+  if (detail.state !== 'ready') return detail
+  if (!version) return { state: 'no_draft', detail: detail.data }
+  if (content.state !== 'ready') return content
+  return { state: 'ready', detail: detail.data, version, draft: fromContent(content.data) }
+}
+
 /** Конструктор опросника: правка черновика с автосохранением и публикация (SPEC, раздел 4). */
 export function BuilderPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
   // Конструктор работает на компьютере: уже 1024 px — заглушка со ссылкой на просмотр.
   const phone = useNarrow()
-  const [data, setData] = useState<State>({ state: 'loading' })
-  const [attempt, setAttempt] = useState(0)
+  const queryClient = useQueryClient()
+  const detailQuery = useQuery<QuestionnaireDetail, LoadError<QuestionnaireError>>({
+    queryKey: queryKeys.questionnaires.detail(id),
+    queryFn: () => unwrap(loadQuestionnaire(id)),
+    ...BUILDER_QUERY,
+  })
+  const detail = freshView(detailQuery)
+  const version =
+    detail.state === 'ready' ? detail.data.versions.find((v) => v.status === 'draft') : undefined
+  const contentQuery = useQuery<FullSection[], LoadError<QuestionnaireError>>({
+    queryKey: queryKeys.questionnaires.version(version?.id ?? ''),
+    queryFn: () => unwrap(loadVersionContent(version!.id)),
+    enabled: !!version,
+    ...BUILDER_QUERY,
+  })
   const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState<QuestionnaireError | null>(null)
+  const loaded: State = startError
+    ? { state: 'error', error: startError }
+    : builderState(detail, version, freshView(contentQuery))
+  // Открытый конструктор остаётся на экране, что бы ни ответили потом (повтор, сбой сети):
+  // правки живут в нём, а черновик из ответа он берёт один раз.
+  const [opened, setOpened] = useState<Loaded | null>(null)
+  if (loaded.state === 'ready' && opened?.version.id !== loaded.version.id) setOpened(loaded)
+  const data: State = opened ? { state: 'ready', ...opened } : loaded
   // Новую версию начали с этого экрана: фокус — на заголовок открывшегося черновика.
   const [started, setStarted] = useState(false)
-
-  useEffect(() => {
-    let alive = true
-    void (async () => {
-      const detail = await loadQuestionnaire(id)
-      if (!alive) return
-      if (detail.error) return setData({ state: 'error', error: detail.error })
-      const version = detail.data.versions.find((v) => v.status === 'draft')
-      if (!version) return setData({ state: 'no_draft', detail: detail.data })
-      const content = await loadVersionContent(version.id)
-      if (!alive) return
-      if (content.error) return setData({ state: 'error', error: content.error })
-      setData({ state: 'ready', detail: detail.data, version, draft: fromContent(content.data) })
-    })()
-    return () => {
-      alive = false
-    }
-  }, [id, attempt])
+  const retry = () => {
+    setStartError(null)
+    void (detailQuery.isError || !version ? detailQuery.refetch() : contentQuery.refetch())
+  }
 
   const title = `${t('questionnaires.builder.sections')} · ${t('app.name')}`
   const back = (
@@ -120,10 +162,18 @@ export function BuilderPage() {
                   onClick={async () => {
                     setStarting(true)
                     const result = await editQuestionnaire(id)
-                    setStarting(false)
-                    if (result.error) return setData({ state: 'error', error: result.error })
+                    if (result.error) {
+                      setStarting(false)
+                      return setStartError(result.error)
+                    }
+                    // Новая версия видна и в списке опросников.
+                    void queryClient.invalidateQueries({
+                      queryKey: queryKeys.questionnaires.all,
+                      refetchType: 'none',
+                    })
                     setStarted(true)
-                    setAttempt((n) => n + 1)
+                    await detailQuery.refetch()
+                    setStarting(false)
                   }}
                 >
                   {t('questionnaires.builder.startDraft')}
@@ -135,7 +185,7 @@ export function BuilderPage() {
           ) : (
             <ErrorState
               text={t(`questionnaires.errors.${data.error === 'network' ? 'network' : 'load'}`)}
-              onRetry={() => setAttempt((n) => n + 1)}
+              onRetry={retry}
             />
           )}
         </section>
@@ -156,6 +206,7 @@ function Builder({
   const { t } = useTranslation()
   const b = 'questionnaires.builder'
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [draft, dispatch] = useReducer(draftReducer, initial)
   const [selected, setSelected] = useState<string | null>(initial[0]?.id ?? null)
   const [open, setOpen] = useState<string | null>(null)
@@ -225,6 +276,12 @@ function Builder({
     const error = (await autosave.flush()) ?? (await publishVersion(version.id))
     setBusy(false)
     if (error) return setProblem(error)
+    // Список и просмотр опросника перечитаются при заходе. Сейчас не перечитываем: черновик
+    // пропал бы с экрана раньше, чем откроется просмотр.
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.questionnaires.all,
+      refetchType: 'none',
+    })
     navigate(questionnairePath(detail.id, version.id))
   }
 
@@ -234,6 +291,10 @@ function Builder({
     const error = await discardDraft(version.id)
     setBusy(false)
     if (error) return setProblem(error)
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.questionnaires.all,
+      refetchType: 'none',
+    })
     navigate(questionnairePath(detail.id))
   }
 

@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../../i18n/ru'
 import type { AgentTask } from '../../lib/agentTasks'
+import { getQueryClient, queryKeys } from '../../lib/query'
 import { TaskPage } from './TaskPage'
 import { TasksPage } from './TasksPage'
 
@@ -316,17 +317,23 @@ describe('задания агента: повторы и сроки (tester)', (
     expect(screen.queryByRole('button', { name: /Отказаться/ })).not.toBeInTheDocument()
   })
 
-  it('опросник для чтения без баллов; ошибка загрузки видна', async () => {
+  it('опросник для чтения без баллов; ошибка загрузки видна, повтор и кэш', async () => {
     const user = userEvent.setup()
     open('/agent/tasks/g1')
+    content.loadVersionContent.mockResolvedValueOnce({ data: null, error: 'network' })
     await user.click(await screen.findByRole('button', { name: a.detail.readQuestionnaire }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(a.detail.questionnaireError)
+    // Ещё раз — новая попытка.
+    await user.click(screen.getByRole('button', { name: a.detail.readQuestionnaire }))
     expect(await screen.findByText('Да')).toBeInTheDocument()
     // У варианта «Да» 2 балла: агенту баллы не показываются (#72, п. 2).
     expect(document.getElementById('task-questionnaire')).not.toHaveTextContent(/\b2\b|балл/i)
     await user.click(screen.getByRole('button', { name: a.detail.hideQuestionnaire }))
-    content.loadVersionContent.mockResolvedValueOnce({ data: null, error: 'network' })
+    // Опубликованная версия не меняется: повторное открытие — из кэша, без запроса.
+    const calls = content.loadVersionContent.mock.calls.length
     await user.click(screen.getByRole('button', { name: a.detail.readQuestionnaire }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(a.detail.questionnaireError)
+    expect(screen.getByText('Да')).toBeInTheDocument()
+    expect(content.loadVersionContent).toHaveBeenCalledTimes(calls)
   })
 })
 
@@ -374,5 +381,34 @@ describe('дни до срока в шапке (tester)', () => {
     // 3 января: до 15-го включительно 13 дней, из них «осталось» 12 после сегодняшнего.
     expect(screen.getByText('осталось 12 дней')).toBeInTheDocument()
     expect(screen.queryByText(a.status.overdue)).not.toBeInTheDocument()
+  })
+})
+
+describe('задания агента и кэш запросов', () => {
+  it('принятие на карточке помечает список устаревшим: список не покажет задание новым', async () => {
+    lifecycle.changeAssignment.mockResolvedValue({ status: 'accepted', error: null })
+    getQueryClient().setQueryData(queryKeys.agentTasks.list(), { tasks: TASKS, offline: false })
+    const user = userEvent.setup()
+    open('/agent/tasks/g1')
+    api.loadAgentTask.mockResolvedValueOnce({ data: task({ status: 'accepted' }), error: null })
+    await user.click(await screen.findByRole('button', { name: a.accept }))
+    expect(await screen.findByText(a.detail.accepted)).toBeInTheDocument()
+    expect(getQueryClient().getQueryState(queryKeys.agentTasks.list())?.isInvalidated).toBe(true)
+  })
+
+  it('карточка при каждом заходе сверяется с базой: черновик без сети меняет её мимо кэша', async () => {
+    const first = open('/agent/tasks/g1')
+    expect(await screen.findByRole('button', { name: a.accept })).toBeInTheDocument()
+    expect(api.loadAgentTask).toHaveBeenCalledTimes(1)
+    await first.navigate('/agent')
+    await screen.findByRole('heading', { level: 1 })
+    let answer: (value: unknown) => void = () => {}
+    api.loadAgentTask.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await first.navigate('/agent/tasks/g1')
+    // Из кэша сразу, пока база ещё не ответила, и следом — свежий ответ.
+    expect(await screen.findByRole('button', { name: a.accept })).toBeInTheDocument()
+    expect(api.loadAgentTask).toHaveBeenCalledTimes(2)
+    answer({ data: task({ status: 'accepted' }), error: null })
+    await waitFor(() => expect(screen.queryByRole('button', { name: a.accept })).toBeNull())
   })
 })

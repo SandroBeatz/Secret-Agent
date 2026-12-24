@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -10,6 +11,7 @@ import { Segmented } from '../../components/Segmented'
 import { ErrorState, LoadingState } from '../../components/States'
 import { plain } from '../../i18n'
 import type { AssignmentError } from '../../lib/assignments'
+import { invalidateWork, queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { compensation } from '../../lib/reportCheck'
 import { formatDateTime, formatMoney, formatPoints, formatTime } from '../../lib/format'
 import type { FullQuestion } from '../../lib/questionnaires'
@@ -31,9 +33,6 @@ import { MARKS, minutesBetween, type TimeMarks } from '../../lib/timeMarks'
 import type { PhotoRef } from '../../lib/photos'
 import { ReportPhotos } from '../agent/Photos'
 
-type Load =
-  { state: 'loading' } | { state: 'error'; error: ReviewError } | { state: 'ready'; review: Review }
-
 type Filter = 'all' | 'low'
 
 const ACTION_ERRORS = ['invalid_transition', 'forbidden', 'comment_required', 'network'] as const
@@ -47,7 +46,12 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
   const admin = role === 'admin'
   const { t } = useTranslation()
   const { id = '' } = useParams()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<Review, LoadError<ReviewError>>({
+    queryKey: queryKeys.review.detail(id),
+    queryFn: () => unwrap(loadReview(id)),
+  })
+  const load = viewOf(query)
   const [filter, setFilter] = useState<Filter>('all')
   const [marked, setMarked] = useState<Set<string>>(new Set())
   const [returning, setReturning] = useState(false)
@@ -66,20 +70,8 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
   const request = useRef(crypto.randomUUID())
   const heading = useRef<HTMLHeadingElement>(null)
 
-  const reload = useCallback(async () => {
-    setLoad({ state: 'loading' })
-    const result = await loadReview(id)
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', review: result.data },
-    )
-  }, [id])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
+  /** Статус отчёта изменился: этот экран, очередь, доска, выплаты и аналитика — свежие. */
+  const reload = () => invalidateWork(queryClient)
 
   function failure(error: AssignmentError) {
     // Ответ мог потеряться после записи: следующее действие идёт с новым номером запроса.
@@ -151,7 +143,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
                 ? 'reviewReport.errors.notFound'
                 : 'reviewReport.errors.load',
           )}
-          onRetry={() => void reload()}
+          onRetry={() => void query.refetch()}
         />
         <ButtonLink variant="light" to={back}>
           {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
@@ -159,7 +151,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
       </section>
     )
 
-  const review = load.review
+  const review = load.data
   const { task, report } = review
   const canAct = task.status === (admin ? 'admin_review' : 'curator_review')
   const questions = review.sections.flatMap((s) => s.questions)

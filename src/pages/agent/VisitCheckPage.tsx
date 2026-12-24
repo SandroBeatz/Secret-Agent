@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -16,6 +17,7 @@ import {
   type SyncState,
 } from '../../lib/offline'
 import { MAX_PHOTOS } from '../../lib/photos'
+import { invalidateWork } from '../../lib/query'
 import {
   compensation,
   isComplete,
@@ -93,6 +95,7 @@ function CheckForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<SubmitError | 'unsent' | null>(null)
   const [serverMissing, setServerMissing] = useState<Missing | null>(null)
+  const queryClient = useQueryClient()
   // Один запрос на попытку: потерянный ответ и повтор не отправят отчёт дважды.
   const request = useRef(crypto.randomUUID())
 
@@ -159,6 +162,8 @@ function CheckForm({
       return
     }
     rememberSubmitted(taskId, answer.status)
+    // Задание ушло на проверку: список заданий и история не должны показать его прежним.
+    void invalidateWork(queryClient)
     void navigate(`${base}/submitted`, { replace: true })
   }
 

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -35,6 +35,7 @@ export function QuestionnairePage() {
   const phone = usePhone()
   // Админ города опросники только смотрит (#42).
   const cityAdmin = useCityAdmin()
+  const queryClient = useQueryClient()
   const detailQuery = useQuery<QuestionnaireDetail, LoadError<QuestionnaireError>>({
     queryKey: queryKeys.questionnaires.detail(id),
     queryFn: () => unwrap(loadQuestionnaire(id)),
@@ -66,6 +67,11 @@ export function QuestionnairePage() {
     const result = await editQuestionnaire(id)
     setEditing(false)
     if (result.error) return setProblem(result.error)
+    // Появился черновик: список и просмотр перечитаются при следующем заходе.
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.questionnaires.all,
+      refetchType: 'none',
+    })
     void navigate(builderPath(id))
   }
 
