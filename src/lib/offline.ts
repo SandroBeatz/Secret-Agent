@@ -344,6 +344,7 @@ export function clearOffline() {
   }
   clearing = clearLocalPhotos(user).catch(() => undefined)
   local.clear()
+  overLimit.clear()
   notify()
 }
 
@@ -614,6 +615,14 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
       const saved = await db
         .from('photos')
         .upsert(row, { onConflict: 'id', ignoreDuplicates: true })
+      if (saved.error && isPhotoLimit(saved.error)) {
+        // Фото не поместилось в 15 (например, сняли с двух телефонов): снимаем его с телефона,
+        // файл удаляем, остальной черновик уходит как обычно.
+        await dropOverLimit(taskId, photo.id, path)
+        progress.done += 1
+        notify()
+        continue
+      }
       if (saved.error) return (failed(taskId, saved.error), false)
       const ref = { id: photo.id, question_id: photo.questionId ?? null, storage_path: path }
       progress.done += 1
@@ -637,6 +646,42 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
   } finally {
     uploads.delete(taskId)
     notify()
+  }
+}
+
+/** Отказ триггера photos_check_limit: у него свой hint, общий 23514 бывает и по другим причинам. */
+function isPhotoLimit(error: { hint?: string | null }) {
+  return error.hint === 'photo_limit'
+}
+
+/** Фото, которые база не приняла сверх лимита: агенту показывается, сколько не поместилось. */
+const overLimit = new Map<string, number>()
+
+export function photosOverLimit(taskId: string): number {
+  return overLimit.get(taskId) ?? 0
+}
+
+export function forgetPhotosOverLimit(taskId: string) {
+  if (overLimit.delete(taskId)) notify()
+}
+
+async function dropOverLimit(taskId: string, photoId: string, path: string) {
+  await deleteLocalPhoto(photoId).catch(() => undefined)
+  local.set(
+    taskId,
+    localPhotosOf(taskId).filter((p) => p.id !== photoId),
+  )
+  overLimit.set(taskId, photosOverLimit(taskId) + 1)
+  const removed = await getSupabase().storage.from('reports').remove([path])
+  // Файл не удалился (сеть): удалим при следующей отправке. Строки в photos нет, её удаление
+  // ничего не делает.
+  if (removed.error && !storageFinal(removed.error)) {
+    const draft = draftOf(taskId)
+    draft.deletedPhotos = [
+      ...(draft.deletedPhotos ?? []),
+      { id: photoId, question_id: null, storage_path: path },
+    ]
+    saveDraft(taskId, draft)
   }
 }
 
@@ -948,6 +993,7 @@ export function resetOfflineForTests() {
   sentDetails.clear()
   sentRequirements.clear()
   removedPhotos.clear()
+  overLimit.clear()
   local.clear()
   uploads.clear()
   memory.clear()

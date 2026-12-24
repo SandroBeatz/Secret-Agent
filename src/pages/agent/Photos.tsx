@@ -4,7 +4,15 @@ import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Icon } from '../../components/Icon'
 import { Spinner } from '../../components/Spinner'
-import { localPhotosOf, queuePhoto, RECEIPT, removePhoto, useOffline } from '../../lib/offline'
+import {
+  forgetPhotosOverLimit,
+  localPhotosOf,
+  photosOverLimit,
+  queuePhoto,
+  RECEIPT,
+  removePhoto,
+  useOffline,
+} from '../../lib/offline'
 import type { LocalPhoto, PhotoProblem, PhotoRef } from '../../lib/photos'
 import { getSupabase } from '../../lib/supabase'
 
@@ -184,6 +192,18 @@ export function PhotoPicker({
           {full
             ? t('submit.photosFull', { max })
             : t('submit.photosCount', { count: shown.length, max })}
+        </p>
+      )}
+      {max !== undefined && photosOverLimit(taskId) > 0 && (
+        <p className="field-error" role="alert">
+          {t('photos.overLimit', { count: photosOverLimit(taskId), max })}{' '}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => forgetPhotosOverLimit(taskId)}
+          >
+            {t('photos.overLimitOk')}
+          </button>
         </p>
       )}
       {problem && problem !== 'limit' && (

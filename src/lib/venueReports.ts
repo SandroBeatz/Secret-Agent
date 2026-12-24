@@ -205,12 +205,12 @@ export function monthDelta(current: number | null, previous: number | null): num
   return Math.round(current) - Math.round(previous)
 }
 
-/** Что попадёт в отчёт: без скрытых примечаний и фото. */
 /** Запись с фото визита: без вопроса и без примечания (у отзыва примечание есть всегда). */
 export function isVisitPhotos(note: Pick<VenueNote, 'question' | 'note'>): boolean {
   return note.question === null && note.note === null
 }
 
+/** Что попадёт в отчёт: без скрытых примечаний и фото. */
 export function visibleNotes(notes: VenueNote[]): VenueNote[] {
   return notes
     .filter((n) => !n.hidden)

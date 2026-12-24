@@ -7,11 +7,13 @@ import {
   clearOffline,
   currentPhotos,
   draftOf,
+  forgetPhotosOverLimit,
   freshVisit,
   loadMark,
   localPhotosOf,
   pendingCount,
   pendingTasks,
+  photosOverLimit,
   queuePhoto,
   RECEIPT,
   removePhoto,
@@ -43,7 +45,7 @@ vi.mock('./photos', async (original) => ({
 }))
 
 type StorageError = { statusCode?: string; status?: number; message: string }
-type DbError = { code?: string; message: string }
+type DbError = { code?: string; message: string; hint?: string }
 
 /** Сервер: хранилище и таблица photos. Ключи — путь файла и id строки, как в базе. */
 const server = vi.hoisted(() => ({
@@ -816,12 +818,70 @@ describe('лимит фото визита: 15 на отчёт', () => {
   })
 })
 
+describe('база не приняла фото сверх лимита', () => {
+  const limit = {
+    code: '23514',
+    message: 'К отчёту можно приложить не больше 15 фото',
+    hint: 'photo_limit',
+  }
+
+  it('фото снимается с телефона, файл удаляется, остальное уходит; задание не отклонено', async () => {
+    online(false)
+    const [a, b, c] = await shoot(3)
+    // С другого телефона отчёт уже добит до 15: база не принимает b.
+    server.rowFail = (id) => (id === b ? { error: limit } : null)
+    online(true)
+    await sync(TASK)
+    expect(draftOf(TASK).rejected).toBeUndefined()
+    expect([...server.rows.keys()].sort()).toEqual([a, c].sort())
+    expect(server.files.has(path(b))).toBe(false)
+    expect(server.removedFiles).toContain(path(b))
+    expect(localPhotosOf(TASK)).toEqual([])
+    expect(photosOverLimit(TASK)).toBe(1)
+    expect(syncState(TASK)).toBe('saved')
+    forgetPhotosOverLimit(TASK)
+    expect(photosOverLimit(TASK)).toBe(0)
+  })
+
+  it('файл не удалился (сеть): удаление повторится при следующей отправке', async () => {
+    online(false)
+    const [a] = await shoot(1)
+    server.rowFail = () => ({ error: limit })
+    server.removeFileFail = { message: 'Failed to fetch' }
+    online(true)
+    await sync(TASK)
+    expect(draftOf(TASK).rejected).toBeUndefined()
+    expect(draftOf(TASK).deletedPhotos?.map((p) => p.storage_path)).toEqual([path(a)])
+    server.removeFileFail = null
+    await sync(TASK)
+    expect(server.files.has(path(a))).toBe(false)
+    expect(draftOf(TASK).deletedPhotos ?? []).toEqual([])
+  })
+
+  it('другой отказ 23514 (вопрос не из версии) — по-прежнему окончательный', async () => {
+    online(false)
+    await shoot(1)
+    server.rowFail = () => ({ error: { code: '23514', message: 'Вопрос не из версии' } })
+    online(true)
+    await sync(TASK)
+    expect(draftOf(TASK).rejected).toBe('server')
+    expect(localPhotosOf(TASK)).toHaveLength(1)
+    expect(photosOverLimit(TASK)).toBe(0)
+  })
+})
+
 describe('лимит 15 и база (tester)', () => {
   // Как триггер photos_check_limit: новая строка сверх 15 — отказ 23514, повтор уже
   // записанной (тот же id) проходит.
   const limitTrigger = (id: string) =>
     !server.rows.has(id) && server.rows.size >= 15
-      ? { error: { code: '23514', message: 'К отчёту можно приложить не больше 15 фото' } }
+      ? {
+          error: {
+            code: '23514',
+            message: 'К отчёту можно приложить не больше 15 фото',
+            hint: 'photo_limit',
+          },
+        }
       : null
   const onServer = (n: number) =>
     Array.from({ length: n }, (_, i) => {

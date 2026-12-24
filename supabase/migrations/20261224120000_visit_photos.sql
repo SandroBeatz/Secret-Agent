@@ -17,10 +17,20 @@ begin
   if exists (select 1 from public.photos where id = new.id) then
     return new;
   end if;
+  -- Триггер срабатывает раньше RLS. Тот, кто не может править отчёт, не должен узнать,
+  -- сколько в нём фото, и не должен блокировать чужую строку: решает политика photos_insert.
+  -- Без пользователя (сервисный ключ, SQL-редактор) лимит проверяется всегда.
+  if (select auth.uid()) is not null
+     and not public.agent_can_edit(public.report_assignment(new.report_id)) then
+    return new;
+  end if;
   -- Две вставки одновременно не обойдут лимит: ждут друг друга на строке отчёта.
   perform 1 from public.reports where id = new.report_id for update;
   if (select count(*) from public.photos where report_id = new.report_id) >= 15 then
-    raise exception 'К отчёту можно приложить не больше 15 фото' using errcode = '23514';
+    -- hint photo_limit: по нему приложение отличает лимит от других отказов (тот же 23514
+    -- у photos_check_question).
+    raise exception 'К отчёту можно приложить не больше 15 фото'
+      using errcode = '23514', hint = 'photo_limit';
   end if;
   return new;
 end $$;
