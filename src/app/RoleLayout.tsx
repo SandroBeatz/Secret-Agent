@@ -7,8 +7,16 @@ import { useUnread } from '../lib/notifications'
 import { initialsOf } from '../lib/profile'
 import { startSync } from '../lib/offline'
 import { syncPush } from '../lib/push'
+import { PullToRefresh } from './PullToRefresh'
 import { UpdatePrompt } from './UpdatePrompt'
-import { SECTIONS, sectionHref, type Role, type Section } from './nav'
+import {
+  isSubpage,
+  pullRefreshAllowed,
+  SECTIONS,
+  sectionHref,
+  type Role,
+  type Section,
+} from './nav'
 
 /** Каркас роли: боковое меню на широком экране, нижняя панель на телефоне. */
 export function RoleLayout({ role }: { role: Role }) {
@@ -43,6 +51,9 @@ export function RoleLayout({ role }: { role: Role }) {
   const bell = sections.find((s) => s.mobile === 'bell')
   const bellHref = bell && sectionHref(role, bell.path)
 
+  // Глубже раздела (карточка, отчёт, визит) нижней панели нет: назад ведёт кнопка экрана.
+  const subpage = isSubpage(role, pathname)
+
   const inHome = role === 'admin' && pathname.startsWith('/admin/locations/')
 
   const link = (section: Section, inSidebar = false) => {
@@ -71,7 +82,13 @@ export function RoleLayout({ role }: { role: Role }) {
   }
 
   return (
-    <div className="shell" data-role={role} data-bell={bellHref ? '' : undefined}>
+    <div
+      className="shell"
+      data-role={role}
+      data-bell={bellHref ? '' : undefined}
+      data-subpage={subpage ? '' : undefined}
+    >
+      <PullToRefresh enabled={pullRefreshAllowed(role, pathname)} />
       {role !== 'agent' && (
         <nav className="sidebar" aria-label={t('nav.main')}>
           <Link
@@ -106,20 +123,26 @@ export function RoleLayout({ role }: { role: Role }) {
         <Outlet key={auth.status === 'signedIn' ? auth.account.id : ''} />
         <UpdatePrompt />
       </main>
-      <nav className="tabbar" aria-label={t('nav.main')}>
-        {sections.filter((s) => s.mobile === 'tab').map((s) => link(s))}
-        {sections.some((s) => s.mobile === 'more') && (
-          <Link
-            to={moreHref}
-            className={inMore ? 'nav-link active' : 'nav-link'}
-            aria-current={pathname === moreHref ? 'page' : inMore ? 'true' : undefined}
-            aria-label={t('nav.more')}
-            title={t('nav.more')}
-          >
-            <Icon name="more" />
-          </Link>
-        )}
-      </nav>
+      {!subpage && (
+        <>
+          {/* Контент, уходящий под панель, плавно тает. Нажатий не перехватывает. */}
+          <div className="tabbar-fade" aria-hidden="true" />
+          <nav className="tabbar" aria-label={t('nav.main')}>
+            {sections.filter((s) => s.mobile === 'tab').map((s) => link(s))}
+            {sections.some((s) => s.mobile === 'more') && (
+              <Link
+                to={moreHref}
+                className={inMore ? 'nav-link active' : 'nav-link'}
+                aria-current={pathname === moreHref ? 'page' : inMore ? 'true' : undefined}
+                aria-label={t('nav.more')}
+                title={t('nav.more')}
+              >
+                <Icon name="more" />
+              </Link>
+            )}
+          </nav>
+        </>
+      )}
     </div>
   )
 }

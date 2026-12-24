@@ -135,3 +135,36 @@ describe('админ города', () => {
     expect(await screen.findByText(ru.roles.city_admin)).toBeInTheDocument()
   })
 })
+
+// На подстранице нижней панели нет: назад ведёт кнопка экрана (боковое меню остаётся).
+describe('нижняя панель на подстраницах', () => {
+  beforeEach(() => resetAuthForTests())
+
+  it('у агента: в разделе панель есть, в карточке задания — нет, а «Назад» есть', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: AGENT_ID })
+    open('/agent/history')
+    expect(await screen.findByRole('navigation', { name: ru.nav.main })).toBeInTheDocument()
+  })
+
+  it('карточка задания агента — без панели, с кнопкой назад', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: AGENT_ID })
+    open('/agent/tasks/t1')
+    expect(await screen.findByRole('link', { name: ru.agentTasks.detail.back })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: ru.nav.main })).not.toBeInTheDocument()
+  })
+
+  it('у админа на отчёте остаётся только боковое меню', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: ADMIN_ID })
+    open('/admin/review')
+    expect(await screen.findAllByRole('navigation', { name: ru.nav.main })).toHaveLength(2)
+    resetAuthForTests()
+  })
+
+  it('отчёт на проверке у админа — одна навигация (боковая), нижней нет', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: ADMIN_ID })
+    open('/admin/review/t1')
+    const navs = await screen.findAllByRole('navigation', { name: ru.nav.main })
+    expect(navs).toHaveLength(1)
+    expect(navs[0]).toHaveClass('sidebar')
+  })
+})

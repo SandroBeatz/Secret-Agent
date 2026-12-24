@@ -79,6 +79,15 @@ a {
 }
 
 .shell {
+  /* Нижняя панель телефона: высота и отступ от края (не ниже полоски «домой» на iPhone). */
+  --tabbar-height: 64px;
+  --tabbar-bottom: max(10px, env(safe-area-inset-bottom));
+  /*
+   * Сколько снизу занимает панель: от края экрана до её верха. Без панели (компьютер,
+   * подстраница) — только полоска «домой». От этого считают поля и прилипающие плашки.
+   */
+  --nav-space: env(safe-area-inset-bottom);
+
   display: flex;
   gap: 20px;
   align-items: flex-start;
@@ -161,17 +170,31 @@ a {
 .tabbar {
   position: fixed;
   right: 16px;
-  bottom: calc(20px + env(safe-area-inset-bottom));
+  bottom: var(--tabbar-bottom);
   left: 16px;
+  z-index: 6;
   display: none;
   align-items: center;
   justify-content: space-around;
   max-width: 448px;
-  height: 64px;
+  height: var(--tabbar-height);
   margin: 0 auto;
   border-radius: 32px;
   background: var(--card);
   box-shadow: var(--shadow-float);
+}
+
+/* Затемнение над панелью: контент, уходящий под неё, плавно тает. Плашки (z-index 5) — выше. */
+.tabbar-fade {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  display: none;
+  height: calc(var(--nav-space) + 56px);
+  background: linear-gradient(to bottom, transparent, var(--nav-fade) 56px);
+  pointer-events: none;
 }
 
 .list {
@@ -204,10 +227,16 @@ a {
 .shell[data-role='agent'] {
   max-width: 480px;
   margin: 0 auto;
-  padding: 20px 16px calc(104px + env(safe-area-inset-bottom));
+  padding: 20px 16px calc(var(--nav-space) + 20px);
 }
 
-.shell[data-role='agent'] .tabbar {
+.shell[data-role='agent']:not([data-subpage]) {
+  --nav-space: calc(var(--tabbar-height) + var(--tabbar-bottom));
+}
+
+.shell[data-role='agent'] .tabbar,
+.shell[data-role='agent'] .tabbar-fade,
+.shell[data-role='agent'] .round-link {
   display: flex;
 }
 
@@ -223,7 +252,11 @@ a {
   }
 
   .shell {
-    padding: 20px 16px calc(104px + env(safe-area-inset-bottom));
+    padding: 20px 16px calc(var(--nav-space) + 20px);
+  }
+
+  .shell:not([data-subpage]) {
+    --nav-space: calc(var(--tabbar-height) + var(--tabbar-bottom));
   }
 
   .sidebar {
@@ -236,8 +269,58 @@ a {
   }
 
   .tabbar,
+  .tabbar-fade,
   .round-link {
     display: flex;
+  }
+
+  /* Свой жест «потянуть вниз» (PullToRefresh): браузер страницу целиком не перезагружает. */
+  :root:has(.shell) {
+    overscroll-behavior-y: contain;
+  }
+}
+
+:root:has(.shell[data-role='agent']) {
+  overscroll-behavior-y: contain;
+}
+
+/* Значок «потянуть, чтобы обновить»: выезжает сверху вслед за пальцем. */
+.pull-refresh {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) - 44px);
+  left: 50%;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+  color: var(--teal-ink);
+  pointer-events: none;
+}
+
+.pull-refresh[data-state='refreshing'] {
+  transition: transform 0.2s ease-out;
+}
+
+.pull-refresh-arrow {
+  display: flex;
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease-out;
+}
+
+/* Порог пройден: стрелка разворачивается — «отпустите». */
+.pull-refresh[data-ready] .pull-refresh-arrow {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-refresh,
+  .pull-refresh[data-state='refreshing'],
+  .pull-refresh-arrow {
+    transition: none;
   }
 }
 
@@ -2062,6 +2145,12 @@ button.text-link {
   box-shadow: var(--shadow-float);
 }
 
+@media (max-width: 767px) {
+  .update-prompt {
+    bottom: calc(var(--nav-space) + 12px);
+  }
+}
+
 .update-prompt-actions {
   display: flex;
   gap: 8px;
@@ -2536,7 +2625,7 @@ button.text-link {
   .review-actions {
     position: fixed;
     right: 16px;
-    bottom: calc(96px + env(safe-area-inset-bottom));
+    bottom: calc(var(--nav-space) + 12px);
     left: 16px;
     z-index: 10;
     max-width: 448px;
@@ -2711,10 +2800,10 @@ button.text-link {
 }
 
 @media (max-width: 767px) {
-  /* Над нижней навигацией. */
+  /* Над нижней навигацией, а где её нет (подстраница) — у края экрана. */
   .notice-dock,
   .payouts-dock {
-    bottom: calc(96px + env(safe-area-inset-bottom));
+    bottom: calc(var(--nav-space) + 12px);
   }
 }
 
@@ -2796,10 +2885,6 @@ button.text-link {
 }
 
 @media (max-width: 767px) {
-  .payouts-dock {
-    bottom: calc(96px + env(safe-area-inset-bottom));
-  }
-
   .payouts-card-sum,
   .history-card-number {
     font-size: 24px;
@@ -2990,7 +3075,7 @@ button.text-link {
 /* Поле в фокусе не прячется под нижней панелью телефона. */
 @media (max-width: 767px) {
   html {
-    scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(102px + env(safe-area-inset-bottom));
   }
 }
 

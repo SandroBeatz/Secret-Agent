@@ -56,6 +56,8 @@
 
   --shadow-float: 0 6px 20px rgb(20 20 20 / 8%);
   --scrim: rgb(20 20 20 / 35%);
+  /* Затемнение над нижней панелью телефона: контент тает в цвет фона. */
+  --nav-fade: #efede8;
 
   /* Картинки, у которых есть вариант для тёмной темы (логотип). */
   --show-light: inline-block;
@@ -117,6 +119,7 @@
 
     --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
     --scrim: rgb(0 0 0 / 55%);
+    --nav-fade: #1e1f21;
     --show-light: none;
     --show-dark: inline-block;
   }
@@ -170,6 +173,7 @@
   --paper-shadow: 0 10px 40px rgb(0 0 0 / 50%);
   --shadow-float: 0 6px 20px rgb(0 0 0 / 35%);
   --scrim: rgb(0 0 0 / 55%);
+  --nav-fade: #1e1f21;
   --show-light: none;
   --show-dark: inline-block;
 }
