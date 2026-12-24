@@ -120,7 +120,7 @@ export function QuestionnairesPage() {
                     cityAdmin
                       ? ['view']
                       : phone
-                        ? ['edit', 'copy', 'view']
+                        ? ['copy', 'view', 'assign']
                         : ['edit', 'copy', 'view', 'assign']
                   }
                 />

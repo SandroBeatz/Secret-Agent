@@ -248,7 +248,7 @@ function QueueHead({ admin }: { admin: boolean }) {
         <th scope="col" className="num wide-only col-num">
           {t('reviewQueue.col.receipt')}
         </th>
-        <th scope="col" className={admin ? 'review-status-col col-xwide' : 'col-xwide'}>
+        <th scope="col" className={admin ? 'review-status-col col-wide' : 'col-xwide'}>
           {t('reviewQueue.col.status')}
         </th>
       </tr>

@@ -274,6 +274,10 @@
     width: 72px;
   }
 
+  .table-fixed .col-sm {
+    width: 80px;
+  }
+
   .table-fixed .col-num {
     width: 104px;
   }
@@ -288,6 +292,18 @@
 
   .table-fixed .col-xwide {
     width: 216px;
+  }
+}
+
+/* Таблицы с множеством колонок: на 1101–1280 px текстовым колонкам не хватит места при
+   фиксированной раскладке — там ширины снова считает браузер. */
+@media (min-width: 1101px) and (max-width: 1280px) {
+  .table-fixed.table-fixed-xl {
+    table-layout: auto;
+  }
+
+  .table-fixed.table-fixed-xl :is(th, td) {
+    overflow-wrap: normal;
   }
 }
 
@@ -793,7 +809,8 @@ html:has(.dialog[open]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton {
+  .skeleton,
+  .skeleton-region .skeleton {
     animation: skeleton-appear 0s 150ms both;
   }
 }

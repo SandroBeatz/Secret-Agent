@@ -171,7 +171,7 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
   return (
     <section className="card">
       <div className="table-wrap" role="region" aria-label={t('nav.agents')} tabIndex={0}>
-        <table className="table table-fixed">
+        <table className="table table-fixed table-fixed-xl">
           <caption className="visually-hidden">{t('nav.agents')}</caption>
           <AgentsHead />
           <tbody>
@@ -433,17 +433,17 @@ function AgentsHead() {
     <thead>
       <tr>
         <th scope="col">{t('team.col.agent')}</th>
-        <th scope="col" className="wide-only col-wide">
+        <th scope="col" className="wide-only col-md">
           {t('team.col.phone')}
         </th>
         <th scope="col">{t('team.col.now')}</th>
-        <th scope="col" className="num col-num">
+        <th scope="col" className="num col-sm">
           {t('team.col.visits')}
         </th>
-        <th scope="col" className="num col-num">
+        <th scope="col" className="num col-sm">
           {t('team.col.overdue')}
         </th>
-        <th scope="col" className="num col-num">
+        <th scope="col" className="num col-sm">
           {t('team.col.returns')}
         </th>
         <th scope="col" className="num col-wide">
@@ -498,7 +498,7 @@ function AgentsSkeleton({ phone }: { phone: boolean }) {
         ) : (
           <section className="card">
             <div className="table-wrap">
-              <table className="table table-fixed">
+              <table className="table table-fixed table-fixed-xl">
                 <AgentsHead />
                 <tbody>
                   {rows.map((width, index) => (
