@@ -90,6 +90,8 @@ describe('кыргызский формат (#44)', () => {
     expect(ky.formatDay('2026-12-16')).toBe('16-декабрь')
     expect(ky.formatDayShort('2026-12-16')).toBe('16-дек')
     expect(ky.formatMonth('2026-02-01')).toBe('2026-ж., февраль')
+    expect(ky.formatMonthName('2026-02-01')).toBe('февраль')
+    expect(formatsFor('ru').formatMonthName('2026-02-01')).toBe('февраль')
     expect(ky.formatPeriod('2026-12-16', '2026-12-31')).toBe('16–31-декабрь')
     expect(ky.formatPeriod('2026-12-16', '2027-01-15')).toBe('16-декабрь – 15-январь')
     expect(ky.formatPeriodYear('2026-12-16', '2026-12-31')).toBe('2026-ж., 16–31-декабрь')

@@ -1937,6 +1937,15 @@ button.text-link {
   list-style: none;
 }
 
+/* Кнопки отметок: подпись переносится внутри кнопки, кнопки видны на карточке. */
+.time-marks-list .btn {
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+  line-height: 1.2;
+  background: var(--surface);
+}
+
 .time-mark-set {
   grid-column: 1 / -1;
   padding: 8px 12px;
@@ -2521,6 +2530,13 @@ button.text-link {
 
   .review-actions > * {
     flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* Длинная подпись («Одобрить и передать админу») переносится, а не уходит за край. */
+  .review-actions .btn {
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .review-header ~ .review-end {

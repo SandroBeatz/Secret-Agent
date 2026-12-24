@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
-import { formatMonth, formatPercent } from '../../lib/format'
+import { formatMonth, formatMonthName, formatPercent } from '../../lib/format'
 import { loadManagerReports, type ManagerError, type ManagerVenue } from '../../lib/manager'
 
 type Load =
@@ -104,7 +104,7 @@ function VenueCard({ venue }: { venue: ManagerVenue }) {
                 className={index === venue.reports.length - 1 ? 'small strong' : 'muted small'}
                 aria-hidden="true"
               >
-                {formatMonth(r.month).split(' ')[0]}
+                {formatMonthName(r.month)}
               </span>
             </li>
           ))}

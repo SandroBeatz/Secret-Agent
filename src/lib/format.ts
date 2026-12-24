@@ -112,6 +112,7 @@ function buildRu() {
     time: (value: Date) => time.format(value),
     monthShort: (value: Date) => monthShort.format(value).replace(/\.$/, ''),
     monthYear: (value: Date) => monthYear.format(value).replace(/\s*г\.$/, ''),
+    monthName: (value: Date) => monthYear.format(value).split(' ')[0]!,
   }
 }
 
@@ -139,6 +140,7 @@ function buildKy() {
     },
     time: (value: Date) => partsOf(value).time,
     monthShort: (value: Date) => KY_MONTHS_SHORT[partsOf(value).month]!,
+    monthName: (value: Date) => KY_MONTHS[partsOf(value).month]!,
     monthYear: (value: Date) => {
       const p = partsOf(value)
       return `${p.year}-ж., ${KY_MONTHS[p.month]}`
@@ -174,6 +176,8 @@ function build(language: FormatLanguage) {
       `${d.monthShort(noon(startsOn))} ${Number(startsOn.slice(8)) <= 15 ? 1 : 2}`,
     /** Месяц по первому числу «2026-02-01»: «февраль 2026». */
     formatMonth: (month: string) => d.monthYear(noon(month)),
+    /** Месяц без года: «февраль». */
+    formatMonthName: (month: string) => d.monthName(noon(month)),
     /** Период из дат «2026-12-16» и «2026-12-31»: «16–31 декабря»; через месяц — «16 декабря – 15 января». */
     formatPeriod: (startsOn: string, endsOn: string) => {
       if (startsOn.slice(0, 7) === endsOn.slice(0, 7)) {
@@ -302,4 +306,8 @@ export function excelDate(value: Date | string): number {
 /** Месяц по первому числу «2026-02-01»: «февраль 2026». */
 export function formatMonth(month: string): string {
   return formatsFor().formatMonth(month)
+}
+
+export function formatMonthName(month: string): string {
+  return formatsFor().formatMonthName(month)
 }
