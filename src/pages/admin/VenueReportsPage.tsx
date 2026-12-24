@@ -356,6 +356,15 @@ export function VenueReportsPage() {
           </Tabs>
         </section>
       )}
+      {/* Готовые без email не уйдут, даже если кнопка «Отправить» выключена. */}
+      {noEmail.length > 0 && (
+        <p className="muted venue-note">
+          {t('venueEmail.noEmail', {
+            count: noEmail.length,
+            places: noEmail.map(name).join(', '),
+          })}
+        </p>
+      )}
       <p className="muted venue-note">{t('venueReports.note')}</p>
       <Dialog
         open={confirmSend}
@@ -381,14 +390,6 @@ export function VenueReportsPage() {
               </li>
             ))}
           </ul>
-        )}
-        {confirmSend && noEmail.length > 0 && (
-          <p className="muted">
-            {t('venueEmail.noEmail', {
-              count: noEmail.length,
-              places: noEmail.map(name).join(', '),
-            })}
-          </p>
         )}
       </Dialog>
     </>
