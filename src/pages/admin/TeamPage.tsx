@@ -67,6 +67,8 @@ export function TeamPage() {
       queryClient.invalidateQueries({ queryKey: queryKeys.team.people() }),
       queryClient.invalidateQueries({ queryKey: queryKeys.plan.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.board.all }),
+      // Отключённый куратор передаёт дела: очередь проверки группирует по куратору.
+      queryClient.invalidateQueries({ queryKey: queryKeys.review.all }),
     ])
   const [city, setCity] = useState('')
   const [dialog, setDialog] = useState<Open | null>(null)
