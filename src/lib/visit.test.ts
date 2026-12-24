@@ -4,7 +4,10 @@ import {
   bishkekTime,
   checkVisitForm,
   continueSection,
+  lowScore,
   needsNote,
+  photoDue,
+  photoReminders,
   progress,
   scoreAnswers,
   timeOf,
@@ -88,8 +91,8 @@ describe('прогресс визита', () => {
     ).toEqual([])
   })
 
-  it('обязательное фото видно в пропусках', () => {
-    expect(progress(sections, {}).bySection.get('s2')!.photos).toEqual(['c'])
+  it('фото в пропуски не попадает: опросник только напоминает о нём', () => {
+    expect(progress(sections, {}).bySection.get('s2')).not.toHaveProperty('photos')
   })
 
   it('балл раздела считает только видимые вопросы', () => {
@@ -111,6 +114,65 @@ describe('примечание к низкому баллу', () => {
   })
 })
 
+describe('пометка «нужно фото»', () => {
+  const low = question({
+    id: 'l',
+    photo: 'low_score',
+    question_options: [
+      { id: 'l-0', points: 0, label: 'Нет', position: 1 },
+      { id: 'l-2', points: 2, label: 'Частично', position: 2 },
+      { id: 'l-3', points: 3, label: 'Да', position: 3 },
+    ],
+  })
+
+  it('низкий балл — любой вариант ниже максимального', () => {
+    expect(lowScore(low, answer('l-0'))).toBe(true)
+    expect(lowScore(low, answer('l-2'))).toBe(true)
+    expect(lowScore(low, answer('l-3'))).toBe(false)
+  })
+
+  it('«Неприменимо», пустой ответ и чужой вариант низким баллом не считаются', () => {
+    expect(lowScore(low, answer(null, { not_applicable: true }))).toBe(false)
+    expect(lowScore(low, undefined)).toBe(false)
+    expect(lowScore(low, answer('нет такого'))).toBe(false)
+  })
+
+  it('штраф ниже нуля — низкий балл', () => {
+    const penalty = question({
+      id: 'p',
+      photo: 'low_score',
+      question_options: [
+        { id: 'p-0', points: 0, label: 'Нет', position: 1 },
+        { id: 'p-5', points: -5, label: 'Да, штраф', position: 2 },
+      ],
+    })
+    expect(photoDue(penalty, answer('p-5'))).toBe(true)
+    expect(photoDue(penalty, answer('p-0'))).toBe(false)
+  })
+
+  it('«При низком балле» — только когда балл уже низкий, «Всегда» — всегда, «Никогда» — нет', () => {
+    expect(photoDue(low, undefined)).toBe(false)
+    expect(photoDue(low, answer('l-3'))).toBe(false)
+    expect(photoDue(low, answer('l-2'))).toBe(true)
+    expect(photoDue(question({ id: 'r', photo: 'required' }), undefined)).toBe(true)
+    expect(photoDue(question({ id: 'n', photo: 'none' }), answer('n-0'))).toBe(false)
+  })
+
+  it('напоминание: видимые вопросы, которым нужно фото', () => {
+    const [entry, hall] = sections as [FullSection, FullSection]
+    const [first, child] = entry.questions as [FullQuestion, FullQuestion]
+    const list: FullSection[] = [{ ...entry, questions: [...entry.questions, low] }, hall]
+    expect(photoReminders(list, {}).map((q) => q.id)).toEqual(['c'])
+    expect(photoReminders(list, { l: answer('l-0') }).map((q) => q.id)).toEqual(['l', 'c'])
+    // Скрытый условием вопрос не напоминает о фото.
+    const hidden: FullSection[] = [
+      { ...entry, questions: [first, { ...child, photo: 'required' }] },
+    ]
+    expect(photoReminders(hidden, { a: answer('a-0') })).toEqual([])
+    expect(photoReminders(hidden, { a: answer('a-3') }).map((q) => q.id)).toEqual(['b'])
+  })
+})
+
 describe('продолжить с раздела', () => {
   it('запомненный раздел, если в нём есть что заполнить', () => {
     const p = progress(sections, {})
@@ -127,19 +189,18 @@ describe('продолжить с раздела', () => {
       c: answer('c-3'),
       d: answer(null, { not_applicable: true }),
     }
-    const p = progress(sections, all, new Set(['c']))
+    const p = progress(sections, all)
     expect(continueSection(sections, p.bySection, null)).toBeNull()
   })
 
-  it('обязательное фото без снимка держит раздел открытым (#22)', () => {
+  it('вопрос «Всегда фото» без снимка раздел открытым не держит', () => {
     const all = {
       a: answer('a-0', { note: 'x' }),
       c: answer('c-3'),
       d: answer(null, { not_applicable: true }),
     }
     const p = progress(sections, all)
-    expect(p.bySection.get('s2')?.photos).toEqual(['c'])
-    expect(continueSection(sections, p.bySection, null)?.id).toBe('s2')
+    expect(continueSection(sections, p.bySection, null)).toBeNull()
   })
 })
 
@@ -211,14 +272,14 @@ describe('прогресс: только видимые вопросы (#74, п.
     const p = progress(chain, { a: answer('a-0'), e: answer('e-0'), f: answer('f-3') })
     expect(p.total).toBe(1)
     expect(p.answered).toBe(1)
-    expect(p.bySection.get('s1')).toMatchObject({ total: 1, unanswered: [], notes: [], photos: [] })
+    expect(p.bySection.get('s1')).toMatchObject({ total: 1, unanswered: [], notes: [] })
     expect(p.bySection.get('s2')).toMatchObject({ total: 0, answered: 0, unanswered: [] })
     expect(p.result.total).toMatchObject({ points: 0, max: 3 })
     expect(p.result.bySection.s2?.max ?? 0).toBe(0)
   })
 
   it('раздел из одних скрытых вопросов не считается незаполненным', () => {
-    const p = progress(chain, { a: answer('a-3'), e: answer('e-0', { note: 'x' }) }, new Set(['e']))
+    const p = progress(chain, { a: answer('a-3'), e: answer('e-0', { note: 'x' }) })
     expect(continueSection(chain, p.bySection, 's2')).toBeNull()
   })
 
@@ -226,7 +287,9 @@ describe('прогресс: только видимые вопросы (#74, п.
     const p = progress(chain, { a: answer('a-3'), e: answer('e-3') })
     expect(p.total).toBe(3)
     expect(p.bySection.get('s2')).toMatchObject({ total: 1, unanswered: ['f'] })
-    expect(p.bySection.get('s1')!.photos).toEqual(['e'])
+    expect(photoReminders(chain, { a: answer('a-3'), e: answer('e-3') }).map((q) => q.id)).toEqual([
+      'e',
+    ])
   })
 
   it('«Неприменимо» там, где оно запрещено, ответом не считается', () => {
@@ -274,15 +337,11 @@ describe('прогресс: только видимые вопросы (#74, п.
   })
 
   it('незаполненное примечание держит раздел открытым для «Продолжить»', () => {
-    const p = progress(
-      sections,
-      {
-        a: answer('a-0'),
-        c: answer('c-3'),
-        d: answer(null, { not_applicable: true }),
-      },
-      new Set(['c']),
-    )
+    const p = progress(sections, {
+      a: answer('a-0'),
+      c: answer('c-3'),
+      d: answer(null, { not_applicable: true }),
+    })
     expect(p.bySection.get('s1')).toMatchObject({ unanswered: [], notes: ['a'] })
     expect(continueSection(sections, p.bySection, 's2')?.id).toBe('s1')
     expect(continueSection(sections, p.bySection, null)?.id).toBe('s1')

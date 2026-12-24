@@ -12,8 +12,8 @@ import {
   localPhotosOf,
   pendingCount,
   pendingTasks,
-  photoQuestions,
   queuePhoto,
+  RECEIPT,
   removePhoto,
   resetOfflineForTests,
   retryRejected,
@@ -23,11 +23,11 @@ import {
   syncState,
   unsentCount,
   uploadProgress,
+  visitPhotoCount,
   withDraft,
 } from './offline'
 import { allLocalPhotos, putLocalPhoto, type LocalPhoto } from './photos'
-import type { FullSection } from './questionnaires'
-import { progress, type Visit } from './visit'
+import type { Visit } from './visit'
 
 // Фото без сети, очередь в IndexedDB и загрузка без дублей (#22, решения в #78).
 // IndexedDB — настоящая логика photos.ts поверх fake-indexeddb; сжатие подменено, потому что
@@ -161,10 +161,10 @@ const image = (n: number) => new Blob([`photo-${n}`], { type: 'image/jpeg' })
 /** id снятых фото по порядку; для удобства разбора типизированы как непустые. */
 type Ids = [string, string, string, string, string, string, ...string[]]
 
-/** Снять n фото к вопросам q1…: возвращает id в порядке съёмки. */
+/** Снять n фото визита (без вопроса): возвращает id в порядке съёмки. */
 async function shoot(n: number, taskId = TASK): Promise<Ids> {
   for (let i = 1; i <= n; i += 1) {
-    const problem = await queuePhoto(taskId, `q${((i - 1) % 5) + 1}`, image(i))
+    const problem = await queuePhoto(taskId, null, image(i))
     expect(problem).toBeNull()
   }
   return localPhotosOf(taskId).map((p) => p.id) as Ids
@@ -240,7 +240,7 @@ describe('15 фото без сети (критерий готовности #22
       expect(server.rows.get(id)).toEqual({
         id,
         report_id: 'r1',
-        question_id: expect.stringMatching(/^q\d$/),
+        question_id: null,
         storage_path: path(id),
       })
     // Порядок съёмки сохраняется.
@@ -252,7 +252,7 @@ describe('15 фото без сети (критерий готовности #22
     expect(currentPhotos(TASK).map((p) => p.id)).toEqual(ids)
   })
 
-  it('каждый файл — сжатый JPEG своего вопроса, путь «задание/агент/id.jpg»', async () => {
+  it('старое фото с вопросом на телефоне уходит со своим вопросом, путь «задание/агент/id.jpg»', async () => {
     online(false)
     await queuePhoto(TASK, 'q7', image(1))
     const photo = localPhotosOf(TASK)[0]!
@@ -744,13 +744,16 @@ describe('съёмка', () => {
     expect(pendingCount()).toBe(0)
   })
 
-  it('несколько фото к одному вопросу — все сохраняются (ограничения нет, #78 п. 10)', async () => {
+  it('больше 15 фото визита не принимается: «limit», на телефоне 15', async () => {
     online(false)
-    for (let i = 0; i < 20; i += 1) await queuePhoto(TASK, 'q1', image(i))
-    expect(localPhotosOf(TASK)).toHaveLength(20)
+    const results = []
+    for (let i = 0; i < 17; i += 1) results.push(await queuePhoto(TASK, null, image(i)))
+    expect(results.filter((r) => r === null)).toHaveLength(15)
+    expect(results.slice(15)).toEqual(['limit', 'limit'])
+    expect(localPhotosOf(TASK)).toHaveLength(15)
     online(true)
     await sync(TASK)
-    expect(server.rows.size).toBe(20)
+    expect(server.rows.size).toBe(15)
   })
 
   it('фото разных заданий не смешиваются', async () => {
@@ -768,55 +771,38 @@ describe('съёмка', () => {
   })
 })
 
-describe('фото и прогресс опросника', () => {
-  const sections: FullSection[] = [
-    {
-      id: 's1',
-      title: 'Зал',
-      position: 1,
-      questions: [
-        {
-          id: 'q1',
-          section_id: 's1',
-          category_id: 'k1',
-          text: 'Блюдо',
-          hints: [],
-          not_applicable: 'forbidden',
-          photo: 'required',
-          note_required_below: null,
-          show_if_question_id: null,
-          show_if_option_ids: null,
-          position: 1,
-          question_options: [{ id: 'o1', points: 3, label: 'Да', position: 1 }],
-        },
-      ],
-    },
-  ]
-
-  it('обязательное фото засчитано, пока снимок ещё только на телефоне', async () => {
-    online(false)
-    await queuePhoto(TASK, 'q1', image(1))
-    const v = cachedVisit(TASK)!
-    expect(photoQuestions(v)).toEqual(new Set(['q1']))
+describe('лимит фото визита: 15 на отчёт', () => {
+  const sent = (id: string, question_id: string | null = null) => ({
+    id,
+    question_id,
+    storage_path: path(id),
   })
 
-  it('удалили единственное фото — вопрос снова требует снимок', async () => {
+  it('считаются и отправленные, и ждущие на телефоне; чек не считается', async () => {
+    cacheVisit(visit({ photos: [sent('p1'), sent('p2', 'q1')] }))
     online(false)
-    const [a] = await shoot(1)
-    await removePhoto(TASK, a)
-    expect(photoQuestions(cachedVisit(TASK)!).has('q1')).toBe(false)
+    await shoot(3)
+    await queuePhoto(TASK, RECEIPT, image(99))
+    expect(visitPhotoCount(TASK)).toBe(5)
   })
 
-  it('удалённое на телефоне отправленное фото не засчитывается как приложенное', async () => {
-    const ref = { id: 'p1', question_id: 'q1', storage_path: path('p1') }
-    cacheVisit(visit({ photos: [ref] }))
+  it('на лимите новое фото не принимается, чек — принимается', async () => {
+    cacheVisit(visit({ photos: Array.from({ length: 10 }, (_, i) => sent(`p${i}`)) }))
     online(false)
-    await removePhoto(TASK, 'p1')
-    // Экран строит вопросы с фото по визиту с черновиком поверх.
-    const shown = withDraft(cachedVisit(TASK)!)
-    expect(photoQuestions(shown).has('q1')).toBe(false)
-    const p = progress(sections, {}, photoQuestions(shown))
-    expect(p.bySection.get('s1')?.photos).toEqual(['q1'])
+    await shoot(5)
+    expect(await queuePhoto(TASK, null, image(50))).toBe('limit')
+    expect(await queuePhoto(TASK, RECEIPT, image(51))).toBeNull()
+    expect(visitPhotoCount(TASK)).toBe(15)
+  })
+
+  it('удалили фото на лимите — можно снять другое', async () => {
+    cacheVisit(visit({ photos: Array.from({ length: 15 }, (_, i) => sent(`p${i}`)) }))
+    online(false)
+    expect(await queuePhoto(TASK, null, image(1))).toBe('limit')
+    await removePhoto(TASK, 'p3')
+    expect(visitPhotoCount(TASK)).toBe(14)
+    expect(await queuePhoto(TASK, null, image(2))).toBeNull()
+    expect(withDraft(cachedVisit(TASK)!).photos).toHaveLength(14)
   })
 
   it('отправленное фото после загрузки остаётся в снимке, загруженном до отправки', async () => {

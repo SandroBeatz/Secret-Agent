@@ -28,12 +28,13 @@ import {
 } from '../../lib/review'
 import { timeOf } from '../../lib/visit'
 import { MARKS, minutesBetween, type TimeMarks } from '../../lib/timeMarks'
-import { ReportPhotos } from '../agent/QuestionPhotos'
+import type { PhotoRef } from '../../lib/photos'
+import { ReportPhotos } from '../agent/Photos'
 
 type Load =
   { state: 'loading' } | { state: 'error'; error: ReviewError } | { state: 'ready'; review: Review }
 
-type Filter = 'all' | 'low' | 'photos'
+type Filter = 'all' | 'low'
 
 const ACTION_ERRORS = ['invalid_transition', 'forbidden', 'comment_required', 'network'] as const
 type ActionError = (typeof ACTION_ERRORS)[number] | 'server'
@@ -222,6 +223,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
       <div className="review-layout">
         <div className="stack">
           <Summary review={review} />
+          <VisitPhotos review={review} />
           <Answers
             review={review}
             filter={filter}
@@ -492,6 +494,31 @@ function TimerCounted({ question, marks }: { question: FullQuestion; marks: Time
   )
 }
 
+/** Фото визита одной галереей. У старых фото с вопросом подпись — этот вопрос. */
+function VisitPhotos({ review }: { review: Review }) {
+  const { t } = useTranslation()
+  const questions = new Map(
+    review.sections.flatMap((s) => s.questions).map((q) => [q.id, q.text] as const),
+  )
+  const caption = (p: PhotoRef) => {
+    const question = p.question_id ? questions.get(p.question_id) : undefined
+    return question ? t('reviewReport.photoOf', { question }) : undefined
+  }
+  return (
+    <section className="card stack-tight" aria-labelledby="review-photos">
+      <h2 id="review-photos" className="agent-label">
+        {t('reviewReport.photos')}
+        {review.photos.length > 0 && ` · ${review.photos.length}`}
+      </h2>
+      {review.photos.length === 0 ? (
+        <p className="muted">{t('reviewReport.noPhotos')}</p>
+      ) : (
+        <ReportPhotos label={t('reviewReport.photos')} photos={review.photos} caption={caption} />
+      )}
+    </section>
+  )
+}
+
 function Answers({
   review,
   filter,
@@ -515,18 +542,13 @@ function Answers({
     [review, answers, photos],
   )
   const flagged = new Set(review.lastReturn?.question_ids ?? [])
-  const withPhotos = new Set(photos.map((p) => p.question_id).filter(Boolean))
   const categories = new Map(review.categories.map((c) => [c.id, c]))
   // Вопросы без ответа, скрытые условием, не показываем: агент их не видел.
   const answered = (q: FullQuestion) => !!answers[q.id]
   const all = review.sections.flatMap((s) => s.questions).filter(answered)
   const lowCount = all.filter((q) => isLow(q, answers[q.id])).length
-  const photoCount = all.filter((q) => withPhotos.has(q.id)).length
   const pass = (q: FullQuestion) =>
-    answered(q) &&
-    (filter === 'all' ||
-      (filter === 'low' && isLow(q, answers[q.id])) ||
-      (filter === 'photos' && withPhotos.has(q.id)))
+    answered(q) && (filter === 'all' || (filter === 'low' && isLow(q, answers[q.id])))
 
   return (
     <section className="card stack" aria-labelledby="review-answers">
@@ -540,7 +562,6 @@ function Answers({
         options={[
           { value: 'all', label: t('reviewReport.filter.all') },
           { value: 'low', label: t('reviewReport.filter.low', { count: lowCount }) },
-          { value: 'photos', label: t('reviewReport.filter.photos', { count: photoCount }) },
         ]}
       />
       {review.sections.map((section, index) => {
@@ -579,10 +600,6 @@ function Answers({
                     {result && <p className="review-option">{result.option.label}</p>}
                     <TimerCounted question={q} marks={review.report.time_marks ?? {}} />
                     {answer?.note?.trim() && <p className="review-note">{answer.note}</p>}
-                    <ReportPhotos
-                      label={q.text}
-                      photos={photos.filter((p) => p.question_id === q.id)}
-                    />
                     {(changed.has(q.id) || flagged.has(q.id)) && (
                       <p className="review-flags">
                         {changed.has(q.id) && (

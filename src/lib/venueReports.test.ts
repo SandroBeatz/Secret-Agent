@@ -3,6 +3,7 @@ import { formatMonth } from './format'
 import { contentKey, notificationHref, type AppNotification } from './notifications'
 import { shouldPush } from './pushRules'
 import {
+  isVisitPhotos,
   loadVenueMonth,
   loadVenueReport,
   markVenueReportSent,
@@ -125,6 +126,24 @@ describe('что войдёт в отчёт', () => {
     expect(shown[0]!.photos.map((p) => p.id)).toEqual(['f1'])
     // Исходный список не меняется: админ видит и скрытое.
     expect(notes[0]!.photos).toHaveLength(2)
+  })
+
+  it('фото визита: запись без вопроса и примечания, скрывается целиком и по одному', () => {
+    const photos = {
+      ...note('a1:photos', false, [
+        ['v1', false],
+        ['v2', true],
+      ]),
+      question: null,
+      section: null,
+      note: null,
+    }
+    const review = { ...note('a1:review', false, []), question: null, section: null }
+    expect(isVisitPhotos(photos)).toBe(true)
+    expect(isVisitPhotos(review)).toBe(false)
+    expect(isVisitPhotos(note('a1:q1', false, []))).toBe(false)
+    expect(visibleNotes([photos])[0]!.photos.map((p) => p.id)).toEqual(['v1'])
+    expect(visibleNotes([{ ...photos, hidden: true }])).toEqual([])
   })
 })
 

@@ -1,7 +1,14 @@
 import { useTranslation } from 'react-i18next'
 import { formatDelta, formatPercent, formatsFor } from '../../lib/format'
-import { monthDelta, previousMonth, visibleNotes, type VenueReport } from '../../lib/venueReports'
-import { StoredImage } from '../agent/QuestionPhotos'
+import {
+  isVisitPhotos,
+  monthDelta,
+  previousMonth,
+  visibleNotes,
+  type VenueNote,
+  type VenueReport,
+} from '../../lib/venueReports'
+import { StoredImage } from '../agent/Photos'
 import { ManagerImage } from '../manager/ManagerImage'
 
 /**
@@ -26,6 +33,13 @@ export function VenuePreview({
       managerReport || p.storage_path ? [{ ...p, path: p.storage_path ?? '', note: n }] : [],
     ),
   )
+  const photoAlt = (note: VenueNote, index: number) =>
+    isVisitPhotos(note)
+      ? t('venuePreview.photoVisit', { number: index + 1 })
+      : t('venuePreview.photo', {
+          number: index + 1,
+          question: note.question ?? t('venuePreview.review'),
+        })
   const change = monthDelta(report.percent, report.previous)
   const previous = previousMonth(report.month)
   const comparisons = [
@@ -163,19 +177,13 @@ export function VenuePreview({
                   className="venue-paper-photo"
                   report={managerReport}
                   photo={p.id}
-                  alt={t('venuePreview.photo', {
-                    number: index + 1,
-                    question: p.note.question ?? t('venuePreview.review'),
-                  })}
+                  alt={photoAlt(p.note, index)}
                 />
               ) : (
                 <StoredImage
                   className="venue-paper-photo"
                   path={p.path}
-                  alt={t('venuePreview.photo', {
-                    number: index + 1,
-                    question: p.note.question ?? t('venuePreview.review'),
-                  })}
+                  alt={photoAlt(p.note, index)}
                 />
               )}
             </li>

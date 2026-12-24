@@ -232,8 +232,8 @@ def flag_rules(question):
     elif re.search(r'не учитыва|если есть|при наличии|в случае|при безналичн|необязательн|не было', text):
         flags.add('условие «если есть / не учитываем»: решить, «Неприменимо» исключать или условный вопрос')
     if re.search(r'фото', text):
-        question['photo'] = 'optional'
-        flags.add('упомянуто фото → фото по желанию: проверить требование')
+        question['photo'] = 'low_score'
+        flags.add('упомянуто фото → фото при низком балле: проверить требование')
     question['flags'] = sorted(flags)
 
 

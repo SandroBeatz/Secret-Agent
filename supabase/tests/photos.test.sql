@@ -1,4 +1,5 @@
--- Фото к вопросам (#22): своя папка, без дублей, вопрос своей версии, только пока можно править.
+-- Фото визита (#22): своя папка, без дублей, вопрос (если есть) своей версии, не больше 15,
+-- только пока можно править.
 -- psql -v ON_ERROR_STOP=1 -f supabase/tests/photos.test.sql (на базе с seed.sql, всё откатывается)
 
 begin;
@@ -102,6 +103,39 @@ delete from public.photos where report_id = (select id from r);
 reset role;
 select pg_temp.ok((select count(*) = 1 from public.photos where report_id = (select id from r)),
   'чужой агент не удалил');
+
+-- Фото визита: без вопроса. Не больше 15 на отчёт, вместе со старыми фото к вопросу.
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+insert into public.photos (report_id, question_id, storage_path)
+select (select id from r), null,
+  (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/visit-' || n || '.jpg'
+from generate_series(1, 14) n;
+select pg_temp.ok((select count(*) = 15 from public.photos where report_id = (select id from r)),
+  '15 фото: 14 без вопроса и одно с вопросом');
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null,
+    (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/visit-16.jpg'$q$, '23514');
+-- Повтор отправки уже записанного фото на лимите проходит без дубля.
+insert into public.photos (id, report_id, question_id, storage_path)
+select f.id, f.report_id, f.question_id, f.storage_path from public.photos f
+where f.report_id = (select id from r) and f.storage_path like '%/visit-1.jpg'
+on conflict (id) do nothing;
+select pg_temp.ok((select count(*) = 15 from public.photos where report_id = (select id from r)),
+  'повтор на лимите — без дубля');
+-- Удалили одно — можно снять другое.
+delete from public.photos where storage_path like '%/visit-1.jpg';
+insert into public.photos (report_id, question_id, storage_path)
+select (select id from r), null,
+  (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/visit-17.jpg';
+reset role;
+select pg_temp.ok((select count(*) = 15 from public.photos where report_id = (select id from r)),
+  'после удаления снова 15');
+
+-- Правило «Желательно» стало «При низком балле».
+select pg_temp.ok((select array_agg(e.enumlabel::text order by e.enumsortorder)
+  from pg_enum e join pg_type ty on ty.oid = e.enumtypid where ty.typname = 'photo_rule')
+  = array['none', 'low_score', 'required'], 'правила фото: none, low_score, required');
 
 rollback;
 

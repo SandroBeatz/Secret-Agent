@@ -135,6 +135,25 @@ describe('PDF отчёта заведению', { timeout: 30_000 }, () => {
     expect(bytes.length).toBeLessThan(200_000)
   })
 
+  it('фото визита без вопроса и примечания встраиваются', async () => {
+    const visitPhotos = report({
+      notes: [
+        {
+          key: 'a1:photos',
+          visited_at: '2026-02-07T13:00:00Z',
+          question: null,
+          section: null,
+          note: null,
+          photos: [{ id: 'ph1', storage_path: 'x', hidden: false }],
+          hidden: false,
+        },
+      ],
+    })
+    const withPhoto = await buildVenuePdf(t, visitPhotos, assets)
+    const without = await buildVenuePdf(t, report({ notes: [] }), assets)
+    expect(withPhoto.length).toBeGreaterThan(without.length + JPEG.length / 2)
+  })
+
   it('скрытые фото не встраиваются', async () => {
     const hidden = report({
       notes: [{ ...report().notes[0]!, photos: [{ id: 'ph1', storage_path: 'x', hidden: true }] }],

@@ -304,7 +304,7 @@ function Questionnaire({ sections }: { sections: FullSection[] }) {
                       {t(
                         question.photo === 'required'
                           ? 'agentTasks.detail.photoRequired'
-                          : 'agentTasks.detail.photoOptional',
+                          : 'agentTasks.detail.photoLowScore',
                       )}
                     </Badge>
                   </span>

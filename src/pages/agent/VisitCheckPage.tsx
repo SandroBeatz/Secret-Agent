@@ -8,13 +8,14 @@ import { LoadingState } from '../../components/States'
 import { formatMoney, formatNumber, formatPoints } from '../../lib/format'
 import {
   localPhotosOf,
-  photoQuestions,
   rememberSubmitted,
   RECEIPT,
   sync,
   syncState,
+  visitPhotoCount,
   type SyncState,
 } from '../../lib/offline'
+import { MAX_PHOTOS } from '../../lib/photos'
 import {
   compensation,
   isComplete,
@@ -23,8 +24,8 @@ import {
   type Missing,
 } from '../../lib/reportCheck'
 import { submitReport, visitMissing, type SubmitError } from '../../lib/submit'
-import { score, type Visit } from '../../lib/visit'
-import { QuestionPhotos } from './QuestionPhotos'
+import { photoReminders, score, type Visit } from '../../lib/visit'
+import { PhotoPicker } from './Photos'
 import { useDelayedSave } from './useDelayedSave'
 import { useVisit } from './useVisit'
 import { SaveStatus, VisitGate, VisitHeader } from './VisitPages'
@@ -109,14 +110,12 @@ function CheckForm({
         ? 'amountTooBig'
         : 'amountInvalid'
   const money = compensation(amount, visit.task.check_limit)
-  const withPhotos = photoQuestions(visit)
   const receiptPending = localPhotosOf(taskId).some((p) => p.questionId === RECEIPT)
   const missing = visitMissing(
     {
       ...visit,
       report: { ...report, receipt_amount: amount, review: review.trim() ? review : null },
     },
-    withPhotos,
     receiptPending,
   )
   const complete = isComplete(missing)
@@ -125,9 +124,8 @@ function CheckForm({
     .flatMap((s) => s.questions)
     .filter((q) => !result.hidden.includes(q.id)).length
   const answered = shown - result.unanswered.length
-  const photoCount =
-    (visit.photos ?? []).length +
-    localPhotosOf(taskId).filter((p) => p.questionId !== RECEIPT).length
+  const photoCount = visitPhotoCount(taskId, visit.photos)
+  const remind = photoReminders(visit.sections, visit.answers)
   const requirements = visit.requirements ?? []
   const done = requirements.filter((r) => r.is_done).length
   const receipt = report.receipt_path
@@ -174,11 +172,11 @@ function CheckForm({
           {t('submit.receipt')}
         </h2>
         <div className="check-receipt">
-          <QuestionPhotos
+          <PhotoPicker
             taskId={taskId}
             questionId={RECEIPT}
             uploaded={receipt}
-            required={false}
+            label={t('receipt.title')}
             single
           />
           <TextField
@@ -211,6 +209,31 @@ function CheckForm({
           </dl>
         )}
         <p className="muted">{t('submit.limit', { limit: formatMoney(visit.task.check_limit) })}</p>
+      </section>
+
+      <section className="card stack-tight" aria-labelledby="check-photos">
+        <h2 id="check-photos" className="agent-label">
+          {t('submit.photos')}
+        </h2>
+        <p className="muted">{t('submit.photosHint')}</p>
+        {remind.length > 0 && (
+          <div className="check-remind">
+            <p className="strong">{t('submit.photosRemind')}</p>
+            <ul>
+              {remind.map((q) => (
+                <li key={q.id}>{q.text}</li>
+              ))}
+            </ul>
+            <p className="field-hint">{t('submit.photosRemindHint')}</p>
+          </div>
+        )}
+        <PhotoPicker
+          taskId={taskId}
+          questionId={null}
+          uploaded={visit.photos ?? []}
+          label={t('submit.photos')}
+          max={MAX_PHOTOS}
+        />
       </section>
 
       {requirements.length > 0 && (
@@ -288,13 +311,6 @@ function CheckForm({
               <li>
                 <Link to={`${base}/form`}>
                   {t('submit.missing.notes', { count: list.notes.length })}
-                </Link>
-              </li>
-            )}
-            {list.photos.length > 0 && (
-              <li>
-                <Link to={`${base}/form`}>
-                  {t('submit.missing.photos', { count: list.photos.length })}
                 </Link>
               </li>
             )}

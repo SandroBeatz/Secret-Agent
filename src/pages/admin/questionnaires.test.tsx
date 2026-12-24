@@ -309,7 +309,7 @@ const CONTENT: FullSection[] = [
         text: 'Чистота зеркал',
         hints: [],
         not_applicable: 'max',
-        photo: 'optional',
+        photo: 'low_score',
         note_required_below: null,
         show_if_question_id: null,
         show_if_option_ids: null,

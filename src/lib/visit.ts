@@ -304,23 +304,46 @@ export function needsNote(question: FullQuestion, answer: Answer | undefined): b
   return !!option && option.points < question.note_required_below && !answer.note?.trim()
 }
 
+/** Низкий балл: выбран вариант ниже максимального для вопроса. «Неприменимо» и пусто — нет. */
+export function lowScore(question: FullQuestion, answer: Answer | undefined): boolean {
+  if (!answer?.option_id || answer.not_applicable) return false
+  const option = question.question_options.find((o) => o.id === answer.option_id)
+  if (!option) return false
+  return option.points < Math.max(0, ...question.question_options.map((o) => o.points))
+}
+
+/** Вопросу нужно фото: «Всегда» или «При низком балле», когда балл уже низкий. */
+export function photoDue(question: FullQuestion, answer: Answer | undefined): boolean {
+  return (
+    question.photo === 'required' || (question.photo === 'low_score' && lowScore(question, answer))
+  )
+}
+
+/**
+ * Видимые вопросы, которым нужно фото: напоминание на шаге «Чек и отзыв».
+ * Фото к вопросу не привязывается и отправку не задерживает.
+ */
+export function photoReminders(
+  sections: readonly FullSection[],
+  answers: AnswerMap,
+): FullQuestion[] {
+  const hidden = new Set(score(sections, answers).hidden)
+  return sections
+    .flatMap((s) => s.questions)
+    .filter((q) => !hidden.has(q.id) && photoDue(q, answers[q.id]))
+}
+
 export interface SectionProgress {
   /** Видимые вопросы раздела. */
   total: number
   answered: number
-  /** Видимые вопросы без ответа, без нужного примечания и с обязательным фото. */
+  /** Видимые вопросы без ответа и без нужного примечания. */
   unanswered: string[]
   notes: string[]
-  photos: string[]
 }
 
 /** Прогресс по разделам и в целом: считаются только видимые вопросы. */
-export function progress(
-  sections: readonly FullSection[],
-  answers: AnswerMap,
-  /** Вопросы, к которым есть фото (на сервере или на телефоне). */
-  withPhotos: ReadonlySet<string> = new Set(),
-) {
+export function progress(sections: readonly FullSection[], answers: AnswerMap) {
   const result = score(sections, answers)
   const hidden = new Set(result.hidden)
   const unanswered = new Set(result.unanswered)
@@ -332,7 +355,6 @@ export function progress(
       answered: shown.filter((q) => !unanswered.has(q.id)).length,
       unanswered: shown.filter((q) => unanswered.has(q.id)).map((q) => q.id),
       notes: shown.filter((q) => needsNote(q, answers[q.id])).map((q) => q.id),
-      photos: shown.filter((q) => q.photo === 'required' && !withPhotos.has(q.id)).map((q) => q.id),
     })
   }
   const all = [...bySection.values()]
@@ -352,7 +374,7 @@ export function continueSection(
 ): FullSection | null {
   const open = (s: FullSection) => {
     const p = bySection.get(s.id)
-    return !!p && (p.unanswered.length > 0 || p.notes.length > 0 || p.photos.length > 0)
+    return !!p && (p.unanswered.length > 0 || p.notes.length > 0)
   }
   const remembered = sections.find((s) => s.id === last)
   if (remembered && open(remembered)) return remembered

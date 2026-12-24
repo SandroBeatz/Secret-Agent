@@ -358,3 +358,40 @@ test('PDF: скачивается файл с именем заведения и
   expect(bytes.toString('latin1')).not.toContain('Эрмек')
   await expect(page.getByRole('status')).toHaveText('PDF скачан')
 })
+
+test('фото визита: отдельной записью, каждое фото можно не включать', async ({ page }) => {
+  await signInAs(page, 'admin')
+  const patches = await mock(page, {
+    ...REPORT,
+    notes: [
+      ...(REPORT.notes as unknown[]),
+      {
+        key: 'a1:photos',
+        visited_at: '2026-02-07T13:00:00Z',
+        question: null,
+        section: null,
+        note: null,
+        photos: [
+          { id: 'vp1', hidden: false },
+          { id: 'vp2', hidden: false },
+        ],
+        hidden: false,
+      },
+    ],
+  })
+  // Пути фото админ берёт из таблицы photos.
+  await page.route('**/rest/v1/photos*', (route) =>
+    json(route, [
+      { id: 'vp1', storage_path: 'g1/agent/vp1.jpg' },
+      { id: 'vp2', storage_path: 'g1/agent/vp2.jpg' },
+    ]),
+  )
+  await page.goto('/admin/venue-reports/r1')
+  await expect(page.getByRole('checkbox', { name: 'Фото визита' })).toBeChecked()
+  const gallery = page.getByRole('list', { name: 'Фото визита' })
+  await expect(gallery.getByRole('button', { name: /Открыть фото/ })).toHaveCount(2)
+  await page.getByRole('checkbox', { name: 'Фото 2 в отчёт' }).uncheck()
+  expect(patches.at(-1)).toMatchObject({ hidden_photos: ['vp2'] })
+  // В предпросмотре — подпись без вопроса.
+  await expect(page.getByRole('img', { name: 'Фото 1', exact: true })).toBeVisible()
+})

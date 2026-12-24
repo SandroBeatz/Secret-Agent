@@ -12,6 +12,7 @@ import {
   continueSection,
   lastSection,
   needsNote,
+  photoDue,
   progress,
   rememberSection,
   visitRow,
@@ -22,15 +23,12 @@ import {
 import type { FullQuestion } from '../../lib/questionnaires'
 import {
   draftOf,
-  photoQuestions,
   queueVisit,
   retryRejected,
   uploadProgress,
   type SyncState,
 } from '../../lib/offline'
-import type { PhotoRef } from '../../lib/photos'
 import type { TimeMarks } from '../../lib/timeMarks'
-import { QuestionPhotos } from './QuestionPhotos'
 import { ReturnedCard } from './ReturnedCard'
 import { TimeMarksCard, TimerHint } from './TimeMarks'
 import { EDITABLE, useVisit } from './useVisit'
@@ -335,18 +333,13 @@ function Sections({
   useEffect(() => {
     if (!report) void navigate(`/agent/tasks/${visit.task.id}/visit`, { replace: true })
   }, [report, navigate, visit.task.id])
-  const { bySection, total, answered } = progress(
-    visit.sections,
-    visit.answers,
-    photoQuestions(visit),
-  )
+  const { bySection, total, answered } = progress(visit.sections, visit.answers)
   if (!report) return null
   const next = continueSection(visit.sections, bySection, lastSection(visit.task.id))
   const all = [...bySection.values()]
   const missing = {
     answers: all.reduce((sum, s) => sum + s.unanswered.length, 0),
     notes: all.reduce((sum, s) => sum + s.notes.length, 0),
-    photos: all.reduce((sum, s) => sum + s.photos.length, 0),
   }
   const visitMissing =
     !report.waiter_name || !report.visit_started_at || !report.visit_ended_at || !report.guests
@@ -376,8 +369,7 @@ function Sections({
       <ol className="visit-section-list">
         {visit.sections.map((section, index) => {
           const p = bySection.get(section.id)!
-          const complete =
-            p.unanswered.length === 0 && p.notes.length === 0 && p.photos.length === 0
+          const complete = p.unanswered.length === 0 && p.notes.length === 0
           return (
             <li key={section.id}>
               <Link className="card visit-section-link" to={`${base}/form/${section.id}`}>
@@ -393,8 +385,6 @@ function Sections({
                     {t('visit.sections.answers', { answered: p.answered, count: p.total })}
                     {p.notes.length > 0 &&
                       ` · ${t('visit.sections.missingNotes', { count: p.notes.length })}`}
-                    {p.photos.length > 0 &&
-                      ` · ${t('visit.sections.sectionPhotos', { count: p.photos.length })}`}
                   </span>
                 </span>
                 <Icon name="forward" size={16} />
@@ -404,7 +394,7 @@ function Sections({
         })}
       </ol>
 
-      {(missing.answers > 0 || missing.notes > 0 || missing.photos > 0 || visitMissing) && (
+      {(missing.answers > 0 || missing.notes > 0 || visitMissing) && (
         <section className="card stack-tight" aria-labelledby="visit-missing">
           <h2 id="visit-missing" className="agent-label">
             {t('visit.sections.missingTitle')}
@@ -415,9 +405,6 @@ function Sections({
             )}
             {missing.notes > 0 && (
               <li>{t('visit.sections.missingNotes', { count: missing.notes })}</li>
-            )}
-            {missing.photos > 0 && (
-              <li>{t('visit.sections.missingPhotos', { count: missing.photos })}</li>
             )}
             {visitMissing && (
               <li>
@@ -544,8 +531,6 @@ function SectionForm({
             answer={visit.answers[question.id]}
             onChange={(answer, options) => setAnswer(question.id, answer, options)}
             onNoteSave={(answer) => persist(question.id, answer)}
-            taskId={visit.task.id}
-            photos={visit.photos ?? []}
             flagged={flagged.has(question.id)}
             marks={report.time_marks ?? {}}
           />
@@ -574,13 +559,9 @@ function QuestionCard({
   answer,
   onChange,
   onNoteSave,
-  taskId,
-  photos,
   flagged,
   marks,
 }: {
-  taskId: string
-  photos: PhotoRef[]
   /** Отметки времени визита: по ним вопрос на время предлагает вариант (#43). */
   marks: TimeMarks
   /** Куратор отметил вопрос при возврате (#24). */
@@ -601,16 +582,21 @@ function QuestionCard({
   const note = useNoteSaver(onNoteSave)
   const options = [...question.question_options].sort((a, b) => a.position - b.position)
   const withLabels = options.some((o) => o.label)
+  const photoNow = photoDue(question, answer)
 
   return (
     <section className="card stack-tight visit-question" aria-labelledby={titleId}>
       <div className="visit-question-head">
         {code && <Badge tone="sand">{code}</Badge>}
-        <span className="muted">
-          {t('visit.form.question', { number })}
-          {question.photo !== 'none' &&
-            ` · ${t(question.photo === 'required' ? 'visit.form.photoRequired' : 'visit.form.photoOptional')}`}
-        </span>
+        <span className="muted">{t('visit.form.question', { number })}</span>
+        {/* Только пометка: фото агент загружает на шаге «Чек и отзыв». */}
+        {photoNow ? (
+          <Badge tone="teal">{t('visit.form.photoRequired')}</Badge>
+        ) : (
+          question.photo === 'low_score' && (
+            <Badge tone="neutral">{t('visit.form.photoLowScore')}</Badge>
+          )
+        )}
         {question.not_applicable !== 'forbidden' && (
           <button
             type="button"
@@ -680,14 +666,7 @@ function QuestionCard({
           )
         })}
       </div>
-      {question.photo !== 'none' && (
-        <QuestionPhotos
-          taskId={taskId}
-          questionId={question.id}
-          uploaded={photos}
-          required={question.photo === 'required'}
-        />
-      )}
+      {photoNow && <p className="field-hint">{t('visit.form.photoWhere')}</p>}
       {noteOpen || noteMissing ? (
         <TextAreaField
           label={t('visit.form.note')}

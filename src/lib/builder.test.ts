@@ -58,7 +58,7 @@ describe('fromContent и toContent', () => {
           text: 'Есть детская?',
           hints: ['Первая', 'Вторая'],
           not_applicable: 'exclude',
-          photo: 'optional',
+          photo: 'low_score',
           note_required_below: 2,
           show_if_question_id: null,
           show_if_option_ids: ['gone'],
@@ -74,7 +74,7 @@ describe('fromContent и toContent', () => {
     expect(draft[0]!.questions[0]).toMatchObject({
       hints: 'Первая\nВторая',
       notApplicable: 'exclude',
-      photo: 'optional',
+      photo: 'low_score',
       noteBelow: 2,
       showIf: { questionId: null, optionIds: ['gone'] },
     })
@@ -161,6 +161,8 @@ describe('draftReducer', () => {
     const question = newQuestion('co')
     expect(presetOf(question.options)).toBe('zeroToThree')
     expect(question).toMatchObject({ text: '', notApplicable: 'forbidden', showIf: null })
+    // Фото по умолчанию — напоминание при низком балле.
+    expect(question.photo).toBe('low_score')
   })
 })
 

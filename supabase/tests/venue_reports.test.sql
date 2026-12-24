@@ -79,7 +79,10 @@ insert into public.photos (id, report_id, question_id, storage_path) values
   ('f1000000-0000-0000-0000-000000000001', 'ed000000-0000-0000-0000-000000000001',
    'a3000000-0000-0000-0000-000000000003', 'test/menu.jpg'),
   ('f1000000-0000-0000-0000-000000000002', 'ed000000-0000-0000-0000-000000000002',
-   'a3000000-0000-0000-0000-000000000003', 'test/fork.jpg');
+   'a3000000-0000-0000-0000-000000000003', 'test/fork.jpg'),
+  -- Фото визита без вопроса.
+  ('f1000000-0000-0000-0000-000000000003', 'ed000000-0000-0000-0000-000000000001',
+   null, 'test/visit.jpg');
 
 set local session_replication_role = origin;
 
@@ -134,14 +137,22 @@ select pg_temp.ok((select d -> 'strengths' -> 0 ->> 'text' = 'Чистота в�
 select pg_temp.ok((select d::text not like '%Арсен%' and d::text not like '%Эрмек%'
   and d::text not like '%30000000-0000-0000-0000-00000000000%' from v), 'имени агента в отчёте нет');
 
--- Примечания: отзыв, два примечания с фото, по времени визита.
-select pg_temp.ok((select jsonb_array_length(d -> 'notes') = 3
+-- Фото визита: запись «задание:photos» без вопроса и примечания, без пути хранилища.
+select pg_temp.ok((select count(*) = 1 from v, jsonb_array_elements(d -> 'notes') n
+  where n ->> 'key' like '%:photos' and n ->> 'question' is null and n ->> 'note' is null
+    and n -> 'photos' = '[{"id": "f1000000-0000-0000-0000-000000000003", "hidden": false}]'),
+  'фото визита без вопроса');
+
+-- Примечания: отзыв, два примечания с фото, по времени визита; фото визита — после вопросов
+-- своего визита.
+select pg_temp.ok((select jsonb_array_length(d -> 'notes') = 4
+  and d -> 'notes' -> 2 ->> 'key' like '%:photos'
   and d -> 'notes' -> 0 ->> 'note' = 'Тёплый приём'
   and d -> 'notes' -> 1 ->> 'note' = 'Меню через 7 минут'
   and d -> 'notes' -> 1 -> 'photos' -> 0 ->> 'id' = 'f1000000-0000-0000-0000-000000000001'
   -- Путь хранилища содержит id агента: в отчёт он не попадает.
   and d -> 'notes' -> 1 -> 'photos' -> 0 -> 'storage_path' is null
-  and d -> 'notes' -> 2 ->> 'note' = 'Пятна на приборах' from v), 'примечания и фото');
+  and d -> 'notes' -> 3 ->> 'note' = 'Пятна на приборах' from v), 'примечания и фото');
 
 -- Черновик отправить нельзя.
 do $$ begin

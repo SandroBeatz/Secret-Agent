@@ -8,6 +8,7 @@ import {
   clearLocalPhotos,
   compressPhoto,
   deleteLocalPhoto,
+  MAX_PHOTOS,
   photoPath,
   putLocalPhoto,
   type LocalPhoto,
@@ -120,12 +121,12 @@ export function currentPhotos(taskId: string, fallback: PhotoRef[] = []): PhotoR
   )
 }
 
-/** Вопросы, к которым приложено хотя бы одно фото: на сервере или на телефоне. */
-export function photoQuestions(visit: Visit): Set<string> {
-  const result = new Set<string>()
-  for (const photo of visit.photos ?? []) if (photo.question_id) result.add(photo.question_id)
-  for (const photo of localPhotosOf(visit.task.id)) result.add(photo.questionId)
-  return result
+/** Сколько фото визита у отчёта: на сервере и на телефоне, без чека и удалённых. */
+export function visitPhotoCount(taskId: string, fallback: PhotoRef[] = []): number {
+  return (
+    currentPhotos(taskId, fallback).length +
+    localPhotosOf(taskId).filter((p) => p.questionId !== RECEIPT).length
+  )
 }
 
 /** Прогресс загрузки фото задания: «отправлено 3 из 15». */
@@ -133,13 +134,17 @@ export function uploadProgress(taskId: string) {
   return uploads.get(taskId) ?? null
 }
 
-/** Снять или выбрать фото к вопросу: сжать, положить на телефон, отправить, когда получится. */
+/**
+ * Снять или выбрать фото визита (questionId null) или чека (RECEIPT): сжать, положить
+ * на телефон, отправить, когда получится. Фото визита — не больше MAX_PHOTOS.
+ */
 export async function queuePhoto(
   taskId: string,
-  questionId: string,
+  questionId: string | null,
   file: Blob,
 ): Promise<PhotoProblem | null> {
   if (!user) return 'storage'
+  if (questionId !== RECEIPT && visitPhotoCount(taskId) >= MAX_PHOTOS) return 'limit'
   let blob: Blob
   try {
     blob = await compressPhoto(file)
@@ -603,14 +608,14 @@ async function sendPhotos(taskId: string, reportId: string): Promise<boolean> {
       const row = {
         id: photo.id,
         report_id: reportId,
-        question_id: photo.questionId,
+        question_id: photo.questionId ?? null,
         storage_path: path,
       }
       const saved = await db
         .from('photos')
         .upsert(row, { onConflict: 'id', ignoreDuplicates: true })
       if (saved.error) return (failed(taskId, saved.error), false)
-      const ref = { id: photo.id, question_id: photo.questionId, storage_path: path }
+      const ref = { id: photo.id, question_id: photo.questionId ?? null, storage_path: path }
       progress.done += 1
       if (!localPhotosOf(taskId).some((p) => p.id === photo.id)) {
         // Агент удалил фото, пока оно загружалось: теперь удаляем и с сервера.

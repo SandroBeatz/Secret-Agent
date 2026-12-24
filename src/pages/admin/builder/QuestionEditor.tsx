@@ -23,7 +23,7 @@ import { DragHandle } from './DragHandle'
 import { dropTarget, refocusHandle } from './reorder'
 
 const NA = ['forbidden', 'max', 'exclude'] as const
-const PHOTO = ['none', 'optional', 'required'] as const
+const PHOTO = ['none', 'low_score', 'required'] as const
 const BROKEN = '__broken'
 
 /** Раскрытый вопрос: все его настройки. Правки сразу уходят в черновик. */

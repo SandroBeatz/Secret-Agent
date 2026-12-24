@@ -186,7 +186,7 @@ function catalogTables(): Record<string, Row[]> {
         text: 'Меню подали позже 10 минут',
         hints: [],
         not_applicable: 'forbidden',
-        photo: 'optional',
+        photo: 'low_score',
         note_required_below: null,
         show_if_question_id: null,
         show_if_option_ids: null,

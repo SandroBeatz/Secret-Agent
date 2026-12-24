@@ -1,4 +1,7 @@
-// Фото к вопросам (#22): сжатие на телефоне и очередь файлов без сети.
+// Фото визита (#22): сжатие на телефоне и очередь файлов без сети.
+//
+// Агент прикладывает фото к отчёту на шаге «Чек и отзыв», без выбора вопроса: не больше
+// MAX_PHOTOS. У старых фото может быть вопрос, у новых — нет.
 //
 // Снимок перерисовывается на canvas: длинная сторона — не больше 1600 px, JPEG. Перерисовка
 // выбрасывает все метаданные файла (геометку, модель телефона, время). HEIC с iPhone
@@ -9,6 +12,8 @@
 // поэтому повторная отправка после обрыва не создаёт дублей.
 
 export const MAX_SIDE = 1600
+/** Больше фото к отчёту не принимает и база (триггер photos_check_limit). */
+export const MAX_PHOTOS = 15
 const QUALITY = 0.8
 
 /** Фото, которое уже на сервере. */
@@ -23,12 +28,13 @@ export interface LocalPhoto {
   id: string
   user: string
   taskId: string
-  questionId: string
+  /** null — фото визита; RECEIPT — чек; id вопроса — у фото, снятых до перехода на фото визита. */
+  questionId: string | null
   blob: Blob
   createdAt: number
 }
 
-export type PhotoProblem = 'format' | 'storage'
+export type PhotoProblem = 'format' | 'storage' | 'limit'
 
 /** Размер после сжатия: длинная сторона не больше MAX_SIDE, пропорции сохраняются. */
 export function fitSize(width: number, height: number, max = MAX_SIDE) {

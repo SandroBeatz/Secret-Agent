@@ -277,7 +277,7 @@ export interface CardNote {
   assignment_id: string
   visited_at: string | null
   waiter_name: string | null
-  /** null — общий отзыв агента о визите. */
+  /** null — общий отзыв агента о визите или, без примечания, фото визита. */
   question_id: string | null
   question: string | null
   section: string | null

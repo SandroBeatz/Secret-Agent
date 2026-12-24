@@ -83,7 +83,10 @@ insert into public.photos (id, report_id, question_id, storage_path) values
    'a3000000-0000-0000-0000-000000000001', 'test/door.jpg'),
   -- Фото без примечания тоже попадает в карточку.
   ('f0000000-0000-0000-0000-000000000002', 'ef000000-0000-0000-0000-000000000001',
-   'a3000000-0000-0000-0000-000000000005', 'test/dish.jpg');
+   'a3000000-0000-0000-0000-000000000005', 'test/dish.jpg'),
+  -- Фото визита без вопроса — своя запись после вопросов визита.
+  ('f0000000-0000-0000-0000-000000000003', 'ef000000-0000-0000-0000-000000000001',
+   null, 'test/visit.jpg');
 
 set local session_replication_role = origin;
 
@@ -112,7 +115,7 @@ select pg_temp.ok((select jsonb_array_length(c -> 'reports') = 2
   'отчёты окна, новые сверху');
 
 -- Примечания: отзыв, примечание с фото, фото без примечания; пустое примечание — нет.
-select pg_temp.ok((select jsonb_array_length(c -> 'notes') = 4 from card), 'четыре записи');
+select pg_temp.ok((select jsonb_array_length(c -> 'notes') = 5 from card), 'пять записей');
 select pg_temp.ok((select c -> 'notes' -> 0 ->> 'note' = 'Хороший вечер'
   and c -> 'notes' -> 0 ->> 'question' is null from card), 'сначала общий отзыв');
 select pg_temp.ok((select c -> 'notes' -> 1 ->> 'note' = 'Грязный коврик'
@@ -121,8 +124,13 @@ select pg_temp.ok((select c -> 'notes' -> 1 ->> 'note' = 'Грязный ков�
   'примечание с фото');
 select pg_temp.ok((select c -> 'notes' -> 2 ->> 'note' is null
   and jsonb_array_length(c -> 'notes' -> 2 -> 'photos') = 1 from card), 'фото без примечания');
-select pg_temp.ok((select c -> 'notes' -> 3 ->> 'note' = 'Меню через 7 минут'
-  and c -> 'notes' -> 3 ->> 'waiter_name' = 'эрмек' from card), 'прошлый период ниже');
+select pg_temp.ok((select c -> 'notes' -> 3 ->> 'note' is null
+  and c -> 'notes' -> 3 ->> 'question' is null and c -> 'notes' -> 3 ->> 'question_id' is null
+  and jsonb_array_length(c -> 'notes' -> 3 -> 'photos') = 1
+  and c -> 'notes' -> 3 -> 'photos' -> 0 ->> 'storage_path' = 'test/visit.jpg' from card),
+  'фото визита без вопроса — после вопросов визита');
+select pg_temp.ok((select c -> 'notes' -> 4 ->> 'note' = 'Меню через 7 минут'
+  and c -> 'notes' -> 4 ->> 'waiter_name' = 'эрмек' from card), 'прошлый период ниже');
 
 -- Официанты: регистр и пробелы не делят одного человека на двоих.
 select pg_temp.ok((select jsonb_array_length(c -> 'waiters') = 1
