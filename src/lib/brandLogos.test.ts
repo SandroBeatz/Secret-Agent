@@ -163,6 +163,47 @@ describe('сохранение бренда с логотипом', () => {
     expect(ops()).not.toContain('brand-logos.remove')
   })
 
+  it('новый бренд не сохранился — загруженный для него файл удаляется', async () => {
+    db.brands = { data: null, error: { code: '23505', message: 'duplicate key' } }
+    expect(await saveBrand(null, values, { kind: 'replace', file: png })).toBe('duplicate')
+    const uploaded = db.calls[0]!.args[0]
+    const removed = db.calls.filter((c) => c.op === 'brand-logos.remove').map((c) => c.args[0])
+    expect(removed).toEqual([[uploaded]])
+  })
+
+  it('удалить логотип, но запись не сохранилась — файл остаётся: бренд всё ещё на него ссылается', async () => {
+    db.brands = { data: null, error: { code: '42501', message: 'row-level security' } }
+    expect(await saveBrand({ id: 'b1', logo_path: 'b1/old.png' }, values, { kind: 'remove' })).toBe(
+      'forbidden',
+    )
+    expect(ops()).not.toContain('brand-logos.remove')
+  })
+
+  it('запись пропала до сохранения (0 строк) — новый файл удаляется, старый остаётся', async () => {
+    db.brands = { data: [], error: null }
+    const result = await saveBrand({ id: 'b1', logo_path: 'b1/old.png' }, values, {
+      kind: 'replace',
+      file: png,
+    })
+    expect(result).not.toBeNull()
+    const removed = db.calls.filter((c) => c.op === 'brand-logos.remove').map((c) => c.args[0])
+    expect(removed).toEqual([[db.calls[0]!.args[0]]])
+  })
+
+  it('JPEG — путь .jpg и тип image/jpeg', async () => {
+    const jpg = { blob: new Blob(['jpg'], { type: 'image/jpeg' }), ext: 'jpg' as const }
+    await saveBrand({ id: 'b1', logo_path: null }, values, { kind: 'replace', file: jpg })
+    expect(db.calls[0]!.args[0]).toMatch(/^b1\/[0-9a-f-]{36}\.jpg$/)
+    expect(db.calls[0]!.args[2]).toEqual({ contentType: 'image/jpeg', upsert: false })
+  })
+
+  it('две замены подряд — два разных пути: старый кэш браузера не мешает', async () => {
+    await saveBrand({ id: 'b1', logo_path: null }, values, { kind: 'replace', file: png })
+    await saveBrand({ id: 'b1', logo_path: null }, values, { kind: 'replace', file: png })
+    const paths = db.calls.filter((c) => c.op === 'brand-logos.upload').map((c) => c.args[0])
+    expect(new Set(paths).size).toBe(2)
+  })
+
   it('удалить бренд: и файл логотипа; бренд не удалился — файл остаётся', async () => {
     expect(await deleteBrand({ id: 'b1', logo_path: 'b1/old.png' })).toBeNull()
     expect(db.calls.at(-1)).toEqual({ op: 'brand-logos.remove', args: [['b1/old.png']] })

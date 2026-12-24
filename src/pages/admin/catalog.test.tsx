@@ -820,6 +820,90 @@ describe('справочники: логотип бренда', () => {
     )
   })
 
+  it('замена логотипа: превью — новый файл, сохраняется замена старого', async () => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Нават')
+    await shown(dialog)
+    const before = within(dialog).getByRole('img', { name: c.field.logoAlt }).getAttribute('src')
+    const file = png(20)
+    await user.upload(fileInput(dialog), file)
+    // Превью показывает выбранный файл, а не сохранённый.
+    await waitFor(() => {
+      const src = within(dialog).getByRole('img', { name: c.field.logoAlt }).getAttribute('src')
+      expect(src).not.toBe(before)
+      const made = vi.mocked(URL.createObjectURL).mock
+      expect(made.calls.at(-1)?.[0]).toBe(file)
+      expect(src).toBe(made.results.at(-1)?.value)
+    })
+    expect(within(dialog).getByRole('button', { name: c.field.logoReplace })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b2', logo_path: 'b2/old.png' }),
+        expect.objectContaining({ name: 'Нават' }),
+        { kind: 'replace', file: { blob: file, ext: 'png' } },
+      ),
+    )
+  })
+
+  it('сохранение не удалось — окно открыто, ошибка видна, выбранный логотип не потерян', async () => {
+    api.saveBrand.mockResolvedValueOnce('forbidden')
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    const file = png()
+    await user.upload(fileInput(dialog), file)
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    expect(await within(dialog).findByText(c.errors.forbidden)).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    await shown(dialog)
+    // Повтор отправляет тот же файл; удачно — окно закрывается.
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.saveBrand).toHaveBeenCalledTimes(2)
+    expect(api.saveBrand.mock.calls[1]![2]).toEqual({
+      kind: 'replace',
+      file: { blob: file, ext: 'png' },
+    })
+  })
+
+  it('выбрали файл и передумали: у бренда без логотипа сохраняется «без изменений»', async () => {
+    open('/admin/locations?tab=brands')
+    const { user, dialog } = await editDialog('Капито')
+    await user.upload(fileInput(dialog), png())
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.field.logoRemove }))
+    expect(within(dialog).getByText(c.field.logoNone)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b1', logo_path: null }),
+        expect.anything(),
+        { kind: 'keep' },
+      ),
+    )
+  })
+
+  it('новый бренд сразу с логотипом', async () => {
+    open('/admin/locations?tab=brands')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: c.add.brands }))
+    const dialog = await screen.findByRole('dialog', { name: c.add.brands })
+    expect(within(dialog).getByText(c.field.logoNone)).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText(c.field.name), 'Скайберри')
+    const file = png()
+    await user.upload(fileInput(dialog), file)
+    await shown(dialog)
+    await user.click(within(dialog).getByRole('button', { name: c.save }))
+    await waitFor(() =>
+      expect(api.saveBrand).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ name: 'Скайберри' }),
+        { kind: 'replace', file: { blob: file, ext: 'png' } },
+      ),
+    )
+  })
+
   it('удалить бренд — вместе с логотипом', async () => {
     withCatalog((data) => {
       data.locations = data.locations.filter((l) => l.brand_id !== 'b2')

@@ -211,5 +211,135 @@ select pg_temp.fails($q$select public.brand_logo_readable('b0000000-0000-0000-00
   '42501', 'anon не вызывает brand_logo_readable');
 reset role;
 
+-- ─── Запись файлов строками, а не текстом политик ───────────────────────────
+-- Каждой роли, кроме админа сети, замена (update) и удаление (delete) файла не дают ни строки,
+-- а загрузка — отказ. Админу сети — да. Перед проверкой включаем управляющего обратно.
+update public.profiles set status = 'active' where id = '50000000-0000-0000-0000-000000000001';
+
+-- Админ города Оша: чужой город для отчётов Бишкека, бренды те же.
+insert into auth.users (id, email) values
+  ('60000000-0000-0000-0000-000000000002', 'city.osh@example.com'),
+  ('50000000-0000-0000-0000-000000000003', 'osh-manager@example.com');
+insert into public.profiles (id, role, full_name, email, city_id) values
+  ('60000000-0000-0000-0000-000000000002', 'city_admin', 'Админ Оша', 'city.osh@example.com',
+   'c0000000-0000-0000-0000-000000000002');
+insert into public.profiles (id, role, full_name, email) values
+  ('50000000-0000-0000-0000-000000000003', 'manager', 'Управляющий Навата в Оше', 'osh-manager@example.com');
+insert into public.manager_locations values
+  ('50000000-0000-0000-0000-000000000003', '10c00000-0000-0000-0000-000000000004');
+
+create temp table outsiders on commit drop as select * from (values
+  ('60000000-0000-0000-0000-000000000001'::uuid, 'админ Бишкека'),
+  ('60000000-0000-0000-0000-000000000002'::uuid, 'админ Оша'),
+  ('50000000-0000-0000-0000-000000000001'::uuid, 'управляющий Навата'),
+  ('50000000-0000-0000-0000-000000000003'::uuid, 'управляющий Навата в Оше'),
+  ('20000000-0000-0000-0000-000000000001'::uuid, 'куратор Бишкека'),
+  ('20000000-0000-0000-0000-000000000002'::uuid, 'второй куратор Бишкека'),
+  ('20000000-0000-0000-0000-000000000003'::uuid, 'куратор Оша'),
+  ('30000000-0000-0000-0000-000000000001'::uuid, 'агент')) v (id, who);
+
+do $$
+declare
+  u record;
+begin
+  for u in select * from outsiders loop
+    perform set_config('request.jwt.claim.sub', u.id::text, true);
+    set local role authenticated;
+    perform pg_temp.ok(pg_temp.rows($q$update storage.objects set name = name
+      where bucket_id = 'brand-logos'$q$) = 0, u.who || ': файл логотипа не заменяет');
+    perform pg_temp.ok(pg_temp.rows($q$delete from storage.objects
+      where bucket_id = 'brand-logos'$q$) = 0, u.who || ': файл логотипа не удаляет');
+    perform pg_temp.fails($q$insert into storage.objects (bucket_id, name)
+      values ('brand-logos', 'b0000000-0000-0000-0000-000000000001/evil.png')$q$, '42501',
+      u.who || ': логотип не загружает');
+    perform pg_temp.ok(pg_temp.rows($q$update public.brands set logo_path = null$q$) = 0,
+      u.who || ': логотип бренда в справочнике не меняет');
+    reset role;
+  end loop;
+end $$;
+select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'brand-logos') = 3
+  and (select logo_path from public.brands where id = 'b0000000-0000-0000-0000-000000000001')
+      = 'b0000000-0000-0000-0000-000000000001/navat.png',
+  'после попыток посторонних файлы и пути на месте');
+
+-- Админ Оша: логотипы видит (бренды общие), а логотип отчёта Бишкека — нет, Оша — да.
+set local role authenticated;
+set local request.jwt.claim.sub = '60000000-0000-0000-0000-000000000002';
+select pg_temp.ok(cardinality(pg_temp.files()) = 3, 'админ Оша видит логотипы брендов');
+select pg_temp.ok(pg_temp.logo('navat_sent') is null and pg_temp.logo('kapito') is null,
+  'админ Оша: логотип отчёта Бишкека — null');
+select pg_temp.ok(pg_temp.logo('navat_osh') = 'b0000000-0000-0000-0000-000000000001/navat.png',
+  'админ Оша: логотип отчёта своего города');
+reset role;
+
+-- Управляющий Навата в Оше: файл бренда Навата видит, но логотип — только по своему отчёту.
+set local role authenticated;
+set local request.jwt.claim.sub = '50000000-0000-0000-0000-000000000003';
+select pg_temp.ok(pg_temp.files() = array['b0000000-0000-0000-0000-000000000001/navat.png'],
+  'управляющий Навата в Оше видит логотип своего бренда и только его');
+select pg_temp.ok(pg_temp.logo('navat_osh') = 'b0000000-0000-0000-0000-000000000001/navat.png',
+  'управляющий Оша: логотип своего отправленного отчёта');
+select pg_temp.ok(pg_temp.logo('navat_sent') is null,
+  'управляющий Оша: отчёт Бишкека того же бренда — null');
+reset role;
+
+-- Без входа: файлов не видно, загрузить нельзя.
+set local role anon;
+select pg_temp.ok(pg_temp.rows($q$select 1 from storage.objects where bucket_id = 'brand-logos'$q$) = 0,
+  'без входа логотипов не видно');
+select pg_temp.fails($q$insert into storage.objects (bucket_id, name)
+  values ('brand-logos', 'b0000000-0000-0000-0000-000000000001/anon.png')$q$, '42501',
+  'без входа логотип не загружается');
+select pg_temp.ok(pg_temp.rows($q$delete from storage.objects where bucket_id = 'brand-logos'$q$) = 0,
+  'без входа логотип не удаляется');
+reset role;
+
+-- ─── Админ сети: замена и удаление; логотип текущий и в отправленном отчёте ──
+
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.ok(pg_temp.rows($q$insert into storage.objects (bucket_id, name)
+  values ('brand-logos', 'b0000000-0000-0000-0000-000000000001/navat-2.png')$q$) = 1,
+  'админ загружает новый логотип Навата');
+select pg_temp.ok(pg_temp.rows($q$update public.brands
+  set logo_path = 'b0000000-0000-0000-0000-000000000001/navat-2.png'
+  where id = 'b0000000-0000-0000-0000-000000000001'$q$) = 1, 'админ меняет путь логотипа');
+select pg_temp.ok(pg_temp.rows($q$delete from storage.objects where bucket_id = 'brand-logos'
+  and name = 'b0000000-0000-0000-0000-000000000001/navat.png'$q$) = 1, 'админ удаляет старый файл');
+select pg_temp.ok(pg_temp.logo('navat_sent') = 'b0000000-0000-0000-0000-000000000001/navat-2.png',
+  'в уже отправленном отчёте — новый логотип (оформление, а не снимок)');
+select pg_temp.ok(pg_temp.rows($q$update storage.objects set name = name
+  where bucket_id = 'brand-logos' and name like 'b0000000-0000-0000-0000-000000000003/%'$q$) = 1,
+  'админ заменяет файл');
+select pg_temp.ok(pg_temp.rows($q$update public.brands set logo_path = null
+  where id = 'b0000000-0000-0000-0000-000000000001'$q$) = 1, 'админ убирает логотип у бренда');
+select pg_temp.ok(pg_temp.logo('navat_sent') is null and pg_temp.logo('navat_osh') is null,
+  'логотип убран — в отчётах null, название текстом');
+reset role;
+
+-- Управляющий видит только что загруженный файл своего бренда — по папке, а не по logo_path.
+set local role authenticated;
+set local request.jwt.claim.sub = '50000000-0000-0000-0000-000000000001';
+select pg_temp.ok(pg_temp.files() = array['b0000000-0000-0000-0000-000000000001/navat-2.png'],
+  'управляющий Навата видит новый файл Навата, старого уже нет');
+select pg_temp.ok(pg_temp.logo('navat_sent') is null, 'управляющему после удаления логотипа — null');
+reset role;
+
+-- Новый бренд с логотипом: файл в папке ещё не созданного бренда (id задаёт клиент), потом
+-- строка; удаление бренда без локаций уходит, файл клиент удаляет отдельно.
+set local role authenticated;
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select pg_temp.ok(pg_temp.rows($q$insert into storage.objects (bucket_id, name)
+  values ('brand-logos', 'b0000000-0000-0000-0000-0000000000aa/new.png')$q$) = 1,
+  'файл нового бренда загружается до записи бренда');
+select pg_temp.ok(pg_temp.rows($q$insert into public.brands (id, name, check_limit, logo_path)
+  values ('b0000000-0000-0000-0000-0000000000aa', 'Новый бренд', 2000,
+          'b0000000-0000-0000-0000-0000000000aa/new.png')$q$) = 1, 'новый бренд сразу с логотипом');
+select pg_temp.ok(pg_temp.rows($q$delete from public.brands
+  where id = 'b0000000-0000-0000-0000-0000000000aa'$q$) = 1, 'бренд с логотипом удаляется');
+select pg_temp.ok(pg_temp.rows($q$delete from storage.objects where bucket_id = 'brand-logos'
+  and name = 'b0000000-0000-0000-0000-0000000000aa/new.png'$q$) = 1, 'и его файл удаляется');
+reset role;
+
 rollback;
 \echo 'brand_logos tests: ok'
