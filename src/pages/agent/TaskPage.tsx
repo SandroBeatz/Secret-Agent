@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { Icon } from '../../components/Icon'
@@ -80,9 +81,7 @@ export function TaskPage() {
     <>
       <title>{`${task ? task.brand_name : t('nav.tasks')} · ${t('app.name')}`}</title>
       <header className="page-header">
-        <Link className="round-link" to="/agent" aria-label={t('agentTasks.detail.back')}>
-          <Icon name="back" />
-        </Link>
+        <BackLink to="/agent" label={t('agentTasks.detail.back')} />
         <div className="page-title">
           {!task && load.state === 'loading' && (
             <p className="muted">

@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useBlocker } from 'react-router'
+import { useBlocker } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
@@ -259,11 +260,7 @@ export function PlanPage() {
     <>
       <title>{`${t('nav.plan')} · ${t('app.name')}`}</title>
       <header className="page-header">
-        {phone && (
-          <Link className="round-link" to="/admin/more" aria-label={t('nav.back')}>
-            <Icon name="back" />
-          </Link>
-        )}
+        {phone && <BackLink to="/admin/more" label={t('nav.toMore')} mobileOnly />}
         <div className="page-title">
           <p className="muted">{t(which === 'next' ? 'plan.next' : 'plan.current')}</p>
           <h1 id="plan-title" tabIndex={-1}>

@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { sectionHref, type Role } from '../../app/nav'
 import type { PushRole } from '../../lib/pushRules'
+import { BackLink } from '../../components/BackLink'
 import { Button } from '../../components/Button'
-import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
 import { SignOutButton } from '../../components/SignOutButton'
 import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
@@ -47,9 +46,7 @@ export function SettingsPage({ role }: { role: Role }) {
       <header className="page-header">
         {/* У админа настройки открываются из «Ещё». */}
         {role === 'admin' && (
-          <Link className="round-link" to={sectionHref(role, 'more')} aria-label={t('nav.back')}>
-            <Icon name="back" />
-          </Link>
+          <BackLink to={sectionHref(role, 'more')} label={t('nav.toMore')} mobileOnly />
         )}
         <div className="page-title">
           <p className="muted">{t(`roles.${shownRole}`)}</p>

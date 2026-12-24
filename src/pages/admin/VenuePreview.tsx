@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Skeleton, SkeletonLines } from '../../components/Skeleton'
 import { formatDelta, formatPercent, formatsFor } from '../../lib/format'
 import {
   isVisitPhotos,
@@ -199,6 +200,67 @@ export function VenuePreview({
           <p className="venue-paper-pre">{report.recommendations}</p>
         </section>
       )}
+    </article>
+  )
+}
+
+/**
+ * Заготовка листа, пока отчёт загружается: шапка, итог, категории и резюме на своих местах.
+ * Кладётся внутрь SkeletonRegion.
+ */
+export function VenuePreviewSkeleton() {
+  return (
+    <article className="venue-paper">
+      <header className="venue-paper-top">
+        <Skeleton shape="block" width={96} height={32} />
+        <p className="venue-paper-kicker">
+          <Skeleton width={140} />
+        </p>
+      </header>
+      <div className="venue-paper-head">
+        <div>
+          <h2>
+            <Skeleton width={240} />
+          </h2>
+          <p className="venue-paper-muted">
+            <Skeleton width={180} />
+          </p>
+        </div>
+        <div className="venue-paper-score">
+          <p className="venue-paper-percent">
+            <Skeleton width={90} />
+          </p>
+          {/* Сравнение с прошлым месяцем и брендом: в узкой колонке справа — две строки,
+              на телефоне колонка во всю ширину — одна. */}
+          <p className="venue-paper-muted">
+            <span className="skeleton-line">
+              <Skeleton width={150} />
+            </span>
+            <span className="skeleton-line venue-paper-wide-line">
+              <Skeleton width={110} />
+            </span>
+          </p>
+        </div>
+      </div>
+      <div className="venue-paper-bars">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="venue-paper-bar">
+            <p>
+              <Skeleton width="60%" />
+              <Skeleton width={36} />
+            </p>
+            <span className="venue-paper-track" />
+          </div>
+        ))}
+      </div>
+      <section className="venue-paper-summary">
+        <h3>
+          <Skeleton width={70} />
+        </h3>
+        <p>
+          <SkeletonLines widths={['95%', '85%', '50%']} />
+        </p>
+      </section>
     </article>
   )
 }

@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { sectionHref, type Role, type Section } from '../app/nav'
-import { Icon } from '../components/Icon'
+import { BackLink } from '../components/BackLink'
 
 /** Заглушка раздела. Настоящие экраны заменяют её по одному в router.tsx. */
 export function SectionPage({ role, section }: { role: Role; section: Section }) {
@@ -14,9 +13,11 @@ export function SectionPage({ role, section }: { role: Role; section: Section })
       <title>{`${title} · ${t('app.name')}`}</title>
       <header className="page-header">
         {parent !== null && (
-          <Link className="round-link" to={sectionHref(role, parent)} aria-label={t('nav.back')}>
-            <Icon name="back" />
-          </Link>
+          <BackLink
+            to={sectionHref(role, parent)}
+            label={t(parent ? 'nav.toMore' : 'nav.home')}
+            mobileOnly
+          />
         )}
         <div className="page-title">
           <p className="muted">{t(`roles.${role}`)}</p>

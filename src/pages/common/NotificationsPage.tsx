@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { sectionHref } from '../../app/nav'
 import type { PushRole } from '../../lib/pushRules'
+import { BackLink } from '../../components/BackLink'
 import { Button } from '../../components/Button'
-import { Icon } from '../../components/Icon'
 import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
 import { EmptyState, ErrorState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
@@ -113,9 +113,7 @@ export function NotificationsPage({ role }: { role: PushRole }) {
       <header className="page-header">
         {/* На телефоне колокольчик открывается сверху, вкладки у него нет: нужен путь назад. */}
         {role !== 'agent' && (
-          <Link className="round-link" to={sectionHref(role, '')} aria-label={t('nav.back')}>
-            <Icon name="back" />
-          </Link>
+          <BackLink to={sectionHref(role, '')} label={t('nav.home')} mobileOnly />
         )}
         <div className="page-title">
           <p className="muted">{t(`roles.${shownRole}`)}</p>

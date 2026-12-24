@@ -170,6 +170,11 @@ a {
   color: var(--ink);
 }
 
+/* Кнопка «назад» подстраницы (BackLink): видна на любом экране, у всех ролей. */
+.round-link.back-link {
+  display: flex;
+}
+
 .tabbar {
   position: fixed;
   right: 16px;
@@ -819,6 +824,17 @@ a {
   list-style: none;
 }
 
+/* Длинное правило («Время по отметкам: от … до …») переносится, а не тянет экран вбок. */
+.q-rules li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.q-rules .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .q-questions {
   display: flex;
   flex-direction: column;
@@ -867,6 +883,11 @@ a {
 @media (max-width: 767px) {
   .page-actions {
     flex-basis: 100%;
+  }
+
+  /* Заголовок рядом с кнопкой «назад» занимает остаток строки, а не уходит под неё. */
+  .page-header .round-link + .page-title {
+    flex-basis: 0;
   }
 }
 
@@ -3759,8 +3780,11 @@ button.text-link {
   padding: 28px;
 }
 
-/* Бумага: светлая в обеих темах, как будущий PDF. */
+/* Бумага: светлая в обеих темах, как будущий PDF. Ширина не зависит от длины текста. */
 .venue-paper {
+  width: 100%;
+  --skeleton: var(--paper-skeleton);
+  --skeleton-shine: var(--paper-skeleton-shine);
   max-width: 620px;
   margin: 0 auto;
   padding: 40px;
@@ -3965,6 +3989,10 @@ button.text-link {
 @media (max-width: 640px) {
   .venue-preview {
     padding: 12px;
+  }
+
+  .venue-paper-wide-line {
+    display: none;
   }
 
   .venue-paper {

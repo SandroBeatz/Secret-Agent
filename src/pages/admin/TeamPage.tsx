@@ -1,12 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { SelectField, TextField } from '../../components/Field'
-import { Icon } from '../../components/Icon'
 import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
 import { EmptyState, ErrorState } from '../../components/States'
 import { PersonListSkeleton } from '../team/PersonSkeleton'
@@ -100,11 +99,7 @@ export function TeamPage() {
     <>
       <title>{`${t('nav.team')} · ${t('app.name')}`}</title>
       <header className="page-header">
-        {phone && (
-          <Link className="round-link" to="/admin/more" aria-label={t('nav.back')}>
-            <Icon name="back" />
-          </Link>
-        )}
+        {phone && <BackLink to="/admin/more" label={t('nav.toMore')} mobileOnly />}
         <div className="page-title">
           <p className="muted">{t('team.eyebrow')}</p>
           <h1>{t('nav.team')}</h1>

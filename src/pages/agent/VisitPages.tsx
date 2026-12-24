@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { TextAreaField, TextField } from '../../components/Field'
@@ -56,9 +57,7 @@ export function VisitHeader({
   return (
     <>
       <header className="page-header visit-header">
-        <Link className="round-link" to={back} aria-label={t('visit.back')}>
-          <Icon name="back" />
-        </Link>
+        <BackLink to={back} label={t('visit.back')} />
         <div className="page-title">
           {visit && (
             <p className="muted">

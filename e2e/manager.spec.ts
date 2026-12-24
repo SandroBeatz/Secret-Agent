@@ -176,3 +176,28 @@ test('админ приглашает управляющего с заведен
   })
   expect((calls[0]!.location_ids as string[]).length).toBe(1)
 })
+
+test('управляющий: скелетон отчёта на месте листа, данные встают туда же', async ({ page }) => {
+  await signInAs(page, 'manager')
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/rest/v1/rpc/manager_report', async (route) => {
+    await gate
+    await json(route, REPORT)
+  })
+  await page.goto('/manager/reports/r2')
+  await expect(page.locator('[data-skeleton]')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'К отчётам' })).toBeVisible()
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  const selectors = ['.page-title h1', '.venue-paper', '.venue-paper-head', '.venue-paper-bars']
+  const box = (s: string) => page.locator(s).first().boundingBox()
+  const before = await Promise.all(selectors.map(box))
+  release()
+  await expect(page.getByRole('button', { name: 'Скачать PDF' })).toBeVisible()
+  await expect(page.locator('[data-skeleton]')).toHaveCount(0)
+  const after = await Promise.all(selectors.map(box))
+  selectors.forEach((s, i) => {
+    expect(Math.abs(after[i]!.x - before[i]!.x), `${s}: x`).toBeLessThanOrEqual(4)
+    expect(Math.abs(after[i]!.y - before[i]!.y), `${s}: y`).toBeLessThanOrEqual(4)
+  })
+})

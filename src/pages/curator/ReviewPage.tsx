@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button, ButtonLink } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
-import { Icon } from '../../components/Icon'
 import { CheckField, TextAreaField } from '../../components/Field'
 import { Segmented } from '../../components/Segmented'
 import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
@@ -66,6 +66,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
   const fromCard = from?.startsWith(`/${role}/locations/`) ? from : null
   const back =
     fromCard ?? `/${role}/review${searchParams.get('tab') ? `?tab=${searchParams.get('tab')}` : ''}`
+  const backLabel = t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
   const request = useRef(crypto.randomUUID())
@@ -143,10 +144,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
     return (
       <>
         <header className="page-header review-header">
-          <Link className="review-back" to={back}>
-            <Icon name="back" size={18} />
-            {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
-          </Link>
+          <BackLink to={back} label={backLabel} />
           <div className="page-title">
             <p className="muted">
               <Skeleton width={260} />
@@ -168,22 +166,26 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
     )
   if (load.state === 'error')
     return (
-      <section className="card stack-tight">
-        <h1 className="visually-hidden">{t('nav.review')}</h1>
-        <ErrorState
-          text={t(
-            load.error === 'network'
-              ? 'reviewReport.errors.network'
-              : load.error === 'not_found' || load.error === 'forbidden'
-                ? 'reviewReport.errors.notFound'
-                : 'reviewReport.errors.load',
-          )}
-          onRetry={() => void query.refetch()}
-        />
-        <ButtonLink variant="light" to={back}>
-          {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
-        </ButtonLink>
-      </section>
+      <>
+        <header className="page-header">
+          <BackLink to={back} label={backLabel} />
+          <div className="page-title">
+            <h1>{t('nav.review')}</h1>
+          </div>
+        </header>
+        <section className="card stack-tight">
+          <ErrorState
+            text={t(
+              load.error === 'network'
+                ? 'reviewReport.errors.network'
+                : load.error === 'not_found' || load.error === 'forbidden'
+                  ? 'reviewReport.errors.notFound'
+                  : 'reviewReport.errors.load',
+            )}
+            onRetry={() => void query.refetch()}
+          />
+        </section>
+      </>
     )
 
   const review = load.data
@@ -196,10 +198,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
     <>
       <title>{`${task.brand_name} · ${task.address} · ${t('app.name')}`}</title>
       <header className="page-header review-header">
-        <Link className="review-back" to={back}>
-          <Icon name="back" size={18} />
-          {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
-        </Link>
+        <BackLink to={back} label={backLabel} />
         <div className="page-title">
           <p className="muted">
             {admin && task.curator_approved_at
@@ -272,8 +271,8 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
         </div>
       </div>
 
-      <ButtonLink variant="light" to={back}>
-        {t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')}
+      <ButtonLink variant="light" to={back} replace>
+        {backLabel}
       </ButtonLink>
       {/* Место под закреплённые кнопки решения на телефоне. */}
       {canAct && <div className="review-end" aria-hidden="true" />}

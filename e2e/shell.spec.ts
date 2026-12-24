@@ -52,7 +52,7 @@ test('админ входит и доходит до опросников чер
 
   if (info.project.name === 'phone') {
     await expect(menu.getByRole('link', { name: 'Ещё' })).toHaveAttribute('aria-current', 'true')
-    await page.getByRole('link', { name: 'Назад' }).click()
+    await page.getByRole('link', { name: 'К разделу «Ещё»' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Ещё' })).toBeVisible()
   }
 })

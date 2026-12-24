@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
+import { BackLink } from '../../components/BackLink'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
-import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/Field'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import {
   loadCatalog,
@@ -95,9 +96,7 @@ export function CatalogPage() {
     <>
       <title>{`${title} · ${t('app.name')}`}</title>
       <header className="page-header">
-        <Link className="round-link" to="/admin/more" aria-label={t('nav.back')}>
-          <Icon name="back" />
-        </Link>
+        <BackLink to="/admin/more" label={t('nav.toMore')} mobileOnly />
         <div className="page-title">
           <p className="muted">{t('catalog.eyebrow')}</p>
           <h1>{title}</h1>
@@ -106,6 +105,9 @@ export function CatalogPage() {
           <Button onClick={() => open({ table: tab, record: null } as Editing)}>
             {t(`catalog.add.${tab}`)}
           </Button>
+        )}
+        {!phone && load.state === 'loading' && (
+          <Skeleton shape="box" className="btn btn-md" width={180} />
         )}
       </header>
       <Tabs
@@ -121,7 +123,7 @@ export function CatalogPage() {
         onChange={(id) => setParams(id === 'locations' ? {} : { tab: id }, { replace: true })}
       >
         {phone && <p className="inset muted catalog-note">{t('catalog.readOnly')}</p>}
-        {load.state === 'loading' && <LoadingState />}
+        {load.state === 'loading' && <CatalogSkeleton table={tab} phone={phone} />}
         {load.state === 'error' && (
           <section className="card">
             <ErrorState
@@ -232,6 +234,129 @@ function CardList({ label, cards }: { label: string; cards: Card[] }) {
 }
 
 const ORDER = { numeric: true } as const
+
+/** Столбцы таблиц справочника для скелетона: подпись, число ли, ширина плашки в ячейке. */
+const SKELETON_COLUMNS: Record<CatalogTable, [string, boolean, number | string][]> = {
+  locations: [
+    ['location', false, 180],
+    ['city', false, 70],
+    ['curator', false, 110],
+    ['questionnaire', false, 130],
+    ['limit', true, 70],
+    ['status', false, 0],
+  ],
+  brands: [
+    ['brand', false, 90],
+    ['questionnaire', false, 130],
+    ['limit', true, 70],
+    ['requirements', false, '70%'],
+    ['locations', true, 20],
+  ],
+  cities: [
+    ['city', false, 90],
+    ['locations', true, 20],
+    ['curators', false, '50%'],
+    ['agents', true, 20],
+  ],
+  categories: [
+    ['code', false, 0],
+    ['name', false, 120],
+    ['description', false, '70%'],
+    ['questions', true, 20],
+    ['status', false, 0],
+  ],
+}
+
+/** Строк у карточек на телефоне — как в CardList каждой вкладки. */
+const SKELETON_CARD_LINES: Record<CatalogTable, number> = {
+  locations: 2,
+  brands: 4,
+  cities: 2,
+  categories: 2,
+}
+
+/**
+ * Первая загрузка справочника: таблица выбранной вкладки (на телефоне — карточки) с теми же
+ * столбцами и отступами, строки — плашками. Ширина 0 — плашка метки (статус, код).
+ */
+function CatalogSkeleton({ table, phone }: { table: CatalogTable; phone: boolean }) {
+  const { t } = useTranslation()
+  const rows = [0, 1, 2, 3, 4]
+  const badge = table === 'locations' || table === 'categories'
+  const search = table === 'locations' && (
+    <div className="field catalog-search">
+      <label>{t('catalog.search')}</label>
+      <Skeleton shape="box" className="input" />
+    </div>
+  )
+  const cards = (
+    <ul className="catalog-cards">
+      {rows.map((i) => (
+        <li key={i}>
+          <div className="catalog-card-head">
+            <strong>
+              <Skeleton width={i % 2 ? 150 : 190} />
+            </strong>
+            {badge && <Skeleton shape="box" className="badge" width={80} />}
+          </div>
+          {Array.from({ length: SKELETON_CARD_LINES[table] }, (_, line) => (
+            <p key={line} className="muted">
+              <Skeleton width={line % 2 ? '55%' : '75%'} />
+            </p>
+          ))}
+        </li>
+      ))}
+    </ul>
+  )
+  if (phone) {
+    return table === 'locations' ? (
+      <SkeletonRegion as="section" className="card">
+        {search}
+        {cards}
+      </SkeletonRegion>
+    ) : (
+      <SkeletonRegion>{cards}</SkeletonRegion>
+    )
+  }
+  const columns = SKELETON_COLUMNS[table]
+  return (
+    <SkeletonRegion as="section" className="card">
+      {search}
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              {columns.map(([key, num]) => (
+                <th key={key} scope="col" className={num ? 'num' : undefined}>
+                  {t(`catalog.col.${key as 'city'}`)}
+                </th>
+              ))}
+              <th scope="col" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((i) => (
+              <tr key={i}>
+                {columns.map(([key, num, width]) => (
+                  <td key={key} className={num ? 'num' : undefined}>
+                    {width === 0 ? (
+                      <Skeleton shape="box" className="badge" width={key === 'code' ? 40 : 80} />
+                    ) : (
+                      <Skeleton width={width} />
+                    )}
+                  </td>
+                ))}
+                <td className="num">
+                  <Skeleton shape="box" className="btn btn-sm" width={92} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </SkeletonRegion>
+  )
+}
 
 function Empty({ table }: { table: CatalogTable }) {
   const { t } = useTranslation()

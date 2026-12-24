@@ -161,6 +161,12 @@ function build(language: FormatLanguage) {
     formatDate: (value: Date | string) => d.date(new Date(value)),
     /** «15 февраля в 19:30» по времени Бишкека. */
     formatDateTime: (value: Date | string) => d.dateTime(new Date(value)),
+    /** Коротко с годом, где места мало: «01.12.2026» по времени Бишкека. */
+    formatDateNumeric: (value: Date | string) => {
+      const p = partsOf(new Date(value))
+      const two = (n: number) => String(n).padStart(2, '0')
+      return `${two(p.day)}.${two(p.month + 1)}.${p.year}`
+    },
     /** «2 000 сом» с неразрывными пробелами. */
     formatMoney: (som: number) => `${number.format(som)}\u00a0сом`,
     /** Число с неразрывными пробелами: «6 500». */
@@ -222,6 +228,11 @@ export function formatsFor(language: FormatLanguage = current): Formats {
 /** «15 февраля 2026 г.» по времени Бишкека, в каком бы поясе ни был телефон. */
 export function formatDate(value: Date | string): string {
   return formatsFor().formatDate(value)
+}
+
+/** Коротко с годом, где места мало: «01.12.2026» по времени Бишкека. */
+export function formatDateNumeric(value: Date | string): string {
+  return formatsFor().formatDateNumeric(value)
 }
 
 /** «15 февраля в 19:30» по времени Бишкека. */

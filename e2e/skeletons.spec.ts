@@ -102,3 +102,41 @@ test('дашборд: показатели остаются на месте', as
     SHIFT,
   )
 })
+
+for (const tab of ['locations', 'brands'] as const) {
+  test(`справочник (${tab}): таблица или карточки на своём месте`, async ({ page, isMobile }) => {
+    await signInAs(page, 'admin')
+    const release = await holdData(page)
+    await page.goto(tab === 'locations' ? '/admin/locations' : '/admin/locations?tab=brands')
+    await expect(page.locator('[data-skeleton]')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    const first = isMobile ? '.catalog-cards li' : '.table tbody tr'
+    const check = await expectStill(page, ['[role="tablist"]', first])
+    release()
+    await check()
+  })
+}
+
+test('конструктор: разделы, вопросы и итоги на своих местах', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'конструктор работает на компьютере')
+  await signInAs(page, 'admin')
+  // Черновик появляется кнопкой «Редактировать», затем конструктор открываем заново.
+  await page.goto('/admin/questionnaires')
+  await page.getByRole('button', { name: 'Редактировать: Нават — основной' }).click()
+  await expect(page.getByLabel('Название раздела')).toHaveValue('Входная группа')
+  const release = await holdData(page)
+  await page.reload()
+  await expect(page.locator('[data-skeleton]')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Все опросники' })).toBeVisible()
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  const check = await expectStill(page, [
+    '.builder-sections',
+    '.builder-main',
+    '.builder-totals',
+    '.q-rows',
+  ])
+  release()
+  await expect(page.getByLabel('Название раздела')).toHaveValue('Входная группа')
+  await check()
+})

@@ -92,7 +92,7 @@ test.describe('команда', () => {
     ).toBeVisible()
     await expect(page.getByText('Бишкек · 2 агента')).toBeVisible()
     if (info.project.name === 'phone') {
-      await page.getByRole('link', { name: 'Назад' }).click()
+      await page.getByRole('link', { name: 'К разделу «Ещё»' }).click()
       await expect(page).toHaveURL(/\/admin\/more$/)
     }
   })

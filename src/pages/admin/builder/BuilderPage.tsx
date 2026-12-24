@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { plain, type Translate } from '../../../i18n'
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
+import { BackLink } from '../../../components/BackLink'
 import { Button, ButtonLink } from '../../../components/Button'
 import { Dialog } from '../../../components/Dialog'
-import { EmptyState, ErrorState, LoadingState } from '../../../components/States'
+import { Skeleton, SkeletonRegion } from '../../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../../components/States'
 import {
   draftMaximums,
   draftReducer,
@@ -117,23 +119,13 @@ export function BuilderPage() {
   }
 
   const title = `${t('questionnaires.builder.sections')} · ${t('app.name')}`
-  const back = (
-    <Link className="text-link" to={questionnairePath(id)}>
-      ← {t('questionnaires.detail.back')}
-    </Link>
-  )
+  // Название опросника ещё не пришло (или не придёт) — назад к списку опросников.
+  const back = <BackLink to="/admin/questionnaires" label={t('questionnaires.detail.back')} />
 
   // Черновик, открытый на экране пошире, не размонтируем: иначе правки на экране сбросятся.
   if (phone && data.state !== 'ready') return <PhoneNotice id={id} />
 
-  if (data.state === 'loading') {
-    return (
-      <>
-        <title>{title}</title>
-        <LoadingState />
-      </>
-    )
-  }
+  if (data.state === 'loading') return <BuilderSkeleton title={title} back={back} />
 
   if (data.state === 'error' || data.state === 'no_draft') {
     const heading =
@@ -146,8 +138,16 @@ export function BuilderPage() {
       <>
         <title>{`${heading} · ${t('app.name')}`}</title>
         <header className="page-header">
+          {data.state === 'no_draft' ? (
+            <BackLink
+              to={questionnairePath(id)}
+              label={t('questionnaires.builder.backTo', { name: data.detail.name })}
+            />
+          ) : (
+            back
+          )}
           <div className="page-title">
-            <p className="muted">{back}</p>
+            <p className="muted">{t('nav.questionnaires')}</p>
             <h1>{heading}</h1>
           </div>
         </header>
@@ -302,12 +302,12 @@ function Builder({
     <>
       <title>{`${detail.name} · ${t('app.name')}`}</title>
       <header className="page-header builder-header">
+        <BackLink
+          to={questionnairePath(detail.id)}
+          label={t('questionnaires.builder.backTo', { name: detail.name })}
+        />
         <div className="page-title">
-          <p className="muted">
-            <Link className="text-link" to={questionnairePath(detail.id)}>
-              ← {detail.name}
-            </Link>
-          </p>
+          <p className="muted">{detail.name}</p>
           <h1 id="builder-title" tabIndex={-1}>
             {t(`${b}.title`, { number: version.number })}
           </h1>
@@ -573,6 +573,91 @@ function SaveState({
   )
 }
 
+/** Первая загрузка: шапка, разделы, вопросы и итоги на тех же местах, что у конструктора. */
+function BuilderSkeleton({ title, back }: { title: string; back: ReactNode }) {
+  const { t } = useTranslation()
+  const b = 'questionnaires.builder'
+  return (
+    <>
+      <title>{title}</title>
+      <header className="page-header builder-header">
+        {back}
+        <div className="page-title">
+          <p className="muted">
+            <Skeleton width={180} />
+          </p>
+          <h1>
+            <span className="visually-hidden">{t(`${b}.sections`)}</span>
+            <Skeleton width={260} />
+          </h1>
+        </div>
+        <div className="row-wrap page-actions" aria-hidden="true">
+          <Skeleton shape="box" className="btn btn-md" width={150} />
+          <Skeleton shape="box" className="btn btn-md" width={220} />
+        </div>
+      </header>
+      <SkeletonRegion className="builder">
+        <div className="card stack builder-sections">
+          <h2>{t(`${b}.sections`)}</h2>
+          <ol className="section-rows">
+            {[0, 1, 2].map((i) => (
+              <li key={i} className="section-row">
+                <span className="drag-handle" />
+                <span className="section-row-button">
+                  <span>
+                    <Skeleton width={i === 0 ? '80%' : '65%'} />
+                  </span>
+                  <Skeleton width={14} />
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="card stack builder-main">
+          <div className="builder-section-head">
+            <span className="builder-section-number">1.</span>
+            {/* Тот же класс, что у поля названия: высота строки и отступы совпадают. */}
+            <span className="builder-section-title">
+              <Skeleton width="50%" />
+            </span>
+            <p className="muted small">
+              <Skeleton width={150} />
+            </p>
+          </div>
+          <ol className="q-rows">
+            {[0, 1, 2, 3].map((i) => (
+              <li key={i} className="q-row">
+                <div className="q-row-head">
+                  <span className="drag-handle" />
+                  <span className="q-row-number">{i + 1}</span>
+                  <Skeleton shape="box" className="badge" width={36} />
+                  <span className="q-row-toggle">
+                    <Skeleton width={i % 2 ? '55%' : '75%'} />
+                  </span>
+                  <span className="muted small q-row-scale">
+                    <Skeleton width={40} />
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="card stack builder-totals">
+          <h2>{t(`${b}.totals`)}</h2>
+          <div className="totals-sum">
+            <span className="muted">{t(`${b}.maximum`)}</span>
+            <Skeleton width={24} />
+          </div>
+          <p className="muted small">
+            <Skeleton width="90%" />
+          </p>
+          <Skeleton shape="box" className="btn btn-md btn-block" />
+        </div>
+      </SkeletonRegion>
+    </>
+  )
+}
+
 /** Конструктор работает на компьютере: на телефоне — ссылка на просмотр. */
 function PhoneNotice({ id }: { id: string }) {
   const { t } = useTranslation()
@@ -580,13 +665,10 @@ function PhoneNotice({ id }: { id: string }) {
     <>
       <title>{`${t('questionnaires.builder.phoneTitle')} · ${t('app.name')}`}</title>
       <header className="page-header">
+        {/* Нижней панели на подстранице нет: назад — отсюда. */}
+        <BackLink to="/admin/questionnaires" label={t('questionnaires.detail.back')} />
         <div className="page-title">
-          {/* Нижней панели на подстранице нет: назад — отсюда. */}
-          <p className="muted">
-            <Link className="text-link" to="/admin/questionnaires">
-              ← {t('questionnaires.detail.back')}
-            </Link>
-          </p>
+          <p className="muted">{t('nav.questionnaires')}</p>
           <h1>{t('questionnaires.builder.phoneTitle')}</h1>
         </div>
       </header>

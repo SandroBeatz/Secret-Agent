@@ -23,7 +23,8 @@ export function MorePage({ role }: { role: Role }) {
           .filter((s) => s.mobile === 'more')
           .map((s) => (
             <li key={s.key}>
-              <Link to={sectionHref(role, s.path)}>
+              {/* Как нижняя панель: раздел сменяет «Ещё», а не добавляет шаг в историю. */}
+              <Link to={sectionHref(role, s.path)} replace>
                 <Icon name={s.icon} />
                 {t(`nav.${s.key}`)}
                 <span className="chevron">
