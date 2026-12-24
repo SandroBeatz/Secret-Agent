@@ -3,15 +3,18 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
+import { Dialog } from '../../components/Dialog'
 import { SelectField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { percentTone } from '../../lib/analytics'
 import { formatMonth, formatPercent } from '../../lib/format'
 import { usePhone } from '../../lib/media'
+import { sendVenueEmail } from '../../lib/venueEmail'
 import {
   generateVenueReports,
   loadVenueMonth,
+  loadVenueReport,
   loadVenueMonths,
   type VenueError,
   type VenueMonth,
@@ -40,6 +43,8 @@ export function VenueReportsPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
+  const [confirmSend, setConfirmSend] = useState(false)
+  const [progress, setProgress] = useState<string | null>(null)
   const latest = useRef(0)
 
   const wanted = params.get('month')
@@ -83,6 +88,39 @@ export function VenueReportsPage() {
     setBusy(null)
     if (r.error) return setNotice({ error: true, text: t(`venueReports.errors.${r.error}`) })
     setNotice({ error: false, text: t('venueReports.generated', { count: r.data }) })
+    void reload(month)
+  }
+
+  const toSend = rows.filter((r) => r.state === 'ready' && r.report_id && r.manager_email)
+
+  /** Все готовые по очереди: каждое письмо со своим PDF. Сбой одного не останавливает другие. */
+  async function sendAll() {
+    setConfirmSend(false)
+    if (!month || busy) return
+    const list = toSend
+    setBusy('send')
+    setNotice(null)
+    const failed: string[] = []
+    for (const [index, row] of list.entries()) {
+      setProgress(t('venueEmail.progress', { done: index, total: list.length }))
+      const report = await loadVenueReport(row.report_id!)
+      const r = report.error ? { error: report.error } : await sendVenueEmail(t, report.data)
+      if (r.error) failed.push(name(row))
+    }
+    setProgress(null)
+    setBusy(null)
+    setNotice(
+      failed.length === 0
+        ? { error: false, text: t('venueEmail.allSent', { count: list.length }) }
+        : {
+            error: true,
+            text: t('venueEmail.someFailed', {
+              count: failed.length,
+              total: list.length,
+              places: failed.join('; '),
+            }),
+          },
+    )
     void reload(month)
   }
 
@@ -178,10 +216,25 @@ export function VenueReportsPage() {
               {t('venueReports.generateAll')}
               {toGenerate > 0 && ` · ${toGenerate}`}
             </Button>
+            <Button
+              variant="secondary"
+              disabled={toSend.length === 0}
+              aria-disabled={busy !== null || undefined}
+              aria-busy={busy === 'send' || undefined}
+              onClick={() => busy === null && setConfirmSend(true)}
+            >
+              {t('venueEmail.sendAll')}
+              {toSend.length > 0 && ` · ${toSend.length}`}
+            </Button>
           </div>
         )}
       </header>
 
+      {progress && (
+        <p className="auth-notice" role="status">
+          {progress}
+        </p>
+      )}
       {notice && (
         <p
           className={`auth-notice${notice.error ? ' auth-notice-error' : ''}`}
@@ -291,6 +344,32 @@ export function VenueReportsPage() {
         </section>
       )}
       <p className="muted venue-note">{t('venueReports.note')}</p>
+      <Dialog
+        open={confirmSend}
+        onClose={() => setConfirmSend(false)}
+        title={t('venueEmail.sendAllTitle', { count: toSend.length })}
+        description={t('venueEmail.sendAllText')}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmSend(false)}>
+              {t('venueReport.cancel')}
+            </Button>
+            <Button variant="primary" onClick={() => void sendAll()}>
+              {t('venueEmail.sendAllConfirm')}
+            </Button>
+          </>
+        }
+      >
+        {confirmSend && (
+          <ul className="venue-recipients">
+            {toSend.map((row) => (
+              <li key={row.location_id}>
+                <strong>{name(row)}</strong> → {row.manager_email}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Dialog>
     </>
   )
 }

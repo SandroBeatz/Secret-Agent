@@ -498,8 +498,13 @@ reset role;
 -- триггерами (это делает API хранилища), поэтому проверяем условия политик.
 
 select pg_temp.ok((select array_agg(cmd::text order by cmd) from pg_policies
-  where schemaname = 'storage' and tablename = 'objects') = array['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
-  'у файлов четыре политики');
+  where schemaname = 'storage' and tablename = 'objects' and policyname like 'reports_files_%')
+  = array['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+  'у файлов отчётов четыре политики');
+-- PDF писем заведениям (#40): только чтение и загрузка, только с правом на отчёты заведениям.
+select pg_temp.ok((select array_agg(cmd::text order by cmd) from pg_policies
+  where schemaname = 'storage' and tablename = 'objects' and policyname like 'venue_pdfs_%')
+  = array['INSERT', 'SELECT'], 'у PDF писем две политики');
 -- Перезапись (upsert при досылке) — только агенту черновика, и новый путь тоже его.
 select pg_temp.ok((select qual from pg_policies where schemaname = 'storage' and tablename = 'objects'
   and cmd = 'UPDATE') like '%agent_can_edit(storage_assignment(name))%'

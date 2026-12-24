@@ -116,9 +116,14 @@ const REPORT = {
   sent_at: null,
 }
 
-async function mock(page: Page, report: Record<string, unknown> = REPORT) {
+async function mock(
+  page: Page,
+  report: Record<string, unknown> = REPORT,
+  emails: Record<string, unknown>[] = [],
+) {
   const patches: unknown[] = []
   let current = { ...report }
+  await page.route('**/rest/v1/venue_report_emails*', (route) => json(route, emails))
   await page.route('**/rest/v1/rpc/venue_months', (route) => json(route, MONTHS))
   await page.route('**/rest/v1/rpc/venue_month', (route) => json(route, ROWS))
   await page.route('**/rest/v1/rpc/venue_report', (route) => json(route, current))
@@ -241,6 +246,84 @@ test('ИИ: черновик заменяет текст после подтве
     .click()
   await expect(page.getByRole('alert')).toHaveText('ИИ пока не подключён. Напишите текст вручную.')
   await expect(page.getByLabel('Резюме', { exact: true })).toHaveValue('Балл вырос до 88%.')
+
+  const axe = await new AxeBuilder({ page }).analyze()
+  expect(axe.violations).toEqual([])
+})
+
+test('письмо: PDF уходит управляющему после подтверждения, статус доставки', async ({ page }) => {
+  await signInAs(page, 'admin')
+  const emails: Record<string, unknown>[] = []
+  await mock(
+    page,
+    { ...REPORT, status: 'ready', reviewed: true, summary: 'Хороший месяц.' },
+    emails,
+  )
+  const uploads: string[] = []
+  await page.route('**/storage/v1/object/venue-pdfs/**', (route) => {
+    uploads.push(new URL(route.request().url()).pathname)
+    return json(route, { Key: 'ok' })
+  })
+  let answer: { status: number; body: unknown } = { status: 502, body: { error: 'send_failed' } }
+  const calls: Record<string, string>[] = []
+  await page.route('**/functions/v1/send-venue-report', (route) => {
+    calls.push(route.request().postDataJSON() as Record<string, string>)
+    if (answer.status === 200) {
+      emails.unshift({
+        id: 'e1',
+        to_email: 'ahunbaeva@example.com',
+        status: 'delivered',
+        error: null,
+        created_at: '2026-03-02T10:00:00Z',
+      })
+    }
+    return json(route, answer.body, answer.status)
+  })
+  await page.goto('/admin/venue-reports/r1')
+
+  // Сбой отправки — понятная ошибка, отчёт не отправлен.
+  await page.getByRole('button', { name: 'Отправить на email' }).click()
+  let dialog = page.getByRole('dialog', { name: 'Отправить отчёт управляющему?' })
+  await expect(dialog).toContainText('ahunbaeva@example.com')
+  await dialog.getByRole('button', { name: 'Отправить на email' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Письмо не отправилось. Попробуйте ещё раз.')
+  expect(uploads[0]).toMatch(/venue-pdfs\/r1\/[0-9a-f-]{36}\.pdf$/)
+
+  answer = { status: 200, body: { status: 'sent' } }
+  await page.getByRole('button', { name: 'Отправить на email' }).click()
+  dialog = page.getByRole('dialog', { name: 'Отправить отчёт управляющему?' })
+  await dialog.getByRole('button', { name: 'Отправить на email' }).click()
+  await expect(page.getByRole('status')).toHaveText('Письмо отправлено, отчёт отмечен отправленным')
+  // Каждая попытка — свой запрос: файл и письмо не перепутаются.
+  expect(calls).toHaveLength(2)
+  expect(calls[0]!.report).toBe('r1')
+  expect(calls[0]!.request).not.toBe(calls[1]!.request)
+  expect(uploads[1]).toContain(calls[1]!.request)
+  await expect(page.getByText(/Письмо доставлено на ahunbaeva@example.com/)).toBeVisible()
+
+  const axe = await new AxeBuilder({ page }).analyze()
+  expect(axe.violations).toEqual([])
+})
+
+test('письма: «Отправить готовые» показывает получателей и отправляет по очереди', async ({
+  page,
+}) => {
+  await signInAs(page, 'admin')
+  await mock(page, { ...REPORT, status: 'ready', reviewed: true })
+  await page.route('**/storage/v1/object/venue-pdfs/**', (route) => json(route, { Key: 'ok' }))
+  const sent: string[] = []
+  await page.route('**/functions/v1/send-venue-report', (route) => {
+    sent.push((route.request().postDataJSON() as { report: string }).report)
+    return json(route, { status: 'sent' })
+  })
+  await page.goto('/admin/venue-reports')
+
+  await page.getByRole('button', { name: 'Отправить готовые · 1' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Отправить 1 отчёт?' })
+  await expect(dialog).toContainText('Нават · Ахунбаева, 129 → ahunbaeva@example.com')
+  await dialog.getByRole('button', { name: 'Отправить', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Отправлен 1 отчёт')
+  expect(sent).toEqual(['r1'])
 
   const axe = await new AxeBuilder({ page }).analyze()
   expect(axe.violations).toEqual([])

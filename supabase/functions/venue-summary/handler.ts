@@ -7,6 +7,7 @@
 //
 // Ответ: { summary, recommendations } или { error: '<код>' }. Тексты для людей — в src/i18n/ru.ts.
 
+import { demoSummary } from './demo.ts'
 import { INSTRUCTIONS, parseOutput, SCHEMA, summaryInput, type SummaryReport } from './prompt.ts'
 
 /** Клиент базы от имени пользователя. В тестах — подделка. */
@@ -71,11 +72,11 @@ export function createHandler(deps: Deps) {
     const report = read.data as SummaryReport | null
     if (!report) return fail(404, 'not_found')
     if (report.status === 'sent') return fail(409, 'sent')
-    if (!deps.apiKey) return fail(503, 'not_configured')
-
     const taken = await db.rpc('ai_usage_take', { report: id })
     if (taken.error) return dbFailure(taken.error)
     if (taken.data !== true) return fail(429, 'limit')
+    // Без ключа — демо-режим: шаблонный текст по данным отчёта, OpenAI не вызывается.
+    if (!deps.apiKey) return reply(200, demoSummary(summaryInput(report)))
 
     let response: Response
     try {
