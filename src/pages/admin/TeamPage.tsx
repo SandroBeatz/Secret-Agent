@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -10,6 +11,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { useCityAdmin } from '../../lib/auth'
 import { focusFirstInvalid } from '../../lib/forms'
 import { usePhone } from '../../lib/media'
+import { queryKeys, viewOf, LoadError } from '../../lib/query'
 import {
   curatorLink,
   deactivateCurator,
@@ -28,10 +30,18 @@ import { ManagersSection } from './ManagersSection'
 import { agentState, overdueCount, returnShare, STATE_TONE } from '../team/agentView'
 import { AgentScore } from '../team/AgentStats'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: TeamError }
-  | { state: 'ready'; curators: TeamCurator[]; agents: TeamAgent[]; cities: City[] }
+interface People {
+  curators: TeamCurator[]
+  agents: TeamAgent[]
+  cities: City[]
+}
+
+async function loadPeople(): Promise<People> {
+  const [curators, agents] = await Promise.all([loadCurators(), loadAgents()])
+  const error = curators.error ?? agents.error
+  if (error || !curators.data || !agents.data) throw new LoadError<TeamError>(error ?? 'server')
+  return { curators: curators.data, agents: agents.data.agents, cities: agents.data.cities }
+}
 
 type Open = { kind: 'invite' } | { kind: 'curator'; id: string }
 
@@ -45,31 +55,16 @@ export function TeamPage() {
   const { t } = useTranslation()
   const phone = usePhone()
   const cityAdmin = useCityAdmin()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<People, LoadError<TeamError>>({
+    queryKey: queryKeys.team.people(),
+    queryFn: loadPeople,
+  })
+  const load = viewOf(query)
+  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.team.people() })
   const [city, setCity] = useState('')
   const [dialog, setDialog] = useState<Open | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-
-  const reload = useCallback(async () => {
-    const [curators, agents] = await Promise.all([loadCurators(), loadAgents()])
-    const error = curators.error ?? agents.error
-    if (error || !curators.data || !agents.data) {
-      setLoad({ state: 'error', error: error ?? 'server' })
-      return
-    }
-    setLoad({
-      state: 'ready',
-      curators: curators.data,
-      agents: agents.data.agents,
-      cities: agents.data.cities,
-    })
-  }, [])
-
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
 
   function open(next: Open) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -84,7 +79,7 @@ export function TeamPage() {
     })
   }
 
-  const ready = load.state === 'ready' ? load : null
+  const ready = load.state === 'ready' ? load.data : null
   const cityName = new Map(ready?.cities.map((c) => [c.id, c.name]))
   const curatorName = new Map(ready?.curators.map((c) => [c.id, c.full_name]))
   const agents = (ready?.agents ?? []).filter((a) => !city || a.city_id === city)
@@ -116,7 +111,7 @@ export function TeamPage() {
         <section className="card">
           <ErrorState
             text={t(load.error === 'network' ? 'team.errors.network' : 'team.errors.load')}
-            onRetry={() => void reload()}
+            onRetry={() => void query.refetch()}
           />
         </section>
       )}

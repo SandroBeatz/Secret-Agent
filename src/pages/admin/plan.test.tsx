@@ -1,10 +1,19 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../../i18n/ru'
+import { getQueryClient } from '../../lib/query'
 import type { PlanPeriod, PlanRow } from '../../lib/plan'
 import { PlanPage } from './PlanPage'
+
+/** Фоновое обновление всех запросов, как при возврате на вкладку; ждём, пока экран его покажет. */
+async function refetchAll() {
+  await act(async () => {
+    await getQueryClient().refetchQueries()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+}
 
 const api = vi.hoisted(() => ({
   loadPeriods: vi.fn(),
@@ -235,6 +244,35 @@ describe('план периода', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'План: 16–31 декабря' }),
     ).toBeVisible()
+  })
+
+  it('фоновое обновление с отправленным планом не уводит правки на следующий период', async () => {
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: 'В плане: Нават, Ленина, 33' }))
+    // План текущего периода отправили в другой вкладке: по умолчанию теперь открылся бы следующий.
+    api.loadPeriods.mockResolvedValue({
+      data: [{ ...PERIODS[0]!, plan_sent_at: '2026-12-20T08:00:00Z' }, PERIODS[1]!],
+      error: null,
+    })
+    await refetchAll()
+    expect(screen.getByRole('heading', { level: 1, name: 'План: 16–31 декабря' })).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: 'В плане: Нават, Ленина, 33' })).not.toBeChecked()
+    expect(api.loadPlan).not.toHaveBeenCalledWith('p2')
+    expect(screen.getByRole('button', { name: p.save })).toBeEnabled()
+  })
+
+  it('фоновое обновление не удалось: план и несохранённые правки остаются на экране', async () => {
+    open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: 'В плане: Нават, Ленина, 33' }))
+    api.loadPeriods.mockResolvedValue({ data: null, error: 'network' })
+    api.loadPlan.mockResolvedValue({ data: null, error: 'network' })
+    await refetchAll()
+    expect(screen.queryByText(p.errors.network)).toBeNull()
+    expect(screen.getByRole('checkbox', { name: 'В плане: Нават, Ленина, 33' })).not.toBeChecked()
+    // Правки всё ещё несохранённые: кнопка доступна, уход со страницы переспросит.
+    expect(screen.getByRole('button', { name: p.save })).toBeEnabled()
   })
 
   it('уход в другой раздел с несохранёнными правками — спрашиваем', async () => {

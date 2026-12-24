@@ -9,6 +9,7 @@ import { routeRole, type Role, type UserRole } from '../app/nav'
 import { clearOffline, setOfflineUser } from './offline'
 import { agentLoginEmail } from './phone'
 import { forgetPush } from './push'
+import { clearQueryCache } from './query'
 import { getSupabase } from './supabase'
 
 /** Почему пользователь не вошёл или вход не удался. Текст для каждого — в ru.ts, `auth.problems`. */
@@ -54,8 +55,23 @@ let manualExit = false
 /** Пришло событие PASSWORD_RECOVERY: пока пароль не сменён, пускаем только на экран нового пароля. */
 let recovery = false
 
+/** Чьи данные сейчас в кэше запросов. */
+let cacheOwner: string | null = null
+
 function setState(next: AuthState) {
   state = next
+  // Кэш запросов принадлежит одному человеку: вышел или вошёл другой — очищаем. Загрузка и
+  // ошибка профиля владельца не меняют (повтор после сбоя сети — тот же человек).
+  const owner =
+    next.status === 'signedIn'
+      ? next.account.id
+      : next.status === 'loading' || next.status === 'error'
+        ? cacheOwner
+        : null
+  if (owner !== cacheOwner) {
+    cacheOwner = owner
+    clearQueryCache()
+  }
   // Офлайн-черновик у каждого агента свой (#21).
   setOfflineUser(next.status === 'signedIn' ? next.account.id : null)
   listeners.forEach((listener) => listener())
@@ -287,6 +303,7 @@ export async function signOut() {
   // Выход по кнопке: забываем всё, что хранилось на телефоне для работы без сети.
   clearOffline()
   rememberAccount(null)
+  clearQueryCache()
   // Пуши этого устройства больше не для него (#28). Пока ещё есть сессия, удаляем подписку.
   await forgetPush()
   await getSupabase().auth.signOut({ scope: 'local' })
@@ -378,5 +395,6 @@ export function resetAuthForTests() {
   manualExit = false
   recovery = false
   waiting = false
+  cacheOwner = null
   listeners.clear()
 }

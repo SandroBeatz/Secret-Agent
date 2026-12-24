@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
@@ -6,6 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { SelectField, TextField } from '../../components/Field'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { focusFirstInvalid } from '../../lib/forms'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   cityAdminLink,
   inviteCityAdmin,
@@ -18,10 +20,10 @@ import {
 import { LinkCard } from '../team/LinkCard'
 import { STATE_TONE } from '../team/agentView'
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: TeamError }
-  | { state: 'ready'; cityAdmins: TeamCityAdmin[]; cities: City[] }
+interface Data {
+  cityAdmins: TeamCityAdmin[]
+  cities: City[]
+}
 
 type Open = { kind: 'invite' } | { kind: 'cityAdmin'; id: string }
 
@@ -30,18 +32,15 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 /** Админы городов на экране «Команда» админа сети (#42): приглашение, новая ссылка, отключение. */
 export function CityAdminsSection() {
   const { t } = useTranslation()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<Data, LoadError<TeamError>>({
+    queryKey: queryKeys.team.cityAdmins(),
+    queryFn: () => unwrap(loadCityAdmins()),
+  })
+  const load = viewOf(query)
+  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.team.cityAdmins() })
   const [dialog, setDialog] = useState<Open | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-
-  const reload = useCallback(async () => {
-    const r = await loadCityAdmins()
-    setLoad(r.error ? { state: 'error', error: r.error } : { state: 'ready', ...r.data })
-  }, [])
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- загрузка при открытии экрана
-    void reload()
-  }, [reload])
 
   function open(next: Open) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -55,7 +54,7 @@ export function CityAdminsSection() {
     })
   }
 
-  const ready = load.state === 'ready' ? load : null
+  const ready = load.state === 'ready' ? load.data : null
   const cityName = new Map(ready?.cities.map((c) => [c.id, c.name]))
   const current =
     dialog?.kind === 'cityAdmin' ? ready?.cityAdmins.find((a) => a.id === dialog.id) : undefined
@@ -75,7 +74,7 @@ export function CityAdminsSection() {
       {load.state === 'error' && (
         <ErrorState
           text={t(load.error === 'network' ? 'team.errors.network' : 'team.errors.load')}
-          onRetry={() => void reload()}
+          onRetry={() => void query.refetch()}
         />
       )}
       {ready && ready.cityAdmins.length === 0 && (

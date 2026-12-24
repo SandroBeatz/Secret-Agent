@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge, type BadgeTone } from '../../components/Badge'
 import { Button } from '../../components/Button'
@@ -12,12 +13,8 @@ import {
   type HistoryVisit,
   type PayoutsError,
 } from '../../lib/payouts'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { percentOf } from '../../lib/review'
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: PayoutsError }
-  | { state: 'ready'; visits: HistoryVisit[] }
 
 type PayKey = 'review' | 'pending' | 'sent' | 'received'
 
@@ -33,24 +30,15 @@ const payKey = (v: HistoryVisit): PayKey => v.payout_status ?? 'review'
 /** История визитов и выплат агента (#26), подтверждение «Получил». */
 export function HistoryPage() {
   const { t } = useTranslation()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<HistoryVisit[], LoadError<PayoutsError>>({
+    queryKey: queryKeys.payouts.history(),
+    queryFn: () => unwrap(loadHistory()),
+  })
+  const load = viewOf(query)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
-
-  const reload = useCallback(async () => {
-    const result = await loadHistory()
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', visits: result.data },
-    )
-  }, [])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
 
   async function receive(visit: HistoryVisit) {
     if (!visit.payout_id) return
@@ -63,11 +51,11 @@ export function HistoryPage() {
       return setError(
         t(result.error === 'network' ? 'history.errors.network' : 'history.errors.save'),
       )
-    await reload()
+    await queryClient.invalidateQueries({ queryKey: queryKeys.payouts.history() })
     setDone(true)
   }
 
-  const visits = load.state === 'ready' ? load.visits : []
+  const visits = load.state === 'ready' ? load.data : []
   const sent = visits.filter((v) => v.payout_status === 'sent')
 
   return (
@@ -84,10 +72,7 @@ export function HistoryPage() {
         <section className="card">
           <ErrorState
             text={t(load.error === 'network' ? 'history.errors.network' : 'history.errors.load')}
-            onRetry={() => {
-              setLoad({ state: 'loading' })
-              void reload()
-            }}
+            onRetry={() => void query.refetch()}
           />
         </section>
       )}

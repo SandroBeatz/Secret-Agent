@@ -129,7 +129,7 @@ describe('доска периода', () => {
   it('колонки, карточки и отказ сверху', async () => {
     open()
     expect(await screen.findByRole('heading', { level: 1, name: b.title })).toBeInTheDocument()
-    const review = screen.getByRole('region', { name: new RegExp(b.columns.review) })
+    const review = await screen.findByRole('region', { name: new RegExp(b.columns.review) })
     expect(
       within(review).getByText('Чек 2 340 сом, выше лимита на 340 сом · 14 фото'),
     ).toBeVisible()

@@ -1,29 +1,19 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { formatMonth, formatMonthName, formatPercent } from '../../lib/format'
 import { loadManagerReports, type ManagerError, type ManagerVenue } from '../../lib/manager'
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: ManagerError }
-  | { state: 'ready'; venues: ManagerVenue[] }
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 
 /** Управляющий (#41): отправленные отчёты своих заведений и балл по месяцам. */
 export function ManagerReportsPage() {
   const { t } = useTranslation()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
-
-  const reload = useCallback(async () => {
-    setLoad({ state: 'loading' })
-    const r = await loadManagerReports()
-    setLoad(r.error ? { state: 'error', error: r.error } : { state: 'ready', venues: r.data })
-  }, [])
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- загрузка при открытии экрана
-    void reload()
-  }, [reload])
+  const query = useQuery<ManagerVenue[], LoadError<ManagerError>>({
+    queryKey: queryKeys.manager.reports(),
+    queryFn: () => unwrap(loadManagerReports()),
+  })
+  const load = viewOf(query)
 
   return (
     <>
@@ -36,13 +26,13 @@ export function ManagerReportsPage() {
       </header>
       {load.state === 'loading' && <LoadingState />}
       {load.state === 'error' && (
-        <ErrorState text={t(`manager.errors.${load.error}`)} onRetry={() => void reload()} />
+        <ErrorState text={t(`manager.errors.${load.error}`)} onRetry={() => void query.refetch()} />
       )}
-      {load.state === 'ready' && load.venues.length === 0 && (
+      {load.state === 'ready' && load.data.length === 0 && (
         <EmptyState icon="file" title={t('manager.emptyTitle')} text={t('manager.emptyText')} />
       )}
       {load.state === 'ready' &&
-        load.venues.map((venue) => <VenueCard key={venue.location_id} venue={venue} />)}
+        load.data.map((venue) => <VenueCard key={venue.location_id} venue={venue} />)}
     </>
   )
 }

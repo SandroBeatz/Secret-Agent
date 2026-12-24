@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { sectionHref } from '../../app/nav'
@@ -29,14 +30,10 @@ import {
 } from '../../lib/notifications'
 import { useShownRole } from '../../lib/auth'
 import { loadMyProfile, type MyProfile } from '../../lib/profile'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { percentOf } from '../../lib/review'
 import { PushPrefs } from './PushPrefs'
 import { usePushPrefs } from './usePushPrefs'
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: NotificationsError }
-  | { state: 'ready'; items: AppNotification[] }
 
 type Filter = 'all' | 'unread'
 
@@ -45,27 +42,18 @@ export function NotificationsPage({ role }: { role: PushRole }) {
   const { t } = useTranslation()
   const tr = plain(t)
   const navigate = useNavigate()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const queryClient = useQueryClient()
+  const query = useQuery<AppNotification[], LoadError<NotificationsError>>({
+    queryKey: queryKeys.notifications.list(),
+    queryFn: () => unwrap(loadNotifications()),
+  })
+  const load = viewOf(query)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<NotificationsError | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const filter: Filter = searchParams.get('filter') === 'unread' ? 'unread' : 'all'
 
-  const reload = useCallback(async () => {
-    const result = await loadNotifications()
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', items: result.data },
-    )
-  }, [])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
-
-  const items = load.state === 'ready' ? load.items : []
+  const items = load.state === 'ready' ? load.data : []
   const unread = items.filter((n) => !n.read_at)
   const shown = filter === 'unread' ? unread : items
 
@@ -75,7 +63,7 @@ export function NotificationsPage({ role }: { role: PushRole }) {
     const problem = await markRead()
     setBusy(false)
     if (problem) return setError(problem)
-    await reload()
+    await queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all })
   }
 
   async function open(n: AppNotification) {
@@ -161,10 +149,7 @@ export function NotificationsPage({ role }: { role: PushRole }) {
                   ? 'notifications.errors.network'
                   : 'notifications.errors.load',
               )}
-              onRetry={() => {
-                setLoad({ state: 'loading' })
-                void reload()
-              }}
+              onRetry={() => void query.refetch()}
             />
           )}
           {load.state === 'ready' && (
@@ -239,13 +224,10 @@ export function NotificationsPage({ role }: { role: PushRole }) {
 /** Справа на компьютере: куда присылать пуши. На телефоне — в настройках. */
 function PushAside({ role }: { role: PushRole }) {
   const { t } = useTranslation()
-  const [profile, setProfile] = useState<MyProfile | null>(null)
-
-  useEffect(() => {
-    void loadMyProfile().then((result) => {
-      if (result.data) setProfile(result.data)
-    })
-  }, [])
+  const { data: profile } = useQuery({
+    queryKey: queryKeys.profile.me(),
+    queryFn: () => unwrap(loadMyProfile()),
+  })
 
   return (
     <aside className="card stack-tight notif-aside wide-only">
