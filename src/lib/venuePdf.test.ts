@@ -221,7 +221,16 @@ describe('PDF отчёта заведению', { timeout: 30_000 }, () => {
       }),
       assets,
     )
-    expect(bytes.length).toBeGreaterThan(0)
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0)
+  })
+
+  it('слово шире колонки не получает пробел посреди второй строки', async () => {
+    const doc = await PDFDocument.create()
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    const lines = categoryLines(font, 'ab'.repeat(60), 9, 60)
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).not.toContain(' ')
+    expect(lines[1]?.endsWith('…')).toBe(true)
   })
 
   it('имя файла: заведение и месяц, без запрещённых символов', () => {

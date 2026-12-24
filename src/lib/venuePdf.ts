@@ -132,9 +132,14 @@ export function fitLine(font: Measure, text: string, size: number, width: number
  */
 export function categoryLines(font: Measure, text: string, size: number, width: number): string[] {
   const lines = wrapText(text, font, size, width)
-  return lines.length > 2
-    ? [lines[0] ?? '', fitLine(font, lines.slice(1).join(' '), size, width)]
-    : lines
+  if (lines.length <= 2) return lines
+  const first = lines[0] ?? ''
+  // Остаток берём из исходного текста: слово, разрезанное по буквам, не получит пробел внутри.
+  const source = text.trim()
+  const rest = source.startsWith(first)
+    ? source.slice(first.length).trimStart()
+    : lines.slice(1).join(' ')
+  return [first, fitLine(font, rest, size, width)]
 }
 
 export async function buildVenuePdf(
