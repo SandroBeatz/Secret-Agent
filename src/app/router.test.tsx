@@ -114,6 +114,12 @@ describe('админ города', () => {
     expect(await screen.findByRole('heading', { name: ru.notFound.title })).toBeInTheDocument()
   })
 
+  it('на неизвестной странице вошедший может выйти', async () => {
+    open('/city_admin')
+    expect(await screen.findByRole('heading', { name: ru.notFound.title })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: ru.auth.signOut })).toBeInTheDocument()
+  })
+
   it('в справочниках только локации: городов, брендов и категорий нет', async () => {
     open('/admin/locations?tab=cities')
     expect(
