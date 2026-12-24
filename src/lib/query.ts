@@ -90,7 +90,11 @@ export function viewOf<T, E>(q: UseQueryResult<T, LoadError<E>>): QueryView<T, E
  * периоды плана сразу.
  */
 export const queryKeys = {
-  catalog: { all: ['catalog'] as const },
+  catalog: {
+    all: ['catalog'] as const,
+    /** Файл логотипа бренда для окна бренда. Новый логотип — новый путь. */
+    logo: (path: string) => ['catalog', 'logo', path] as const,
+  },
   questionnaires: {
     all: ['questionnaires'] as const,
     list: () => ['questionnaires', 'list'] as const,
@@ -141,6 +145,8 @@ export const queryKeys = {
     month: (month: string) => ['venueReports', 'month', month] as const,
     report: (id: string) => ['venueReports', 'report', id] as const,
     emails: (id: string) => ['venueReports', 'emails', id] as const,
+    /** Логотип бренда отчёта (и у управляющего): справочник обновляет его через venueReports.all. */
+    logo: (id: string) => ['venueReports', 'logo', id] as const,
   },
   manager: {
     all: ['manager'] as const,

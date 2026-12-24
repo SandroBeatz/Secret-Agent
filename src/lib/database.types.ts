@@ -241,6 +241,7 @@ export type Database = {
           check_limit: number
           created_at: string
           id: string
+          logo_path: string | null
           name: string
           next_questionnaire_id: string | null
           previous_questionnaire_id: string | null
@@ -253,6 +254,7 @@ export type Database = {
           check_limit?: number
           created_at?: string
           id?: string
+          logo_path?: string | null
           name: string
           next_questionnaire_id?: string | null
           previous_questionnaire_id?: string | null
@@ -264,6 +266,7 @@ export type Database = {
           check_limit?: number
           created_at?: string
           id?: string
+          logo_path?: string | null
           name?: string
           next_questionnaire_id?: string | null
           previous_questionnaire_id?: string | null
@@ -1411,6 +1414,7 @@ export type Database = {
         Returns: number
       }
       venue_report: { Args: { report: string }; Returns: Json }
+      venue_report_logo: { Args: { report: string }; Returns: string | null }
       manager_reports: {
         Args: Record<string, never>
         Returns: {

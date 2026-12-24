@@ -5,16 +5,19 @@
 import fontkit from '@pdf-lib/fontkit'
 import { PDFDocument, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { TFunction } from 'i18next'
+export { imageKind } from './imageKind'
 import { formatDelta, formatPercent, formatsFor } from './format'
+import { imageKind } from './imageKind'
 import { monthDelta, previousMonth, visibleNotes, type VenueReport } from './venueReports'
 
-/** Что нужно кроме данных: шрифты, логотип и сжатые фото по id. */
+/** Что нужно кроме данных: шрифты, логотип бренда (PNG или JPEG) и сжатые фото по id. */
 export interface PdfAssets {
   regular: Uint8Array
   bold: Uint8Array
   /** Запасной шрифт для символов, которых нет в основном. */
   fallbackRegular: Uint8Array | null
   fallbackBold: Uint8Array | null
+  /** null — у бренда нет логотипа: в шапке его название текстом. */
   logo: Uint8Array | null
   photos: Map<string, Uint8Array>
 }
@@ -213,10 +216,20 @@ export async function buildVenuePdf(
   // ─── Шапка ──────────────────────────────────────────────────────────────
   const kicker = bold.clean(t('venuePreview.kicker', { month }))
   const kickerWidth = bold.widthOfTextAtSize(kicker, 9)
-  if (assets.logo) {
-    const logo: PDFImage = await doc.embedPng(assets.logo)
-    const h = 28
-    page.drawImage(logo, { x: MARGIN, y: y - h, width: (logo.width / logo.height) * h, height: h })
+  // Логотип бренда отчёта, а если его нет — название бренда текстом (не логотип сети).
+  const headRoom = width - kickerWidth - 24
+  const kind = assets.logo ? imageKind(assets.logo) : null
+  if (assets.logo && kind) {
+    const logo: PDFImage =
+      kind === 'png' ? await doc.embedPng(assets.logo) : await doc.embedJpg(assets.logo)
+    // Не выше 28 pt и не шире места до подписи справа.
+    const scale = Math.min(28 / logo.height, headRoom / logo.width)
+    const w = logo.width * scale
+    const h = logo.height * scale
+    page.drawImage(logo, { x: MARGIN, y: y - 14 - h / 2, width: w, height: h })
+  } else {
+    const name = fitLine(bold, bold.clean(report.location.brand_name), 16, headRoom)
+    bold.draw(page, name, { x: MARGIN, y: y - 20, size: 16, color: INK })
   }
   bold.draw(page, kicker, { x: A4.width - MARGIN - kickerWidth, y: y - 18, size: 9, color: MUTED })
   y -= 40

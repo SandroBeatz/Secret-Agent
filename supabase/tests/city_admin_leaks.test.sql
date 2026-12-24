@@ -243,6 +243,8 @@ insert into storage.objects (bucket_id, name)
 select 'reports', format('a4200c0%s-0000-0000-0000-000000000001/%s/p.jpg', t.k, t.agent) from town t
 union all
 select 'venue-pdfs', format('e5200c0%s-0000-0000-0000-000000000001/report.pdf', t.k) from town t;
+-- У брендов есть логотипы: venue_report_logo по отчёту Оша иначе ответил бы null и без проверки.
+update public.brands set logo_path = id::text || '/logo.png';
 set local session_replication_role = origin;
 
 -- id каждого города по видам: по ним считаются «строки города» в любой таблице.
@@ -340,7 +342,8 @@ select pg_temp.ok(
     'analytics_answers', 'analytics_export_answers', 'analytics_location', 'analytics_locations',
     'analytics_overview', 'analytics_periods', 'analytics_questions', 'analytics_reports',
     'analytics_trend', 'archive_import', 'assign_questionnaire', 'assignment_history',
-    'assignment_in_scope', 'board_agents', 'board_periods', 'board_tasks', 'can_plan_assignment',
+    'assignment_in_scope', 'board_agents', 'board_periods', 'board_tasks', 'brand_logo_readable',
+    'can_plan_assignment',
     'can_see_assignment', 'can_see_location', 'can_see_profile', 'can_see_report',
     'change_assignment', 'change_my_password', 'create_questionnaire', 'deactivate_curator',
     'delete_push_subscription', 'edit_questionnaire', 'has_permission', 'in_scope',
@@ -353,7 +356,7 @@ select pg_temp.ok(
     'set_period_deadline', 'set_requirements', 'storage_assignment', 'team_agents',
     'team_city_admins', 'team_curators', 'team_managers', 'update_my_profile',
     'valid_question_timer', 'valid_time_marks', 'venue_email_finish', 'venue_email_start',
-    'venue_month', 'venue_months', 'venue_report', 'venue_report_in_scope',
+    'venue_month', 'venue_months', 'venue_report', 'venue_report_in_scope', 'venue_report_logo',
     'venue_report_mark_sent', 'venue_reports_generate', 'version_is_readable'],
   'список функций для authenticated не изменился (новую — проверить здесь на утечку)');
 
@@ -362,7 +365,8 @@ select pg_temp.ok(
 -- change_my_password, update_my_profile, set_notify_prefs, save_push_subscription),
 -- справочники и периоды сети (reads_catalog, question_version, version_is_readable,
 -- plan_periods, venue_months), чистые функции (storage_assignment, valid_question_timer,
--- valid_time_marks). Функции со сводками по периодам проверяются отдельно ниже.
+-- valid_time_marks), логотипы брендов сети (brand_logo_readable: бренды общие для всех
+-- городов). Функции со сводками по периодам проверяются отдельно ниже.
 create temp table osh_calls on commit drop as
 select 'agent_can_edit' as fn, format('select public.agent_can_edit(%L)', id) as sql
   from ids where k = 2 and kind = 'assignment'
@@ -454,6 +458,7 @@ union all select 'venue_email_finish', 'select public.venue_email_finish(''e6200
 union all select 'venue_email_start', 'select public.venue_email_start(''e5200c02-0000-0000-0000-000000000001'', gen_random_uuid())'
 union all select 'venue_month', 'select * from public.venue_month(''2021-04-01'') where location_id = ''10c00000-0000-0000-0000-000000000004'''
 union all select 'venue_report', 'select public.venue_report(''e5200c02-0000-0000-0000-000000000001'')'
+union all select 'venue_report_logo', 'select public.venue_report_logo(''e5200c02-0000-0000-0000-000000000001'')'
 union all select 'venue_report_in_scope', 'select public.venue_report_in_scope(''e5200c02-0000-0000-0000-000000000001'')'
 union all select 'venue_report_mark_sent', 'select public.venue_report_mark_sent(''e5200c02-0000-0000-0000-000000000001'')'
 union all select 'venue_reports_generate', 'select public.venue_reports_generate(''2021-04-01'', ''10c00000-0000-0000-0000-000000000004'')'
@@ -476,7 +481,7 @@ select pg_temp.ok(not exists (
       'change_my_password', 'update_my_profile', 'set_notify_prefs', 'save_push_subscription',
       'reads_catalog', 'question_version', 'version_is_readable', 'plan_periods', 'venue_months',
       'storage_assignment', 'valid_question_timer', 'valid_time_marks',
-      'analytics_overview', 'analytics_periods', 'send_plan')),
+      'analytics_overview', 'analytics_periods', 'send_plan', 'brand_logo_readable')),
   'каждая функция либо вызвана с данными Оша, либо объяснено, почему нет');
 
 -- ─── Админ Бишкека: Ош не виден ни через что ────────────────────────────────

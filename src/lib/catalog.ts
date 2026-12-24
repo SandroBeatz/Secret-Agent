@@ -1,3 +1,4 @@
+import { logoPath, removeLogo, uploadLogo, type LogoChange } from './brandLogos'
 import { getSupabase } from './supabase'
 
 // Справочники (#10): города, бренды, локации, категории. Пишет только тот, у кого право
@@ -15,6 +16,8 @@ export interface Brand {
   questionnaire_id: string | null
   check_limit: number
   visit_requirements: string[]
+  /** Логотип для отчёта заведению (хранилище brand-logos); null — название текстом. */
+  logo_path: string | null
 }
 
 export type LocationStatus = 'active' | 'paused'
@@ -105,7 +108,9 @@ export async function loadCatalog(): Promise<
   const db = getSupabase()
   const [cities, brands, locations, categories, people, questionnaires] = await Promise.all([
     db.from('cities').select('id, name'),
-    db.from('brands').select('id, name, questionnaire_id, check_limit, visit_requirements'),
+    db
+      .from('brands')
+      .select('id, name, questionnaire_id, check_limit, visit_requirements, logo_path'),
     db
       .from('locations')
       .select(
@@ -177,6 +182,45 @@ export async function saveRecord<T extends Table>(
 
 export async function deleteRecord(table: Table, id: string): Promise<CatalogError | null> {
   return changed(await getSupabase().from(table).delete().eq('id', id).select('id'))
+}
+
+/**
+ * Бренд вместе с логотипом. Новый файл сначала загружается (у нового бренда id задаём сами,
+ * чтобы папка файла совпала с брендом), потом сохраняется запись, а старый файл удаляется.
+ * Запись не сохранилась — только что загруженный файл тоже удаляется.
+ */
+export async function saveBrand(
+  record: Pick<Brand, 'id' | 'logo_path'> | null,
+  values: Omit<Brand, 'id' | 'logo_path'>,
+  logo: LogoChange,
+): Promise<CatalogError | null> {
+  const id = record?.id ?? crypto.randomUUID()
+  const old = record?.logo_path ?? null
+  let path = old
+  if (logo.kind === 'remove') path = null
+  if (logo.kind === 'replace') {
+    path = logoPath(id, logo.file.ext)
+    const failed = await uploadLogo(path, logo.file)
+    if (failed) return failed
+  }
+  // Логотип не трогали — путь не пишем: в открытом справочнике он мог устареть.
+  const update = (logo.kind === 'keep' ? values : { ...values, logo_path: path }) as Draft['brands']
+  const error = record
+    ? await saveRecord('brands', id, update)
+    : await saveRecord('brands', null, { id, ...values, logo_path: path } as Draft['brands'])
+  if (error) {
+    if (logo.kind === 'replace' && path) await removeLogo(path)
+    return error
+  }
+  if (old && old !== path) await removeLogo(old)
+  return null
+}
+
+/** Удалить бренд, а за ним и файл логотипа. */
+export async function deleteBrand(record: Pick<Brand, 'id' | 'logo_path'>) {
+  const error = await deleteRecord('brands', record.id)
+  if (!error && record.logo_path) await removeLogo(record.logo_path)
+  return error
 }
 
 /** Правка без единой изменённой строки: запись уже удалили или RLS её не пустила. */

@@ -3810,6 +3810,22 @@ button.text-link {
 .venue-paper-logo {
   height: 32px;
   width: auto;
+  max-width: 60%;
+  object-fit: contain;
+}
+
+.venue-paper-logo-empty {
+  display: block;
+  width: 96px;
+}
+
+/* У бренда нет логотипа: его название вместо картинки. */
+.venue-paper-brand {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 32px;
+  color: var(--paper-ink);
+  overflow-wrap: anywhere;
 }
 
 .venue-paper-kicker {
@@ -4044,4 +4060,42 @@ button.text-link {
     align-items: center;
     min-height: 44px;
   }
+}
+
+/* Логотип бренда в справочнике: на белом, как в отчёте заведению. */
+.brand-logo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 160px;
+  height: 64px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.brand-logo-preview img {
+  max-width: 220px;
+  max-height: 48px;
+  object-fit: contain;
+}
+
+.brand-logo-preview .field-hint {
+  color: var(--paper-muted);
+}
+
+.brand-logo-empty {
+  display: block;
+  width: 96px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--paper-soft);
 }

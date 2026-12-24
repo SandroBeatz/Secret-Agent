@@ -85,7 +85,8 @@
   gap: 6px;
 }
 
-.field label {
+.field label,
+.field-label {
   font-size: 13px;
   font-weight: 600;
 }
