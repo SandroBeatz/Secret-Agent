@@ -6,6 +6,7 @@ import { Icon } from '../../../components/Icon'
 import { Segmented } from '../../../components/Segmented'
 import {
   conditionTargets,
+  defaultTimer,
   newId,
   presetOf,
   PRESETS,
@@ -17,6 +18,7 @@ import {
 } from '../../../lib/builder'
 import { formatPoints } from '../../../lib/format'
 import type { CategoryRef } from '../../../lib/questionnaires'
+import { MARKS, type Mark, type QuestionTimer } from '../../../lib/timeMarks'
 import { DragHandle } from './DragHandle'
 import { dropTarget, refocusHandle } from './reorder'
 
@@ -232,6 +234,13 @@ export function QuestionEditor({
 
       <NoteBelowInput value={question.noteBelow} onChange={(noteBelow) => update({ noteBelow })} />
 
+      <TimerEditor
+        question={question}
+        number={number}
+        problems={problems}
+        onChange={(timer) => update({ timer })}
+      />
+
       <SelectField
         label={t(`${b}.showIf`)}
         value={broken ? BROKEN : (question.showIf?.questionId ?? '')}
@@ -350,6 +359,168 @@ function NoteBelowInput({
         setText(next)
         if (next === '') onChange(null)
         else if (/^-?\d{1,4}$/.test(next.trim())) onChange(Number(next.trim()))
+      }}
+    />
+  )
+}
+
+/** Вопрос на время (#43): пара отметок и баллы по минутам. */
+function TimerEditor({
+  question,
+  number,
+  problems,
+  onChange,
+}: {
+  question: DraftQuestion
+  number: number
+  problems: Problem[]
+  onChange: (timer: QuestionTimer | null) => void
+}) {
+  const { t } = useTranslation()
+  const b = 'timeMarks.builder'
+  const timer = question.timer ?? null
+  const points = [...new Set(question.options.map((o) => o.points))].sort((x, y) => y - x)
+  const problem = (['timer_marks', 'timer_steps', 'timer_points'] as const).find((kind) =>
+    problems.some((p) => p.kind === kind),
+  )
+  const setSteps = (steps: QuestionTimer['steps']) => timer && onChange({ ...timer, steps })
+  return (
+    <div className="q-timer stack-tight" data-field="timer">
+      <CheckField
+        label={t(`${b}.toggle`)}
+        hint={t(`${b}.toggleHint`)}
+        checked={!!timer}
+        onChange={(e) => onChange(e.target.checked ? defaultTimer(question.options) : null)}
+      />
+      {timer && (
+        <>
+          <div className="q-timer-marks">
+            <SelectField
+              label={t(`${b}.from`)}
+              value={timer.from}
+              onChange={(e) => onChange({ ...timer, from: e.target.value as Mark })}
+            >
+              {MARKS.map((mark) => (
+                <option key={mark} value={mark}>
+                  {t(`timeMarks.marks.${mark}`)}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              label={t(`${b}.to`)}
+              value={timer.to}
+              onChange={(e) => onChange({ ...timer, to: e.target.value as Mark })}
+            >
+              {MARKS.map((mark) => (
+                <option key={mark} value={mark}>
+                  {t(`timeMarks.marks.${mark}`)}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <fieldset className="q-timer-steps">
+            <legend>{t(`${b}.steps`)}</legend>
+            <ol className="option-rows">
+              {timer.steps.map((step, index) => (
+                <li key={index} className="q-timer-step">
+                  <MinutesInput
+                    label={t(`${b}.stepMinutes`, { number: index + 1 })}
+                    value={step.max_minutes}
+                    onChange={(max_minutes) =>
+                      setSteps(timer.steps.map((s, i) => (i === index ? { ...s, max_minutes } : s)))
+                    }
+                  />
+                  <select
+                    className="input"
+                    aria-label={t(`${b}.stepPoints`, { number: index + 1 })}
+                    value={String(step.points)}
+                    onChange={(e) =>
+                      setSteps(
+                        timer.steps.map((s, i) =>
+                          i === index ? { ...s, points: Number(e.target.value) } : s,
+                        ),
+                      )
+                    }
+                  >
+                    {!points.includes(step.points) && (
+                      <option value={String(step.points)} disabled>
+                        {formatPoints(step.points)}
+                      </option>
+                    )}
+                    {points.map((p) => (
+                      <option key={p} value={String(p)}>
+                        {formatPoints(p)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={t(`${b}.removeStep`, { number: index + 1 })}
+                    onClick={() => setSteps(timer.steps.filter((_, i) => i !== index))}
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <p className="field-hint">{t(`${b}.rest`)}</p>
+            {problem && (
+              <p className="field-error">
+                {t(`questionnaires.builder.problems.${problem}`, { question: number })}
+              </p>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                const last = timer.steps[timer.steps.length - 1]
+                setSteps([
+                  ...timer.steps,
+                  {
+                    max_minutes: (last?.max_minutes ?? 0) + 5,
+                    points: points[Math.min(timer.steps.length, points.length - 1)] ?? 0,
+                  },
+                ])
+              }}
+            >
+              {t(`${b}.addStep`)} <Icon name="plus" size={16} />
+            </Button>
+          </fieldset>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Целые минуты, до трёх знаков; пустое поле значение не трогает. */
+function MinutesInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+}) {
+  const [text, setText] = useState(String(value))
+  const [editing, setEditing] = useState(false)
+  return (
+    <input
+      className="input points-input"
+      aria-label={label}
+      inputMode="numeric"
+      value={editing ? text : String(value)}
+      onFocus={() => {
+        setText(String(value))
+        setEditing(true)
+      }}
+      onBlur={() => setEditing(false)}
+      onChange={(e) => {
+        const next = e.target.value.trim()
+        if (!/^\d{0,3}$/.test(next)) return
+        setText(next)
+        if (next !== '') onChange(Number(next))
       }}
     />
   )

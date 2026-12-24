@@ -1126,6 +1126,40 @@ a {
   max-width: 360px;
 }
 
+/* Вопрос на время (#43): пара отметок и шаги «не дольше N мин — балл». */
+.q-timer-marks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 480px;
+}
+
+.q-timer-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.q-timer-steps legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.q-timer-step {
+  display: grid;
+  grid-template-columns: 72px 96px 32px;
+  gap: 8px;
+  align-items: center;
+}
+
+.q-timer-steps > .btn {
+  align-self: flex-start;
+}
+
 .q-editor-foot,
 .builder-section-foot {
   justify-content: flex-end;
@@ -1891,6 +1925,71 @@ button.text-link {
   justify-self: start;
   align-self: flex-start;
   min-height: 44px;
+}
+
+/* Отметки времени во время визита (#43). */
+.time-marks-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.time-mark-set {
+  grid-column: 1 / -1;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--teal-tint);
+}
+
+.time-mark-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.time-mark-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.time-mark-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.time-mark-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.time-hint {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+
+.time-hint p {
+  margin: 0;
+}
+
+.time-hint-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 4px;
+}
+
+.review-time {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 .visit-score {

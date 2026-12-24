@@ -11,7 +11,7 @@ import { ErrorState, LoadingState } from '../../components/States'
 import { plain } from '../../i18n'
 import type { AssignmentError } from '../../lib/assignments'
 import { compensation } from '../../lib/reportCheck'
-import { formatDateTime, formatMoney, formatPoints } from '../../lib/format'
+import { formatDateTime, formatMoney, formatPoints, formatTime } from '../../lib/format'
 import type { FullQuestion } from '../../lib/questionnaires'
 import {
   answerPoints,
@@ -27,6 +27,7 @@ import {
   type ReviewError,
 } from '../../lib/review'
 import { timeOf } from '../../lib/visit'
+import { MARKS, minutesBetween, type TimeMarks } from '../../lib/timeMarks'
 import { ReportPhotos } from '../agent/QuestionPhotos'
 
 type Load =
@@ -384,6 +385,7 @@ function VisitFacts({ review }: { review: Review }) {
             <dd>{report.guests ?? '—'}</dd>
           </div>
         </dl>
+        <ReviewMarks marks={report.time_marks ?? {}} />
         {requirements.length > 0 && (
           <>
             <h3 className="agent-label">{t('reviewReport.requirements')}</h3>
@@ -440,6 +442,53 @@ function VisitFacts({ review }: { review: Review }) {
         <p className="review-text">{report.review?.trim() || t('reviewReport.noReview')}</p>
       </section>
     </>
+  )
+}
+
+/** Все отметки времени визита (#43), по порядку визита. */
+function ReviewMarks({ marks }: { marks: TimeMarks }) {
+  const { t } = useTranslation()
+  const set = MARKS.filter((mark) => marks[mark])
+  if (set.length === 0) return null
+  return (
+    <>
+      <h3 className="agent-label">{t('timeMarks.title')}</h3>
+      <dl className="check-money review-marks">
+        {set.map((mark) => (
+          <div key={mark}>
+            <dt>{t(`timeMarks.marks.${mark}`)}</dt>
+            <dd>{formatTime(marks[mark]!)}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  )
+}
+
+/** Вопрос на время: сколько минут посчитало приложение по отметкам агента. */
+function TimerCounted({ question, marks }: { question: FullQuestion; marks: TimeMarks }) {
+  const { t } = useTranslation()
+  const timer = question.timer
+  if (!timer) return null
+  const minutes = minutesBetween(marks, timer.from, timer.to)
+  const names = {
+    from: t(`timeMarks.marks.${timer.from}`),
+    to: t(`timeMarks.marks.${timer.to}`),
+  }
+  return (
+    <p className="review-time">
+      {minutes === null
+        ? marks[timer.from] && marks[timer.to]
+          ? t('timeMarks.reviewNegative', { from: names.from, to: names.to })
+          : marks[timer.from] || marks[timer.to]
+            ? t('timeMarks.missingOne', { mark: marks[timer.from] ? names.to : names.from })
+            : t('timeMarks.notCounted', { from: names.from, to: names.to })
+        : t('timeMarks.counted', {
+            minutes,
+            from: formatTime(marks[timer.from]!),
+            to: formatTime(marks[timer.to]!),
+          })}
+    </p>
   )
 }
 
@@ -528,6 +577,7 @@ function Answers({
                       </span>
                     </div>
                     {result && <p className="review-option">{result.option.label}</p>}
+                    <TimerCounted question={q} marks={review.report.time_marks ?? {}} />
                     {answer?.note?.trim() && <p className="review-note">{answer.note}</p>}
                     <ReportPhotos
                       label={q.text}

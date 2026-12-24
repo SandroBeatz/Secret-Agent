@@ -380,3 +380,33 @@ Deno.test('tester: задания нет — 404; не POST — 405; request н�
   )
   assertEquals(fake.state.rpc.length, 0)
 })
+
+// Отметки времени (#43): приложение только предлагает вариант, балл — от выбранного агентом.
+function withTimer(fake: Fake) {
+  fake.state.tables.questions!.push(
+    question('q3', {
+      timer: { from: 'seated', to: 'menu', steps: [{ max_minutes: 5, points: 3 }] },
+    }),
+  )
+  // 2 минуты между отметками: предложен бы был вариант на 3 балла.
+  fake.state.tables.reports![0]!.time_marks = {
+    seated: '2026-12-20T13:02:00Z',
+    menu: '2026-12-20T13:04:00Z',
+  }
+}
+
+Deno.test('tester: вопрос на время — балл от выбранного варианта, не от отметок', async () => {
+  const fake = fakeAdmin()
+  withTimer(fake)
+  fake.state.tables.answers!.push(answer('q3', { option_id: 'q3-0', note: 'Долго' }))
+  const { status } = await run(fake)
+  assertEquals(status, 200)
+  assertEquals([fake.state.rpc[0]!.args.points, fake.state.rpc[0]!.args.maximum], [3, 6])
+})
+
+Deno.test('tester: вопрос на время без ответа не закрывается отметками', async () => {
+  const fake = fakeAdmin()
+  withTimer(fake)
+  const { status, json } = await run(fake)
+  assertEquals([status, json.missing.answers], [422, ['q3']])
+})

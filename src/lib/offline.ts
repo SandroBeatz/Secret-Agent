@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { AgentTask } from './agentTasks'
 import { changeAssignment } from './assignments'
 import { getSupabase } from './supabase'
+import type { TimeMarks } from './timeMarks'
 import {
   allLocalPhotos,
   clearLocalPhotos,
@@ -52,6 +53,8 @@ export interface Draft {
 export interface ReportDetails {
   review?: string | null
   receipt_amount?: number | null
+  /** Отметки времени (#43): отправляются целым объектом, последняя правка побеждает. */
+  time_marks?: TimeMarks
 }
 
 /** Ключ фото чека в очереди фото: у чека нет вопроса. */
@@ -348,7 +351,8 @@ export function withDraft(visit: Visit): Visit {
   for (const [id, entry] of Object.entries(draft.answers)) answers[id] = entry.answer
   let { report, task } = visit
   if (draft.visit) {
-    report = { id: report?.id ?? '', ...draft.visit.row }
+    // Остальные поля отчёта (чек, отзыв, отметки времени) остаются с сервера или из кеша.
+    report = { ...report, id: report?.id ?? '', ...draft.visit.row }
     if (draft.visit.start && task.status === 'accepted')
       task = { ...task, status: 'in_progress' as const }
   }

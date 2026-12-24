@@ -29,8 +29,10 @@ import {
   type SyncState,
 } from '../../lib/offline'
 import type { PhotoRef } from '../../lib/photos'
+import type { TimeMarks } from '../../lib/timeMarks'
 import { QuestionPhotos } from './QuestionPhotos'
 import { ReturnedCard } from './ReturnedCard'
+import { TimeMarksCard, TimerHint } from './TimeMarks'
 import { EDITABLE, useVisit } from './useVisit'
 
 // Заполнение опросника агентом (#20): начало визита, разделы с прогрессом, вопросы раздела.
@@ -302,7 +304,7 @@ function VisitStartForm({ visit }: { visit: Visit }) {
 export function VisitSectionsPage() {
   const { t } = useTranslation()
   const id = useTaskId()
-  const { load, reload, save, online } = useVisit(id)
+  const { load, reload, save, online, setDetails } = useVisit(id)
   const visit = load.state === 'ready' ? load.visit : null
   return (
     <>
@@ -314,13 +316,19 @@ export function VisitSectionsPage() {
         aside={visit && <SaveStatus taskId={id} save={save} online={online} />}
       />
       <VisitGate load={load} reload={reload}>
-        {(visit) => <Sections visit={visit} />}
+        {(visit) => <Sections visit={visit} setDetails={setDetails} />}
       </VisitGate>
     </>
   )
 }
 
-function Sections({ visit }: { visit: Visit }) {
+function Sections({
+  visit,
+  setDetails,
+}: {
+  visit: Visit
+  setDetails: ReturnType<typeof useVisit>['setDetails']
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const report = visit.report
@@ -357,6 +365,13 @@ function Sections({ visit }: { visit: Visit }) {
       </section>
 
       <ReturnedCard visit={visit} />
+
+      <TimeMarksCard
+        marks={report.time_marks ?? {}}
+        visitStartedAt={report.visit_started_at}
+        disabled={!(EDITABLE as readonly string[]).includes(visit.task.status)}
+        onChange={(time_marks) => setDetails({ time_marks })}
+      />
 
       <ol className="visit-section-list">
         {visit.sections.map((section, index) => {
@@ -532,6 +547,7 @@ function SectionForm({
             taskId={visit.task.id}
             photos={visit.photos ?? []}
             flagged={flagged.has(question.id)}
+            marks={report.time_marks ?? {}}
           />
         ),
       )}
@@ -561,9 +577,12 @@ function QuestionCard({
   taskId,
   photos,
   flagged,
+  marks,
 }: {
   taskId: string
   photos: PhotoRef[]
+  /** Отметки времени визита: по ним вопрос на время предлагает вариант (#43). */
+  marks: TimeMarks
   /** Куратор отметил вопрос при возврате (#24). */
   flagged?: boolean
   question: FullQuestion
@@ -622,6 +641,12 @@ function QuestionCard({
           {t('visit.form.standard')}: {question.hints.join(' · ')}
         </p>
       )}
+      <TimerHint
+        question={question}
+        marks={marks}
+        answer={current}
+        onPick={(option_id) => onChange({ ...current, not_applicable: false, option_id })}
+      />
       <div
         role="group"
         aria-labelledby={titleId}

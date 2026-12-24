@@ -76,6 +76,12 @@ function fakeReview(page: Page) {
       },
     },
     submitted_at: '2026-02-07T15:02:00Z',
+    // Отметки времени (#43): напитки через 18 минут после заказа.
+    time_marks: {
+      seated: '2026-02-07T13:12:00Z',
+      order: '2026-02-07T13:20:00Z',
+      drinks: '2026-02-07T13:38:00Z',
+    },
   }
   void page.route('**/rest/v1/**', async (route) => {
     const url = new URL(route.request().url())
@@ -150,6 +156,7 @@ function fakeReview(page: Page) {
             show_if_question_id: null,
             show_if_option_ids: null,
             position: 1,
+            timer: null,
             question_options: [
               { id: 'a3', points: 3, label: 'По стандарту', position: 1 },
               { id: 'a0', points: 0, label: 'Нет', position: 2 },
@@ -167,6 +174,7 @@ function fakeReview(page: Page) {
             show_if_question_id: null,
             show_if_option_ids: null,
             position: 2,
+            timer: { from: 'order', to: 'drinks', steps: [{ max_minutes: 10, points: 5 }] },
             question_options: [
               { id: 'b5', points: 5, label: 'До 10 минут', position: 1 },
               { id: 'b3', points: 3, label: '10–20 минут', position: 2 },
@@ -249,6 +257,36 @@ test.describe('проверка отчёта куратором', () => {
       questions: ['q2'],
     })
     await expect(page.getByRole('button', { name: 'Одобрить и передать админу' })).toBeHidden()
+  })
+
+  test('вопрос на время: посчитанные минуты и все отметки визита (#43)', async ({ page }) => {
+    await signInAs(page, 'curator')
+    fakeReview(page)
+    await page.goto('/curator/review/t1')
+    const drinks = page.getByRole('listitem').filter({ hasText: 'Подача напитков' })
+    await expect(drinks.getByText('Посчитано: 18 мин (19:20 → 19:38)')).toBeVisible()
+    // У вопроса без связи с отметками строки нет.
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'Официант поприветствовал' }),
+    ).not.toContainText('Посчитано')
+    const visit = page.getByRole('region', { name: 'Визит' })
+    await expect(visit.getByRole('heading', { name: 'Отметки времени' })).toBeVisible()
+    await expect(visit.getByText('Сел за стол')).toBeVisible()
+    await expect(visit.getByText('19:12')).toBeVisible()
+    await expect(visit.getByText('Подали напитки')).toBeVisible()
+    // Не поставленные отметки не показываются.
+    await expect(visit.getByText('Принесли счёт')).toBeHidden()
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  })
+
+  test('админ видит посчитанное время на том же экране (#43)', async ({ page }) => {
+    await signInAs(page, 'admin')
+    fakeReview(page)
+    await page.goto('/admin/review/t1')
+    await expect(page.getByText('Посчитано: 18 мин (19:20 → 19:38)')).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'Визит' }).getByText('Подали напитки'),
+    ).toBeVisible()
   })
 
   test('одобрить и передать админу', async ({ page }) => {

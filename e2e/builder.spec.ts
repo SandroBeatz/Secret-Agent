@@ -52,6 +52,65 @@ test.describe('конструктор опросника', () => {
     await expect(page.getByText('Максимум: 8')).toBeVisible()
   })
 
+  test('вопрос на время: пара отметок и баллы по минутам (#43)', async ({ page }, info) => {
+    test.skip(info.project.name === 'phone', 'Конструктор работает на компьютере')
+    await signInAs(page, 'admin')
+    await page.goto('/admin/questionnaires/q1')
+    // В опубликованной версии связь видна у вопроса.
+    await expect(
+      page.getByText('Время по отметкам: от «Сел за стол» до «Принесли меню»'),
+    ).toBeVisible()
+    await page.goto('/admin/questionnaires')
+    await page.getByRole('button', { name: 'Редактировать: Нават — основной' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Версия 2 · черновик' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Вопрос', exact: true }).click()
+    await page.getByLabel('Вопрос', { exact: true }).fill('Напитки подали')
+    await page.getByLabel('Считать время по отметкам').check()
+    await expect(page.getByLabel('От отметки')).toHaveValue('seated')
+    // Шкала 0–3: шаги до 5, 10 и 15 минут, дольше — 0.
+    await expect(page.getByLabel('Шаг 3: не дольше, мин')).toHaveValue('15')
+    await page.getByLabel('От отметки').selectOption({ label: 'Приняли заказ' })
+    await page.getByLabel('До отметки').selectOption({ label: 'Приняли заказ' })
+    // Одинаковые отметки не дают опубликовать.
+    await page.getByRole('button', { name: 'Опубликовать с' }).click()
+    const problems = page.getByRole('dialog', { name: 'Пока нельзя опубликовать' })
+    await expect(
+      problems.getByText('У вопроса 3 время считается между одной и той же отметкой'),
+    ).toBeVisible()
+    await problems.getByRole('button', { name: 'Перейти' }).click()
+    await expect(page.getByLabel('Считать время по отметкам')).toBeFocused()
+    await expect(
+      page.locator('.q-timer .field-error', {
+        hasText: 'У вопроса 3 время считается между одной и той же отметкой',
+      }),
+    ).toBeVisible()
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+
+    // Автосохранение уходит в save_version_content вместе со связью вопроса.
+    const saved = page.waitForRequest(
+      (request) =>
+        request.url().includes('/rpc/save_version_content') &&
+        /"to":"drinks".*"max_minutes":20/.test(request.postData() ?? ''),
+    )
+    await page.getByLabel('До отметки').selectOption({ label: 'Подали напитки' })
+    await page.getByRole('button', { name: 'Удалить шаг 3' }).click()
+    await page.getByLabel('Шаг 2: не дольше, мин').fill('20')
+    const body = (await saved).postDataJSON() as {
+      content: { questions: { text: string; timer: unknown }[] }[]
+    }
+    const question = body.content[0]!.questions.find((q) => q.text === 'Напитки подали')
+    expect(question?.timer).toEqual({
+      from: 'order',
+      to: 'drinks',
+      steps: [
+        { max_minutes: 5, points: 3 },
+        { max_minutes: 20, points: 2 },
+      ],
+    })
+    await expect(page.locator('.q-timer .field-error')).toBeHidden()
+  })
+
   test('на телефоне — только просмотр', async ({ page }, info) => {
     test.skip(info.project.name !== 'phone', 'Проверка для телефона')
     await signInAs(page, 'admin')

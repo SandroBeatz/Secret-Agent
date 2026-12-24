@@ -165,6 +165,7 @@ function catalogTables(): Record<string, Row[]> {
         show_if_question_id: null,
         show_if_option_ids: null,
         position: 1,
+        timer: null,
         question_options: [
           { id: 'o1', points: 0, label: 'Нет', position: 1 },
           { id: 'o2', points: 3, label: 'Да', position: 2 },
@@ -183,6 +184,8 @@ function catalogTables(): Record<string, Row[]> {
         show_if_question_id: null,
         show_if_option_ids: null,
         position: 2,
+        // Вопрос на время (#43): дольше 10 минут от «Сел за стол» до «Принесли меню» — штраф.
+        timer: { from: 'seated', to: 'menu', steps: [{ max_minutes: 10, points: 0 }] },
         question_options: [
           { id: 'o3', points: 0, label: 'Нет', position: 1 },
           { id: 'o4', points: -5, label: 'Да', position: 2 },
@@ -313,6 +316,7 @@ export async function fakeSupabase(page: Page) {
         visit_started_at: '2026-12-20T07:00:00Z',
         visit_ended_at: null,
         guests: 2,
+        time_marks: {},
       },
     ],
     answers: [
