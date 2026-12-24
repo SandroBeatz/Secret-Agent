@@ -127,6 +127,9 @@ test.describe('уведомления', () => {
     await expect(page.getByRole('heading', { name: 'Куда присылать' })).toBeHidden()
     await page.getByRole('button', { name: /Отчёт возвращён/ }).click()
     await expect(page).toHaveURL(/\/agent\/tasks\/g1$/)
+    // В карточке задания нижней панели нет: назад — кнопкой экрана, и там счётчик уже пуст.
+    await expect(page.getByRole('navigation', { name: 'Главное меню' })).toHaveCount(0)
+    await page.getByRole('link', { name: 'К заданиям' }).click()
     await expect(page.getByRole('link', { name: 'Уведомления', exact: true })).toBeVisible()
   })
 

@@ -8,6 +8,11 @@ export const ru = {
       later: 'Позже',
       reload: 'Обновить',
     },
+    // Жест «потянуть вниз» на телефоне.
+    refresh: {
+      refreshing: 'Обновляем…',
+      done: 'Данные обновлены',
+    },
   },
   roles: {
     admin: 'Админ',

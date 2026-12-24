@@ -90,3 +90,30 @@ test('выбранная тема переживает перезагрузку 
   expect(bg).toBe('rgb(239, 237, 232)')
   await expect(page.getByRole('radio', { name: 'Светлая' })).toBeChecked()
 })
+
+test('телефон: потянуть вниз обновляет экран, на подстранице нижней панели нет', async ({
+  page,
+  context,
+}, info) => {
+  test.skip(info.project.name !== 'phone', 'жест и нижняя панель — только на телефоне')
+  await signInAs(page, 'agent')
+  await page.goto('/agent')
+  const menu = page.getByRole('navigation', { name: 'Главное меню' })
+  await expect(menu).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Мои задания' })).toBeVisible()
+
+  const cdp = await context.newCDPSession(page)
+  const at = (y: number) => [{ x: 200, y }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(150) })
+  for (let y = 170; y <= 430; y += 20)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(y) })
+  await expect(page.locator('.pull-refresh')).toHaveAttribute('data-ready', '')
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect(page.locator('.pull-refresh-status')).toHaveText('Данные обновлены')
+  await expect(page.locator('.pull-refresh')).toHaveCount(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  await page.goto('/agent/tasks/g1')
+  await expect(page.getByRole('link', { name: 'К заданиям' })).toBeVisible()
+  await expect(menu).toHaveCount(0)
+})

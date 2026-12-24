@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../i18n/ru'
@@ -133,5 +133,77 @@ describe('админ города', () => {
   it('в «Ещё» подпись роли — «Админ города»', async () => {
     open('/admin/more')
     expect(await screen.findByText(ru.roles.city_admin)).toBeInTheDocument()
+  })
+})
+
+// На подстранице нижней панели нет: назад ведёт кнопка экрана (боковое меню остаётся).
+describe('нижняя панель на подстраницах', () => {
+  beforeEach(() => resetAuthForTests())
+
+  it('у агента: в разделе панель есть, в карточке задания — нет, а «Назад» есть', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: AGENT_ID })
+    open('/agent/history')
+    expect(await screen.findByRole('navigation', { name: ru.nav.main })).toBeInTheDocument()
+  })
+
+  it('карточка задания агента — без панели, с кнопкой назад', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: AGENT_ID })
+    open('/agent/tasks/t1')
+    expect(await screen.findByRole('link', { name: ru.agentTasks.detail.back })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: ru.nav.main })).not.toBeInTheDocument()
+  })
+
+  it('у админа на отчёте остаётся только боковое меню', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: ADMIN_ID })
+    open('/admin/review')
+    expect(await screen.findAllByRole('navigation', { name: ru.nav.main })).toHaveLength(2)
+    resetAuthForTests()
+  })
+
+  it('отчёт на проверке у админа — одна навигация (боковая), нижней нет', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: ADMIN_ID })
+    open('/admin/review/t1')
+    const navs = await screen.findAllByRole('navigation', { name: ru.nav.main })
+    expect(navs).toHaveLength(1)
+    expect(navs[0]).toHaveClass('sidebar')
+  })
+})
+
+describe('переходы по нижней панели', () => {
+  beforeEach(() => resetAuthForTests())
+
+  function openRouter(path: string) {
+    const router = createMemoryRouter(routes, { initialEntries: [path] })
+    render(<RouterProvider router={router} />)
+    return router
+  }
+
+  it('у агента вкладка заменяет раздел в истории: «свайп назад» не уводит на прошлую', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: AGENT_ID })
+    const router = openRouter('/agent/history')
+    const tabbar = await screen.findByRole('navigation', { name: ru.nav.main })
+    fireEvent.click(within(tabbar).getByRole('link', { name: ru.nav.profile }))
+    expect(router.state.location.pathname).toBe('/agent/profile')
+    expect(router.state.historyAction).toBe('REPLACE')
+  })
+
+  it('у админа на телефоне вкладки и «Ещё» заменяют раздел, а боковое меню — обычный шаг', async () => {
+    installFakeSupabase({ profiles: PROFILES, signedInAs: ADMIN_ID })
+    const router = openRouter('/admin/review')
+    await screen.findAllByRole('navigation', { name: ru.nav.main })
+    const tabbar = document.querySelector<HTMLElement>('.tabbar')!
+    fireEvent.click(within(tabbar).getByRole('link', { name: ru.nav.payouts }))
+    expect(router.state.location.pathname).toBe('/admin/payouts')
+    expect(router.state.historyAction).toBe('REPLACE')
+
+    fireEvent.click(within(tabbar).getByRole('link', { name: ru.nav.more }))
+    expect(router.state.location.pathname).toBe('/admin/more')
+    expect(router.state.historyAction).toBe('REPLACE')
+
+    const sidebar = document.querySelector<HTMLElement>('.sidebar')!
+    fireEvent.click(within(sidebar).getByRole('link', { name: ru.nav.review }))
+    expect(router.state.location.pathname).toBe('/admin/review')
+    expect(router.state.historyAction).toBe('PUSH')
+    resetAuthForTests()
   })
 })

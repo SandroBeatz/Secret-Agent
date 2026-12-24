@@ -59,6 +59,8 @@
   /* Скелетон загрузки: плашка и блик поверх карточки и фона страницы. */
   --skeleton: rgb(20 20 20 / 8%);
   --skeleton-shine: rgb(20 20 20 / 2.5%);
+  /* Затемнение над нижней панелью телефона: контент тает в цвет фона. */
+  --nav-fade: #efede8;
 
   /* Картинки, у которых есть вариант для тёмной темы (логотип). */
   --show-light: inline-block;
@@ -122,6 +124,7 @@
     --scrim: rgb(0 0 0 / 55%);
     --skeleton: rgb(255 255 255 / 8%);
     --skeleton-shine: rgb(255 255 255 / 15%);
+    --nav-fade: #1e1f21;
     --show-light: none;
     --show-dark: inline-block;
   }
@@ -177,6 +180,7 @@
   --scrim: rgb(0 0 0 / 55%);
   --skeleton: rgb(255 255 255 / 8%);
   --skeleton-shine: rgb(255 255 255 / 15%);
+  --nav-fade: #1e1f21;
   --show-light: none;
   --show-dark: inline-block;
 }
