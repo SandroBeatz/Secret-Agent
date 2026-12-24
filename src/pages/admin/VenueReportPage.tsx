@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -10,6 +11,7 @@ import { ErrorState, LoadingState } from '../../components/States'
 import { loadVenueEmails, sendVenueEmail, type VenueEmail } from '../../lib/venueEmail'
 import { generateVenueSummary } from '../../lib/venueSummary'
 import { formatDate, formatDateTime, formatMonth, formatPeriod } from '../../lib/format'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   isVisitPhotos,
   loadVenueReport,
@@ -23,11 +25,6 @@ import { ReportPhotos } from '../agent/Photos'
 import { useVenuePdf } from './useVenuePdf'
 import { VenuePreview } from './VenuePreview'
 import { STATE_TONES } from './venueStates'
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: VenueError }
-  | { state: 'ready'; report: VenueReport }
 
 interface Texts {
   summary: string
@@ -75,41 +72,42 @@ const blank = (value: string) => (value.trim() === '' ? null : value.trim())
 export function VenueReportPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
-  const [texts, setTexts] = useState<Texts>({ summary: '', recommendations: '', email: '' })
+  const queryClient = useQueryClient()
+  const reportKey = queryKeys.venueReports.report(id)
+  const query = useQuery<VenueReport, LoadError<VenueError>>({
+    queryKey: reportKey,
+    queryFn: () => unwrap(loadVenueReport(id)),
+  })
+  const load = viewOf(query)
+  const emailsQuery = useQuery<VenueEmail[]>({
+    queryKey: queryKeys.venueReports.emails(id),
+    queryFn: () => loadVenueEmails(id),
+    enabled: query.data !== undefined,
+  })
+  const emails = emailsQuery.data ?? []
+  // Текст, который админ правит. null — не правил: на экране сохранённый.
+  const [edited, setEdited] = useState<Texts | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
   // Подтверждение отправки: письмом или только отметкой (без письма).
   const [confirm, setConfirm] = useState<'email' | 'manual' | null>(null)
-  const [emails, setEmails] = useState<VenueEmail[]>([])
   const [emailing, setEmailing] = useState(false)
   const [ai, setAi] = useState(false)
   const [aiConfirm, setAiConfirm] = useState(false)
   const pdf = useVenuePdf(setNotice)
-  const latest = useRef(0)
-  // Кнопки статуса сменяют друг друга: фокус переносим на сообщение о результате.
+  // Кнопки статуса сменяют друг друга: фокус переносим на сообщение о результате. Плашка
+  // прилипла к низу экрана: прокручивать к ней не нужно.
   const noticeRef = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
-    if (notice) noticeRef.current?.focus()
+    if (notice) noticeRef.current?.focus({ preventScroll: true })
   }, [notice])
 
-  const reload = useCallback(
-    async (keepTexts = false) => {
-      const call = ++latest.current
-      const r = await loadVenueReport(id)
-      if (call !== latest.current) return
-      if (r.error) return setLoad({ state: 'error', error: r.error })
-      setLoad({ state: 'ready', report: r.data })
-      if (!keepTexts) setTexts(textsOf(r.data))
-      setEmails(await loadVenueEmails(id))
-    },
-    [id],
-  )
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
+  /** Отчёт изменился: перечитать его (от периодов зависят баллы), список месяца и управляющих. */
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.venueReports.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.manager.all }),
+    ])
 
   if (load.state === 'loading') return <LoadingState />
   if (load.state === 'error') {
@@ -121,7 +119,7 @@ export function VenueReportPage() {
               ? 'venueReports.errors.forbidden'
               : 'venueReports.errors.load',
           )}
-          onRetry={() => void reload()}
+          onRetry={() => void query.refetch()}
         />
         <ButtonLink to="/admin/venue-reports" variant="secondary">
           {t('venueReport.back')}
@@ -130,10 +128,12 @@ export function VenueReportPage() {
     )
   }
 
-  const report = load.report
+  const report = load.data
   const lastEmail = emails[0] ?? null
   const sent = report.status === 'sent'
   const saved = textsOf(report)
+  const texts = edited ?? saved
+  const setTexts = (next: Texts) => setEdited(next)
   const dirty =
     texts.summary !== saved.summary ||
     texts.recommendations !== saved.recommendations ||
@@ -150,15 +150,15 @@ export function VenueReportPage() {
     if (busy) return
     setBusy(true)
     setNotice(null)
-    // Флажок переключается сразу, баллы досчитает перечитывание.
-    setLoad({ state: 'ready', report: applyPatch(report, patch) })
+    // Флажок переключается сразу (в том же нажатии), баллы досчитает перечитывание.
+    queryClient.setQueryData(reportKey, applyPatch(report, patch))
     const error = await saveVenueReport(id, { ...(dirty ? textPatch : {}), ...patch })
     if (error) {
-      setLoad({ state: 'ready', report })
+      queryClient.setQueryData(reportKey, report)
       setBusy(false)
       return setNotice({ error: true, text: t(`venueReports.errors.${error}`) })
     }
-    await reload(true)
+    await refresh()
     setBusy(false)
     if (done) setNotice({ error: false, text: done })
   }
@@ -194,7 +194,7 @@ export function VenueReportPage() {
     if (mode === 'email') {
       // PDF собирается из сохранённого отчёта с несохранённым текстом — как в предпросмотре.
       const r = await sendVenueEmail(shown)
-      await reload(true)
+      await refresh()
       setBusy(false)
       if (r.error) return setNotice({ error: true, text: t(`venueEmail.errors.${r.error}`) })
       return setNotice({ error: false, text: t('venueEmail.sent') })
@@ -202,7 +202,8 @@ export function VenueReportPage() {
     const r = await markVenueReportSent(id)
     setBusy(false)
     if (r.error) return setNotice({ error: true, text: t(`venueReports.errors.${r.error}`) })
-    setLoad({ state: 'ready', report: r.data })
+    queryClient.setQueryData(reportKey, r.data)
+    void refresh()
     setNotice({ error: false, text: t('venueReport.sentDone') })
   }
 
@@ -229,8 +230,13 @@ export function VenueReportPage() {
     const error = await saveVenueReport(id, patch)
     // Не сохранился — в поля не ставим: иначе непроверенный текст ушёл бы при отправке.
     if (!error) {
-      setTexts((prev) => ({ ...prev, summary: r.summary, recommendations: r.recommendations }))
-      await reload(true)
+      // Адрес, набранный за это время, остаётся.
+      setEdited((prev) => ({
+        ...(prev ?? saved),
+        summary: r.summary,
+        recommendations: r.recommendations,
+      }))
+      await refresh()
     }
     setAi(false)
     setBusy(false)
@@ -261,17 +267,6 @@ export function VenueReportPage() {
         </div>
         <Badge tone={STATE_TONES[report.status]}>{t(`venueReports.state.${report.status}`)}</Badge>
       </header>
-
-      {notice && (
-        <p
-          ref={noticeRef}
-          tabIndex={-1}
-          className={`auth-notice${notice.error ? ' auth-notice-error' : ''}`}
-          role={notice.error ? 'alert' : 'status'}
-        >
-          {notice.text}
-        </p>
-      )}
 
       <div className="venue-layout">
         <div className="venue-editor">
@@ -527,6 +522,20 @@ export function VenueReportPage() {
           <VenuePreview report={shown} />
         </div>
       </div>
+
+      {/* Плашка о результате — у нижнего края экрана: появляясь, она не сдвигает страницу. */}
+      {notice && (
+        <div className="notice-dock">
+          <p
+            ref={noticeRef}
+            tabIndex={-1}
+            className={`auth-notice ${notice.error ? 'auth-notice-error' : 'auth-notice-info'}`}
+            role={notice.error ? 'alert' : 'status'}
+          >
+            {notice.text}
+          </p>
+        </div>
+      )}
 
       <Dialog
         open={aiConfirm}

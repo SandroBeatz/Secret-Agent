@@ -40,9 +40,8 @@ export function createQueryClient(): QueryClient {
         gcTime: 5 * 60_000,
         retry: shouldRetry,
         refetchOnWindowFocus: true,
-        // Повторный заход на экран: данные из кэша сразу, а свежие — тихо следом. Так список
-        // не отстаёт от действий на экранах, которые ещё не сообщают кэшу об изменениях.
-        refetchOnMount: 'always',
+        // Повторный заход на экран: данные из кэша сразу; устарели (30 с) — свежие тихо следом.
+        // Свои действия экраны сами сообщают кэшу (invalidateWork и ключи разделов).
         // Без сети запрос всё равно выполняется: функции load* сами отвечают «нет сети», а
         // задания агента берутся из телефона (src/lib/offline.ts). Иначе — вечная загрузка.
         networkMode: 'always',
@@ -122,6 +121,8 @@ export const queryKeys = {
   review: {
     all: ['review'] as const,
     queue: (role: 'curator' | 'admin') => ['review', 'queue', role] as const,
+    /** Отчёт на проверке. Роль ответ не меняет: что видно, решает база по пользователю. */
+    detail: (taskId: string) => ['review', 'detail', taskId] as const,
   },
   payouts: {
     all: ['payouts'] as const,
@@ -129,16 +130,23 @@ export const queryKeys = {
     register: (periodId: string) => ['payouts', 'register', periodId] as const,
     history: () => ['payouts', 'history'] as const,
   },
-  agentTasks: { all: ['agentTasks'] as const },
+  agentTasks: {
+    all: ['agentTasks'] as const,
+    list: () => ['agentTasks', 'list'] as const,
+    detail: (taskId: string) => ['agentTasks', 'detail', taskId] as const,
+  },
   venueReports: {
     all: ['venueReports'] as const,
     months: () => ['venueReports', 'months'] as const,
     month: (month: string) => ['venueReports', 'month', month] as const,
+    report: (id: string) => ['venueReports', 'report', id] as const,
+    emails: (id: string) => ['venueReports', 'emails', id] as const,
   },
   manager: {
     all: ['manager'] as const,
     reports: () => ['manager', 'reports'] as const,
     report: (id: string) => ['manager', 'report', id] as const,
+    photo: (report: string, photo: string) => ['manager', 'photo', report, photo] as const,
   },
   notifications: {
     all: ['notifications'] as const,
@@ -150,7 +158,34 @@ export const queryKeys = {
     all: ['analytics'] as const,
     /** Периоды, города и бренды для фильтров дашборда. */
     options: () => ['analytics', 'options'] as const,
+    /** Периоды для карточки локации. */
+    periods: () => ['analytics', 'periods'] as const,
+    location: (locationId: string, periodId: string) =>
+      ['analytics', 'location', locationId, periodId] as const,
     dashboard: (periodId: string, cityId: string | null, brandId: string | null) =>
       ['analytics', 'dashboard', periodId, cityId, brandId] as const,
   },
 } as const
+
+/**
+ * Разделы, которые зависят от заданий и отчётов: статус задания виден на доске, в очереди
+ * проверки, у агента, в плане, выплатах, аналитике и отчётах заведениям. Действие с заданием
+ * или отчётом помечает их все устаревшими: открытые обновятся сразу, остальные — при заходе.
+ */
+export const WORK_KEYS = [
+  queryKeys.review.all,
+  queryKeys.board.all,
+  queryKeys.agentTasks.all,
+  queryKeys.plan.all,
+  queryKeys.payouts.all,
+  queryKeys.venueReports.all,
+  queryKeys.manager.all,
+  queryKeys.analytics.all,
+  queryKeys.team.all,
+  queryKeys.notifications.all,
+] as const
+
+/** Задание или отчёт изменились: обновить всё, что их показывает. Ждёт открытые экраны. */
+export async function invalidateWork(client: QueryClient = getQueryClient()) {
+  await Promise.all(WORK_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })))
+}

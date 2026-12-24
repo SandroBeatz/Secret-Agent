@@ -2691,6 +2691,11 @@ button.text-link {
   font-size: 32px;
 }
 
+/*
+ * Плашка о результате действия прилипает к низу экрана и не сдвигает страницу: кнопки
+ * остаются под курсором. Так на выплатах и в отчёте заведению.
+ */
+.notice-dock,
 .payouts-dock {
   position: sticky;
   bottom: 16px;
@@ -2699,9 +2704,18 @@ button.text-link {
   gap: 8px;
 }
 
+.notice-dock .auth-notice,
 .payouts-dock .auth-notice {
   margin: 0;
   box-shadow: var(--shadow-float);
+}
+
+@media (max-width: 767px) {
+  /* Над нижней навигацией. */
+  .notice-dock,
+  .payouts-dock {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
 }
 
 .payouts-selection {

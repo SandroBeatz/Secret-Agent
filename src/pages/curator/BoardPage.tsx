@@ -39,7 +39,7 @@ import {
   formatPeriod,
 } from '../../lib/format'
 import { usePhone } from '../../lib/media'
-import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
+import { invalidateWork, queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 
 type Load =
   | { state: 'loading' }
@@ -123,8 +123,8 @@ export function BoardPage() {
   async function finish(text: string) {
     setDialog(null)
     setNotice({ tone: 'info', text })
-    // Доска и счётчики просрочки в периодах изменились.
-    await queryClient.invalidateQueries({ queryKey: queryKeys.board.all })
+    // Доска и счётчики просрочки в периодах изменились, а с ними — агенты, очередь и остальное.
+    await invalidateWork(queryClient)
     requestAnimationFrame(() => {
       const from = opener.current
       if (from?.isConnected) from.focus()

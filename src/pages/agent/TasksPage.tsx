@@ -44,8 +44,11 @@ export function TasksPage() {
   const auth = useAuth()
   const queryClient = useQueryClient()
   const query = useQuery<Tasks, LoadError<AgentTasksError>>({
-    queryKey: queryKeys.agentTasks.all,
+    queryKey: queryKeys.agentTasks.list(),
     queryFn: fetchTasks,
+    // Черновики и отправка без сети (src/lib/offline.ts) меняют задания мимо кэша: при заходе
+    // на экран — всегда свежий список (из кэша сразу, следом с сервера или с телефона).
+    refetchOnMount: 'always',
   })
   const load = viewOf(query)
   const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.agentTasks.all })

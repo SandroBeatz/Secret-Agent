@@ -68,11 +68,23 @@ describe('кэш экрана', () => {
     )
   }
 
-  it('повторный заход показывает данные сразу и тихо обновляет их', async () => {
+  it('повторный заход сразу после первого — из кэша, без запроса', async () => {
+    api.loadManagerReports.mockResolvedValue({ data: [venue('Ахунбаева, 129')], error: null })
+    open().unmount()
+    await waitFor(() => expect(api.loadManagerReports).toHaveBeenCalledTimes(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    open()
+    expect(await screen.findByText('Нават · Ахунбаева, 129')).toBeInTheDocument()
+    expect(api.loadManagerReports).toHaveBeenCalledTimes(1)
+  })
+
+  it('повторный заход на устаревшие данные показывает их сразу и тихо обновляет', async () => {
     api.loadManagerReports.mockResolvedValue({ data: [venue('Ахунбаева, 129')], error: null })
     const first = open()
     expect(await screen.findByText('Нават · Ахунбаева, 129')).toBeInTheDocument()
     first.unmount()
+    // Данные устарели (прошло 30 с или их пометило действие на другом экране).
+    await getQueryClient().invalidateQueries({ refetchType: 'none' })
 
     let answer: (value: unknown) => void = () => {}
     api.loadManagerReports.mockReturnValue(new Promise((resolve) => (answer = resolve)))

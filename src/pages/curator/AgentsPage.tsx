@@ -45,7 +45,12 @@ export function AgentsPage() {
     queryFn: async () => (await unwrap(loadAgents())).agents,
   })
   const load = viewOf(query)
-  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.team.curatorAgents() })
+  // Агенты видны и в назначении заданий на доске.
+  const reload = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.team.curatorAgents() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.board.all }),
+    ])
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState<{ kind: 'new' } | { kind: 'agent'; id: string } | null>(null)

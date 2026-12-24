@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ru } from '../../../i18n/ru'
+import { getQueryClient, queryKeys } from '../../../lib/query'
 import type { FullSection, QuestionnaireDetail } from '../../../lib/questionnaires'
 import { BuilderPage } from './BuilderPage'
 
@@ -446,5 +447,101 @@ describe('конструктор', () => {
     expect(api.saveVersionContent.mock.invocationCallOrder.at(-1)!).toBeLessThan(
       api.publishVersion.mock.invocationCallOrder[0]!,
     )
+  })
+})
+
+describe('конструктор и кэш запросов', () => {
+  it('черновик из кэша не открывается: конструктор ждёт ответа базы', async () => {
+    // Просмотр опросника прочитал черновик раньше, а автосохранение с тех пор его изменило.
+    const client = getQueryClient()
+    client.setQueryData(queryKeys.questionnaires.detail('q1'), DETAIL)
+    client.setQueryData(queryKeys.questionnaires.version('v2'), [
+      { ...CONTENT[0]!, title: 'Старое название' },
+    ])
+    let answer: (value: unknown) => void = () => {}
+    api.loadVersionContent.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    open()
+    await waitFor(() => expect(api.loadVersionContent).toHaveBeenCalledWith('v2'))
+    expect(screen.queryByLabelText(b.sectionTitle)).toBeNull()
+    expect(screen.queryByDisplayValue('Старое название')).toBeNull()
+    answer({ data: CONTENT, error: null })
+    expect(await screen.findByLabelText(b.sectionTitle)).toHaveValue('Входная группа')
+  })
+
+  it('свежий ответ с ошибкой — ошибка, а не черновик из кэша', async () => {
+    getQueryClient().setQueryData(queryKeys.questionnaires.detail('q1'), DETAIL)
+    getQueryClient().setQueryData(queryKeys.questionnaires.version('v2'), CONTENT)
+    api.loadVersionContent.mockResolvedValue({ data: null, error: 'server' })
+    open()
+    expect(await screen.findByText(ru.questionnaires.errors.load)).toBeInTheDocument()
+    expect(screen.queryByLabelText(b.sectionTitle)).toBeNull()
+  })
+
+  it('открытый конструктор не пропадает, если перечитывание потом не удалось', async () => {
+    open()
+    const user = userEvent.setup()
+    const title = await screen.findByLabelText(b.sectionTitle)
+    await user.type(title, '!')
+    // Например, сохранение с прошлого захода дошло и пометило опросник: ответ — сбой сети.
+    api.loadQuestionnaire.mockResolvedValue({ data: null, error: 'network' })
+    api.loadVersionContent.mockResolvedValue({ data: null, error: 'network' })
+    await act(async () => {
+      await getQueryClient().invalidateQueries({ queryKey: queryKeys.questionnaires.all })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(api.loadVersionContent).toHaveBeenCalledTimes(2)
+    expect(screen.getByLabelText(b.sectionTitle)).toHaveValue('Входная группа!')
+    expect(screen.queryByText(ru.questionnaires.errors.network)).toBeNull()
+  })
+
+  it('автосохранение помечает просмотр и список опросников устаревшими', async () => {
+    const client = getQueryClient()
+    client.setQueryData(queryKeys.questionnaires.list(), [])
+    open()
+    const user = userEvent.setup()
+    const title = await screen.findByLabelText(b.sectionTitle)
+    await user.type(title, '!')
+    await waitFor(() => expect(api.saveVersionContent).toHaveBeenCalled(), { timeout: 3000 })
+    await waitFor(() =>
+      expect(client.getQueryState(queryKeys.questionnaires.list())?.isInvalidated).toBe(true),
+    )
+    // Сам конструктор после сохранения не перечитывается: правки живут на экране.
+    expect(api.loadVersionContent).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText(b.sectionTitle)).toHaveValue('Входная группа!')
+  })
+})
+
+describe('конструктор и кэш: уход с экрана и публикация (tester, PR #114)', () => {
+  it('ушли до автосохранения: правка сохраняется, и только после этого просмотр устаревает', async () => {
+    const client = getQueryClient()
+    const router = open()
+    const user = userEvent.setup()
+    const title = await screen.findByLabelText(b.sectionTitle)
+    let saved: (value: unknown) => void = () => {}
+    api.saveVersionContent.mockReturnValue(new Promise((resolve) => (saved = resolve)))
+    await user.type(title, '?')
+    // Ушли раньше паузы автосохранения: сохранение уходит при уходе с экрана.
+    await act(() => router.navigate('/admin/questionnaires/q1'))
+    expect(api.saveVersionContent).toHaveBeenCalledTimes(1)
+    expect(lastSaved()[0]!.title).toBe('Входная группа?')
+    client.setQueryData(queryKeys.questionnaires.detail('q1'), DETAIL)
+    // Пока сохранение не дошло, просмотр, прочитавший черновик, не помечается.
+    expect(client.getQueryState(queryKeys.questionnaires.detail('q1'))?.isInvalidated).toBe(false)
+    await act(async () => saved(null))
+    await waitFor(() =>
+      expect(client.getQueryState(queryKeys.questionnaires.detail('q1'))?.isInvalidated).toBe(true),
+    )
+  })
+
+  it('публикация помечает список и просмотр опросника устаревшими', async () => {
+    const client = getQueryClient()
+    client.setQueryData(queryKeys.questionnaires.list(), [])
+    const router = open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Опубликовать с/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Опубликовать версию 2?' })
+    await user.click(within(dialog).getByRole('button', { name: b.publishConfirm }))
+    await waitFor(() => expect(router.state.location.search).toBe('?v=v2'))
+    expect(client.getQueryState(queryKeys.questionnaires.list())?.isInvalidated).toBe(true)
   })
 })

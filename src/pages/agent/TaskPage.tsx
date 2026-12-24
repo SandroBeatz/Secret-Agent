@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -8,27 +9,30 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States'
 import { lastDay, loadAgentTask, type AgentTask, type AgentTasksError } from '../../lib/agentTasks'
 import { changeAssignment } from '../../lib/assignments'
 import { formatMoney } from '../../lib/format'
-import { loadVersionContent, type FullSection } from '../../lib/questionnaires'
+import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
+import {
+  loadVersionContent,
+  type FullSection,
+  type QuestionnaireError,
+} from '../../lib/questionnaires'
 import { DeclineDialog } from './DeclineDialog'
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; error: AgentTasksError }
-  | { state: 'ready'; task: AgentTask | null }
-
-type Content =
-  | { state: 'closed' }
-  | { state: 'loading' }
-  | { state: 'error' }
-  | { state: 'ready'; sections: FullSection[] }
 
 /** Карточка задания (#19): что и где проверить, требования, опросник до визита, принять или отказаться. */
 export function TaskPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const [load, setLoad] = useState<Load>({ state: 'loading' })
-  const [content, setContent] = useState<Content>({ state: 'closed' })
+  const queryClient = useQueryClient()
+  const taskQuery = useQuery<AgentTask | null, LoadError<AgentTasksError>>({
+    queryKey: queryKeys.agentTasks.detail(id),
+    queryFn: () => unwrap(loadAgentTask(id)),
+    // Как и список: черновик и отправка без сети меняют задание мимо кэша.
+    refetchOnMount: 'always',
+  })
+  const load = viewOf(taskQuery)
+  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.agentTasks.all })
+  // Опросник для чтения грузится по кнопке и остаётся в кэше: повторное открытие — сразу.
+  const [reading, setReading] = useState(false)
   const [declining, setDeclining] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -36,30 +40,22 @@ export function TaskPage() {
   const request = useRef(crypto.randomUUID())
   const declineButton = useRef<HTMLButtonElement>(null)
 
-  const reload = useCallback(async () => {
-    const result = await loadAgentTask(id)
-    setLoad(
-      result.error
-        ? { state: 'error', error: result.error }
-        : { state: 'ready', task: result.data },
-    )
-  }, [id])
+  const task = load.state === 'ready' ? load.data : null
+  const contentQuery = useQuery<FullSection[], LoadError<QuestionnaireError>>({
+    queryKey: queryKeys.questionnaires.version(task?.questionnaire_version_id ?? ''),
+    queryFn: () => unwrap(loadVersionContent(task!.questionnaire_version_id)),
+    enabled: reading && !!task,
+    // Опубликованная версия опросника не меняется.
+    staleTime: Infinity,
+  })
+  const content = !reading ? { state: 'closed' as const } : viewOf(contentQuery)
 
-  useEffect(() => {
-    // Загрузка при открытии экрана: состояние меняется после ответа базы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload()
-  }, [reload])
-
-  const task = load.state === 'ready' ? load.task : null
-
-  async function toggleQuestionnaire() {
+  function toggleQuestionnaire() {
     if (!task) return
-    if (content.state === 'ready' || content.state === 'loading')
-      return setContent({ state: 'closed' })
-    setContent({ state: 'loading' })
-    const result = await loadVersionContent(task.questionnaire_version_id)
-    setContent(result.error ? { state: 'error' } : { state: 'ready', sections: result.data })
+    if (content.state === 'ready' || content.state === 'loading') return setReading(false)
+    setReading(true)
+    // После ошибки — новая попытка.
+    if (contentQuery.isError) void contentQuery.refetch()
   }
 
   async function accept() {
@@ -112,10 +108,7 @@ export function TaskPage() {
         <section className="card">
           <ErrorState
             text={t(`agentTasks.errors.${load.error === 'network' ? 'network' : 'load'}`)}
-            onRetry={() => {
-              setLoad({ state: 'loading' })
-              void reload()
-            }}
+            onRetry={() => void taskQuery.refetch()}
           />
         </section>
       )}
@@ -187,7 +180,7 @@ export function TaskPage() {
               variant="secondary"
               aria-expanded={content.state !== 'closed'}
               aria-controls="task-questionnaire"
-              onClick={() => void toggleQuestionnaire()}
+              onClick={toggleQuestionnaire}
             >
               {t(
                 content.state === 'closed' || content.state === 'error'
@@ -202,7 +195,7 @@ export function TaskPage() {
                   {t('agentTasks.detail.questionnaireError')}
                 </p>
               )}
-              {content.state === 'ready' && <Questionnaire sections={content.sections} />}
+              {content.state === 'ready' && <Questionnaire sections={content.data} />}
             </div>
           </section>
 
@@ -262,9 +255,10 @@ export function TaskPage() {
             requestAnimationFrame(() => declineButton.current?.focus())
           }}
           onStale={() => void reload()}
-          onDone={() =>
+          onDone={() => {
+            void reload()
             navigate('/agent', { state: { notice: t('agentTasks.declineDialog.done') } })
-          }
+          }}
         />
       )}
     </>

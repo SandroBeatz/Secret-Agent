@@ -19,7 +19,7 @@ import {
 } from '../../lib/format'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
-import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
+import { invalidateWork, queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import {
   byCity,
   deadlineDay,
@@ -121,9 +121,12 @@ export function PlanPage() {
   const [dialog, setDialog] = useState<Open | null>(null)
   const opener = useRef<HTMLElement | null>(null)
 
-  /** Сохранённое изменилось: свежие строки из базы, правки на экране — заново. */
+  /**
+   * Сохранённое изменилось: свежие строки из базы, правки на экране — заново. План задаёт
+   * задания: доска, очередь и остальное, где они видны, тоже устарели.
+   */
   async function reload() {
-    await queryClient.invalidateQueries({ queryKey: queryKeys.plan.all })
+    await invalidateWork(queryClient)
     setChoices(new Map())
   }
 
