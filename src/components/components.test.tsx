@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Button } from './Button'
 import { Dialog } from './Dialog'
 import { TextField } from './Field'
+import { Skeleton, SkeletonLines, SkeletonRegion } from './Skeleton'
 import { ErrorState } from './States'
 import { Tabs } from './Tabs'
 import { ThemeSwitch } from './ThemeSwitch'
@@ -173,5 +174,44 @@ describe('ThemeSwitch', () => {
     expect(screen.getByRole('radio', { name: 'Тёмная' })).toBeChecked()
     fireEvent.click(screen.getByRole('radio', { name: 'Как в системе' }))
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
+  })
+})
+
+describe('Skeleton', () => {
+  it('плашки скрыты от диктора, подпись «Загрузка…» одна на весь скелетон', () => {
+    const { container } = render(
+      <SkeletonRegion className="stack">
+        <h2>
+          <Skeleton width={120} />
+        </h2>
+        <p>
+          <SkeletonLines widths={['90%', '50%']} />
+        </p>
+        <Skeleton shape="box" className="badge" width={60} />
+      </SkeletonRegion>,
+    )
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Загрузка…')
+    // Заголовок-заготовка внутри скрытого блока не попадает в дерево доступности.
+    expect(screen.queryByRole('heading')).toBeNull()
+    const region = container.querySelector('[data-skeleton]')!
+    expect(region).toHaveAttribute('aria-hidden', 'true')
+    expect(region).toHaveClass('stack')
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(4)
+    for (const plate of container.querySelectorAll('.skeleton'))
+      expect(plate).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('без класса контейнер не влияет на раскладку', () => {
+    const { container } = render(
+      <SkeletonRegion label="Загружаем задания">
+        <Skeleton shape="circle" width={40} />
+      </SkeletonRegion>,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Загружаем задания')
+    expect(container.querySelector('[data-skeleton]')).toHaveClass('skeleton-contents')
+    const circle = container.querySelector('.skeleton-circle') as HTMLElement
+    expect(circle.style.width).toBe('40px')
+    expect(circle.style.height).toBe('40px')
   })
 })

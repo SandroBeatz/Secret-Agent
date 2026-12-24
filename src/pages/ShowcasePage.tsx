@@ -8,6 +8,7 @@ import { CheckField, SelectField, TextAreaField, TextField } from '../components
 import { Segmented } from '../components/Segmented'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
+import { Skeleton, SkeletonLines, SkeletonRegion } from '../components/Skeleton'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { Tabs } from '../components/Tabs'
 import { ThemeSwitch } from '../components/ThemeSwitch'
@@ -237,6 +238,46 @@ export function ShowcasePage() {
             <ErrorState onRetry={() => undefined} />
           </div>
         </div>
+      </section>
+
+      <section aria-labelledby="sc-skeleton" className="stack-section">
+        <h2 id="sc-skeleton">{t('showcase.skeleton')}</h2>
+        <p className="muted">{t('showcase.skeletonText')}</p>
+        <SkeletonRegion className="grid-3">
+          <article className="card">
+            <div className="row">
+              <Skeleton shape="circle" width={44} />
+              <h2 style={{ flex: 1 }}>
+                <Skeleton width="70%" />
+              </h2>
+            </div>
+            <p className="muted">
+              <SkeletonLines widths={['95%', '80%', '55%']} />
+            </p>
+            <div className="row">
+              <Skeleton shape="box" className="badge" width={64} />
+              <Skeleton shape="box" className="badge" width={48} />
+            </div>
+          </article>
+          <article className="card">
+            <Skeleton shape="block" height={120} style={{ borderRadius: 'var(--radius-inner)' }} />
+            <p className="muted">
+              <SkeletonLines widths={['60%', '40%']} />
+            </p>
+            <Skeleton shape="box" className="btn btn-md btn-block" />
+          </article>
+          <article className="card">
+            <p className="muted">
+              <Skeleton width="50%" />
+            </p>
+            <p className="metric">
+              <Skeleton width="40%" />
+            </p>
+            <p className="muted">
+              <Skeleton width="65%" />
+            </p>
+          </article>
+        </SkeletonRegion>
       </section>
 
       <section className="card" aria-labelledby="sc-logo">

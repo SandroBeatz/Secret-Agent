@@ -7,7 +7,9 @@ import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { SelectField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
+import { PersonListSkeleton } from '../team/PersonSkeleton'
 import { useCityAdmin } from '../../lib/auth'
 import { focusFirstInvalid } from '../../lib/forms'
 import { usePhone } from '../../lib/media'
@@ -114,7 +116,7 @@ export function TeamPage() {
         </div>
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <TeamSkeleton phone={phone} cityAdmin={cityAdmin} />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -226,26 +228,7 @@ export function TeamPage() {
               <div className="table-wrap" role="region" aria-label={t('nav.agents')} tabIndex={0}>
                 <table className="table">
                   <caption className="visually-hidden">{t('nav.agents')}</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">{t('team.col.agent')}</th>
-                      <th scope="col">{t('team.col.city')}</th>
-                      <th scope="col">{t('team.col.curator')}</th>
-                      <th scope="col" className="num">
-                        {t('team.col.visits')}
-                      </th>
-                      <th scope="col" className="num">
-                        {t('team.col.overdue')}
-                      </th>
-                      <th scope="col" className="num">
-                        {t('team.col.returns')}
-                      </th>
-                      <th scope="col" className="num">
-                        {t('team.col.score')}
-                      </th>
-                      <th scope="col">{t('team.col.status')}</th>
-                    </tr>
-                  </thead>
+                  <TeamAgentsHead />
                   <tbody>
                     {agents.map((a) => {
                       const state = agentState(a)
@@ -289,6 +272,125 @@ export function TeamPage() {
         />
       )}
     </>
+  )
+}
+
+function TeamAgentsHead() {
+  const { t } = useTranslation()
+  return (
+    <thead>
+      <tr>
+        <th scope="col">{t('team.col.agent')}</th>
+        <th scope="col">{t('team.col.city')}</th>
+        <th scope="col">{t('team.col.curator')}</th>
+        <th scope="col" className="num">
+          {t('team.col.visits')}
+        </th>
+        <th scope="col" className="num">
+          {t('team.col.overdue')}
+        </th>
+        <th scope="col" className="num">
+          {t('team.col.returns')}
+        </th>
+        <th scope="col" className="num">
+          {t('team.col.score')}
+        </th>
+        <th scope="col">{t('team.col.status')}</th>
+      </tr>
+    </thead>
+  )
+}
+
+/** Команда без данных: кураторы, разделы админов городов и управляющих, агенты. */
+function TeamSkeleton({ phone, cityAdmin }: { phone: boolean; cityAdmin: boolean }) {
+  const { t } = useTranslation()
+  const leads = [
+    ...(cityAdmin ? [] : ['team.cityAdminsLead' as const]),
+    'team.managersLead' as const,
+  ]
+  return (
+    <SkeletonRegion className="stack-section">
+      <section className="card">
+        <h2>
+          <Skeleton width={140} />
+        </h2>
+        <PersonListSkeleton count={2} />
+      </section>
+      {leads.map((lead) => (
+        <section key={lead} className="card">
+          <div className="section-head">
+            <h2>
+              <Skeleton width={200} />
+            </h2>
+            <Skeleton shape="box" className="btn btn-sm" width={190} />
+          </div>
+          <p className="muted">{t(lead)}</p>
+          <PersonListSkeleton count={1} />
+        </section>
+      ))}
+      <section className="card">
+        <div className="section-head">
+          <h2>
+            <Skeleton width={110} />
+          </h2>
+          {!cityAdmin && (
+            <div className="field section-filter">
+              <label>{t('team.cityFilter')}</label>
+              <Skeleton shape="box" className="input" />
+            </div>
+          )}
+        </div>
+        {phone ? (
+          <ul className="catalog-cards">
+            {[0, 1, 2].map((index) => (
+              <li key={index} className="inset">
+                <span className="catalog-card-head">
+                  <strong>
+                    <Skeleton width={110} />
+                  </strong>
+                  <Skeleton shape="box" className="badge" width={64} />
+                </span>
+                <span className="muted">
+                  <Skeleton width="75%" />
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <TeamAgentsHead />
+              <tbody>
+                {[0, 1, 2].map((index) => (
+                  <tr key={index}>
+                    <th scope="row">
+                      <Skeleton width={90} />
+                    </th>
+                    <td className="muted">
+                      <Skeleton width={60} />
+                    </td>
+                    <td>
+                      <Skeleton width={90} />
+                    </td>
+                    {[0, 1, 2, 3].map((i) => (
+                      <td key={i} className="num">
+                        <Skeleton width={28} />
+                      </td>
+                    ))}
+                    <td>
+                      <Skeleton shape="box" className="badge" width={64} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="muted">
+          <Skeleton width="80%" />
+        </p>
+      </section>
+    </SkeletonRegion>
   )
 }
 

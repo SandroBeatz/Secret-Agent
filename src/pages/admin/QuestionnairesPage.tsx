@@ -8,7 +8,8 @@ import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { CheckField, TextField } from '../../components/Field'
 import { Icon } from '../../components/Icon'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { formatDate } from '../../lib/format'
 import { focusFirstInvalid } from '../../lib/forms'
 import { useCityAdmin } from '../../lib/auth'
@@ -106,7 +107,28 @@ export function QuestionnairesPage() {
         )}
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && (
+        <SkeletonRegion className="stack-section">
+          <p className="inset muted">
+            {t(cityAdmin ? 'questionnaires.readOnlyNetwork' : 'questionnaires.note')}
+          </p>
+          <ul className="q-grid">
+            {[0, 1].map((index) => (
+              <li key={index} className="card q-card">
+                <QuestionnaireCardSkeleton
+                  actions={
+                    cityAdmin
+                      ? ['view']
+                      : phone
+                        ? ['copy', 'view', 'assign']
+                        : ['edit', 'copy', 'view', 'assign']
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </SkeletonRegion>
+      )}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -175,6 +197,49 @@ export function QuestionnairesPage() {
         />
       )}
     </>
+  )
+}
+
+/** Карточка опросника без данных: метка, версия, название, бренды, три числа, кнопки. */
+function QuestionnaireCardSkeleton({
+  actions,
+}: {
+  actions: ('edit' | 'copy' | 'view' | 'assign')[]
+}) {
+  const { t } = useTranslation()
+  return (
+    <article className="stack-tight">
+      <div className="catalog-card-head">
+        <Skeleton shape="box" className="badge" width={90} />
+        <span className="muted">
+          <Skeleton width={150} />
+        </span>
+      </div>
+      <h2>
+        <Skeleton width="60%" />
+      </h2>
+      <p className="muted">
+        <Skeleton width="40%" />
+      </p>
+      <dl className="q-stats">
+        {(['sections', 'questions', 'max'] as const).map((key) => (
+          <div key={key}>
+            <dt>{t(`questionnaires.stats.${key}`)}</dt>
+            <dd>
+              <Skeleton width={24} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="row-wrap q-actions">
+        {/* Настоящие подписи под прозрачной плашкой: кнопки той же ширины и так же переносятся. */}
+        {actions.map((action) => (
+          <span key={action} className="skeleton skeleton-box btn btn-sm">
+            {t(`questionnaires.${action}`)}
+          </span>
+        ))}
+      </div>
+    </article>
   )
 }
 

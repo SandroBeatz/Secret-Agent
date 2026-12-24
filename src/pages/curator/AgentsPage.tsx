@@ -6,7 +6,8 @@ import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { TextField } from '../../components/Field'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { formatDate } from '../../lib/format'
 import { focusFirstInvalid } from '../../lib/forms'
@@ -104,7 +105,7 @@ export function AgentsPage() {
         </Button>
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <AgentsSkeleton phone={phone} />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -170,33 +171,9 @@ function AgentTable({ agents, onOpen }: { agents: TeamAgent[]; onOpen: (id: stri
   return (
     <section className="card">
       <div className="table-wrap" role="region" aria-label={t('nav.agents')} tabIndex={0}>
-        <table className="table">
+        <table className="table table-fixed table-fixed-xl">
           <caption className="visually-hidden">{t('nav.agents')}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t('team.col.agent')}</th>
-              <th scope="col" className="wide-only">
-                {t('team.col.phone')}
-              </th>
-              <th scope="col">{t('team.col.now')}</th>
-              <th scope="col" className="num">
-                {t('team.col.visits')}
-              </th>
-              <th scope="col" className="num">
-                {t('team.col.overdue')}
-              </th>
-              <th scope="col" className="num">
-                {t('team.col.returns')}
-              </th>
-              <th scope="col" className="num">
-                {t('team.col.score')}
-              </th>
-              <th scope="col">{t('team.col.status')}</th>
-              <th scope="col">
-                <span className="visually-hidden">{t('team.col.actions')}</span>
-              </th>
-            </tr>
-          </thead>
+          <AgentsHead />
           <tbody>
             {agents.map((a) => (
               <tr key={a.id}>
@@ -447,5 +424,113 @@ function AgentDialog({
         </div>
       </div>
     </Dialog>
+  )
+}
+
+function AgentsHead() {
+  const { t } = useTranslation()
+  return (
+    <thead>
+      <tr>
+        <th scope="col">{t('team.col.agent')}</th>
+        <th scope="col" className="wide-only col-md">
+          {t('team.col.phone')}
+        </th>
+        <th scope="col">{t('team.col.now')}</th>
+        <th scope="col" className="num col-sm">
+          {t('team.col.visits')}
+        </th>
+        <th scope="col" className="num col-sm">
+          {t('team.col.overdue')}
+        </th>
+        <th scope="col" className="num col-sm">
+          {t('team.col.returns')}
+        </th>
+        <th scope="col" className="num col-wide">
+          {t('team.col.score')}
+        </th>
+        <th scope="col" className="col-md">
+          {t('team.col.status')}
+        </th>
+        <th scope="col" className="col-md">
+          <span className="visually-hidden">{t('team.col.actions')}</span>
+        </th>
+      </tr>
+    </thead>
+  )
+}
+
+/** Агенты без данных: поиск, вкладки и таблица (на телефоне — карточки). */
+function AgentsSkeleton({ phone }: { phone: boolean }) {
+  const rows = ['60%', '45%', '55%', '50%']
+  return (
+    <SkeletonRegion>
+      <div className="field catalog-search">
+        <label>
+          <Skeleton width={60} />
+        </label>
+        <Skeleton shape="box" className="input" />
+      </div>
+      <div className="tabs">
+        {[70, 110, 120].map((width) => (
+          <Skeleton key={width} shape="box" className="tab" width={width} />
+        ))}
+      </div>
+      <div className="tab-panel">
+        {phone ? (
+          <ul className="catalog-cards">
+            {rows.map((width, index) => (
+              <li key={index}>
+                <div className="person-card">
+                  <span className="catalog-card-head">
+                    <strong>
+                      <Skeleton width={120} />
+                    </strong>
+                    <Skeleton shape="box" className="badge" width={80} />
+                  </span>
+                  <span className="muted">
+                    <Skeleton width={width} />
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <section className="card">
+            <div className="table-wrap">
+              <table className="table table-fixed table-fixed-xl">
+                <AgentsHead />
+                <tbody>
+                  {rows.map((width, index) => (
+                    <tr key={index}>
+                      <th scope="row">
+                        <Skeleton width={110} />
+                      </th>
+                      <td className="nowrap muted wide-only">
+                        <Skeleton width={120} />
+                      </td>
+                      <td>
+                        <Skeleton width={width} />
+                      </td>
+                      {[0, 1, 2, 3].map((i) => (
+                        <td key={i} className="num">
+                          <Skeleton width={24} />
+                        </td>
+                      ))}
+                      <td>
+                        <Skeleton shape="box" className="badge" width={80} />
+                      </td>
+                      <td className="num">
+                        <Skeleton shape="box" className="btn btn-sm" width={100} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </div>
+    </SkeletonRegion>
   )
 }

@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge, type BadgeTone } from '../../components/Badge'
 import { Button } from '../../components/Button'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { formatMoney, formatPeriod } from '../../lib/format'
 import {
   loadHistory,
@@ -67,7 +68,7 @@ export function HistoryPage() {
         </div>
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <HistorySkeleton />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -154,5 +155,45 @@ export function HistoryPage() {
         </div>
       )}
     </>
+  )
+}
+
+/** Пока история грузится: две карточки итогов и список визитов. */
+function HistorySkeleton() {
+  return (
+    <SkeletonRegion className="stack">
+      <section className="history-cards">
+        {[90, 110].map((width) => (
+          <div key={width} className="card history-card">
+            <p className="muted">
+              <Skeleton width={width} />
+            </p>
+            <p className="history-card-number">
+              <Skeleton width={70} />
+            </p>
+          </div>
+        ))}
+      </section>
+      <ul className="card history-list">
+        {['75%', '60%', '70%', '55%'].map((width, i) => (
+          <li key={i} className="history-item">
+            <div className="history-item-main" style={{ flex: 1 }}>
+              <strong>
+                <Skeleton width={width} />
+              </strong>
+              <span className="muted">
+                <Skeleton width="50%" />
+              </span>
+            </div>
+            <div className="history-item-side">
+              <strong>
+                <Skeleton width={70} />
+              </strong>
+              <Skeleton shape="box" className="badge" width={80} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </SkeletonRegion>
   )
 }

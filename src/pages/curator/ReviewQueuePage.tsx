@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { Badge, type BadgeTone } from '../../components/Badge'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { plain } from '../../i18n'
 import { formatDateTime, formatNumber } from '../../lib/format'
@@ -96,7 +97,7 @@ export function ReviewQueuePage({ role = 'curator' }: { role?: ReviewRole }) {
         </div>
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <QueueSkeleton role={role} />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -168,33 +169,9 @@ function QueueTable({
   const admin = role === 'admin'
   return (
     <div className="table-wrap" role="region" aria-label={t('reviewQueue.tabsLabel')} tabIndex={0}>
-      <table className="table review-table">
+      <table className="table table-fixed review-table">
         <caption className="visually-hidden">{t('reviewQueue.tabsLabel')}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t('reviewQueue.col.location')}</th>
-            <th scope="col" className="wide-only">
-              {t('reviewQueue.col.agent')}
-            </th>
-            {admin && (
-              <th scope="col" className="wide-only">
-                {t('reviewQueue.col.curator')}
-              </th>
-            )}
-            <th scope="col" className="wide-only">
-              {t(admin ? 'reviewQueue.col.approved' : 'reviewQueue.col.submitted')}
-            </th>
-            <th scope="col" className="num">
-              {t('reviewQueue.col.score')}
-            </th>
-            <th scope="col" className="num wide-only">
-              {t('reviewQueue.col.receipt')}
-            </th>
-            <th scope="col" className={admin ? 'review-status-col' : undefined}>
-              {t('reviewQueue.col.status')}
-            </th>
-          </tr>
-        </thead>
+        <QueueHead admin={admin} />
         <tbody>
           {items.map((item) => {
             const percent = percentOf(item)
@@ -245,5 +222,103 @@ function QueueTable({
         </tbody>
       </table>
     </div>
+  )
+}
+
+function QueueHead({ admin }: { admin: boolean }) {
+  const { t } = useTranslation()
+  return (
+    <thead>
+      <tr>
+        <th scope="col">{t('reviewQueue.col.location')}</th>
+        <th scope="col" className="wide-only">
+          {t('reviewQueue.col.agent')}
+        </th>
+        {admin && (
+          <th scope="col" className="wide-only">
+            {t('reviewQueue.col.curator')}
+          </th>
+        )}
+        <th scope="col" className="wide-only col-wide">
+          {t(admin ? 'reviewQueue.col.approved' : 'reviewQueue.col.submitted')}
+        </th>
+        <th scope="col" className="num col-num">
+          {t('reviewQueue.col.score')}
+        </th>
+        <th scope="col" className="num wide-only col-num">
+          {t('reviewQueue.col.receipt')}
+        </th>
+        <th scope="col" className={admin ? 'review-status-col col-wide' : 'col-xwide'}>
+          {t('reviewQueue.col.status')}
+        </th>
+      </tr>
+    </thead>
+  )
+}
+
+/** Очередь без данных: итог, вкладки и таблица с настоящими заголовками колонок. */
+function QueueSkeleton({ role }: { role: ReviewRole }) {
+  const { t } = useTranslation()
+  const admin = role === 'admin'
+  return (
+    <SkeletonRegion>
+      <section className="card review-summary">
+        <p className="muted">{t('reviewQueue.waiting')}</p>
+        <p className="review-summary-number">
+          <Skeleton width={28} />
+        </p>
+      </section>
+      <section className="card stack-tight">
+        <div className="tabs">
+          {GROUPS[role].map((g) => (
+            <Skeleton key={g} shape="box" className="tab" width={120} />
+          ))}
+        </div>
+        <div className="tab-panel">
+          <div className="table-wrap">
+            <table className="table table-fixed review-table">
+              <QueueHead admin={admin} />
+              <tbody>
+                {['70%', '55%', '65%'].map((width, index) => (
+                  <tr key={index}>
+                    <th scope="row">
+                      <span className="review-link">
+                        <Skeleton width={width} />
+                      </span>
+                      <span className="muted review-row-sub">
+                        <Skeleton width="60%" />
+                      </span>
+                    </th>
+                    <td className="wide-only">
+                      <Skeleton width={90} />
+                    </td>
+                    {admin && (
+                      <td className="wide-only">
+                        <Skeleton width={90} />
+                      </td>
+                    )}
+                    <td className="wide-only review-date">
+                      <Skeleton width={100} />
+                    </td>
+                    <td className="num">
+                      <Skeleton width={32} />
+                    </td>
+                    <td className="num wide-only">
+                      <Skeleton width={48} />
+                    </td>
+                    <td className={admin ? 'review-status-col' : undefined}>
+                      <Skeleton shape="box" className="badge" width={90} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p className="muted">
+          <Skeleton width="55%" />
+        </p>
+      </section>
+    </SkeletonRegion>
   )
 }

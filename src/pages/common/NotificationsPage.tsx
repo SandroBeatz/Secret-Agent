@@ -6,7 +6,8 @@ import { sectionHref } from '../../app/nav'
 import type { PushRole } from '../../lib/pushRules'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { plain } from '../../i18n'
 import { lastDay } from '../../lib/agentTasks'
@@ -32,7 +33,7 @@ import { useShownRole } from '../../lib/auth'
 import { loadMyProfile, type MyProfile } from '../../lib/profile'
 import { queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { percentOf } from '../../lib/review'
-import { PushPrefs } from './PushPrefs'
+import { PushPrefs, PushPrefsSkeleton } from './PushPrefs'
 import { usePushPrefs } from './usePushPrefs'
 
 type Filter = 'all' | 'unread'
@@ -141,7 +142,7 @@ export function NotificationsPage({ role }: { role: PushRole }) {
 
       <div className={role === 'agent' ? 'notif-layout' : 'notif-layout notif-layout-aside'}>
         <section className="card stack-tight">
-          {load.state === 'loading' && <LoadingState />}
+          {load.state === 'loading' && <NotificationsSkeleton />}
           {load.state === 'error' && (
             <ErrorState
               text={t(
@@ -221,6 +222,40 @@ export function NotificationsPage({ role }: { role: PushRole }) {
   )
 }
 
+/** Пока уведомления грузятся: вкладки и несколько строк списка. */
+function NotificationsSkeleton() {
+  return (
+    <SkeletonRegion>
+      <div className="tabs">
+        <Skeleton shape="box" className="tab" width={52} />
+        <Skeleton shape="box" className="tab" width={150} />
+      </div>
+      <div className="tab-panel">
+        <ul className="notif-list">
+          {['70%', '55%', '65%'].map((width, index) => (
+            <li key={index}>
+              <div className="notif-item">
+                <span className="notif-dot" />
+                <span className="notif-body">
+                  <strong>
+                    <Skeleton width={width} />
+                  </strong>
+                  <span className="muted">
+                    <Skeleton width="80%" />
+                  </span>
+                  <span className="faint">
+                    <Skeleton width={90} />
+                  </span>
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </SkeletonRegion>
+  )
+}
+
 /** Справа на компьютере: куда присылать пуши. На телефоне — в настройках. */
 function PushAside({ role }: { role: PushRole }) {
   const { t } = useTranslation()
@@ -232,7 +267,13 @@ function PushAside({ role }: { role: PushRole }) {
   return (
     <aside className="card stack-tight notif-aside wide-only">
       <h2>{t('notifications.where')}</h2>
-      {profile && <AsidePrefs role={role} profile={profile} />}
+      {profile ? (
+        <AsidePrefs role={role} profile={profile} />
+      ) : (
+        <div className="skeleton-contents" aria-hidden="true">
+          <PushPrefsSkeleton role={role} />
+        </div>
+      )}
       <p className="muted">{t('notifications.pushNote')}</p>
       <Link to={sectionHref(role, 'settings')}>{t('notifications.allSettings')}</Link>
     </aside>

@@ -5,7 +5,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { SelectField } from '../../components/Field'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { formatDate, formatPoints } from '../../lib/format'
 import { useCityAdmin } from '../../lib/auth'
 import { usePhone } from '../../lib/media'
@@ -86,7 +87,37 @@ export function QuestionnairePage() {
     return (
       <>
         <title>{`${t('nav.questionnaires')} · ${t('app.name')}`}</title>
-        <LoadingState />
+        <header className="page-header">
+          <div className="page-title">
+            <p className="muted">{back}</p>
+            <h1>
+              <span className="visually-hidden">{t('nav.questionnaires')}</span>
+              <Skeleton width={phone ? '70%' : 320} />
+            </h1>
+          </div>
+          {!phone && !cityAdmin && (
+            <div className="page-actions" aria-hidden="true">
+              <Skeleton shape="box" className="btn btn-md" width={150} />
+            </div>
+          )}
+        </header>
+        <SkeletonRegion className="stack-section">
+          <section className="card stack">
+            <div className="section-head">
+              <p className="muted">
+                <Skeleton width={140} />
+              </p>
+              <div className="field section-filter">
+                <label>{t('questionnaires.detail.version')}</label>
+                <Skeleton shape="box" className="input" width={phone ? undefined : 300} />
+              </div>
+            </div>
+            <p className="inset muted">
+              <SkeletonLines widths={phone ? ['95%', '90%', '40%'] : ['80%']} />
+            </p>
+          </section>
+          <VersionSkeleton />
+        </SkeletonRegion>
       </>
     )
   }
@@ -209,7 +240,9 @@ export function QuestionnairePage() {
             <EmptyState title={t('questionnaires.detail.noVersions')} />
           </section>
         ) : content.state === 'loading' ? (
-          <LoadingState />
+          <SkeletonRegion>
+            <VersionSkeleton />
+          </SkeletonRegion>
         ) : content.state === 'error' ? (
           <section className="card">
             <ErrorState
@@ -225,6 +258,58 @@ export function QuestionnairePage() {
           <VersionContent sections={content.data} detail={q} />
         )}
       </div>
+    </>
+  )
+}
+
+/** Содержимое версии без данных: максимум по системам и раздел с вопросами. */
+function VersionSkeleton() {
+  return (
+    <>
+      <section className="card stack-tight">
+        <p>
+          <strong>
+            <Skeleton width={110} />
+          </strong>
+        </p>
+        <ul className="row-wrap q-categories">
+          {[0, 1].map((i) => (
+            <li key={i}>
+              <Skeleton shape="box" className="badge" width={56} />
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="card stack">
+        <div className="catalog-card-head">
+          <h2>
+            <Skeleton width={200} />
+          </h2>
+          <span className="muted">
+            <Skeleton width={150} />
+          </span>
+        </div>
+        <ol className="q-questions">
+          {['45%', '55%'].map((width, index) => (
+            <li key={index} className="q-question stack-tight">
+              <div className="catalog-card-head">
+                <strong>
+                  <Skeleton width={width} />
+                </strong>
+                <Skeleton shape="box" className="badge" width={36} />
+              </div>
+              <ul className="q-options">
+                <li>
+                  <Skeleton width={60} />
+                </li>
+                <li>
+                  <Skeleton width={80} />
+                </li>
+              </ul>
+            </li>
+          ))}
+        </ol>
+      </section>
     </>
   )
 }

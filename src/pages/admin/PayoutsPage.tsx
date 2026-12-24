@@ -5,7 +5,8 @@ import { useSearchParams } from 'react-router'
 import { Badge, type BadgeTone } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { CheckField, SelectField } from '../../components/Field'
-import { EmptyState, ErrorState, LoadingState } from '../../components/States'
+import { Skeleton, SkeletonRegion } from '../../components/Skeleton'
+import { EmptyState, ErrorState } from '../../components/States'
 import { Tabs } from '../../components/Tabs'
 import { usePhone } from '../../lib/media'
 import {
@@ -192,10 +193,25 @@ export function PayoutsPage() {
       <header className="page-header">
         <div className="page-title">
           <p className="muted">
-            {period ? formatPeriod(period.starts_on, period.ends_on) : t('payouts.eyebrow')}
+            {period ? (
+              formatPeriod(period.starts_on, period.ends_on)
+            ) : load.state === 'loading' ? (
+              <Skeleton width={120} />
+            ) : (
+              t('payouts.eyebrow')
+            )}
           </p>
           <h1>{t('nav.payouts')}</h1>
         </div>
+        {load.state === 'loading' && (
+          <div className="payouts-tools" aria-hidden="true">
+            <div className="field">
+              <label>{t('payouts.period')}</label>
+              <Skeleton shape="box" className="input" width={150} />
+            </div>
+            <Skeleton shape="box" className="btn btn-md" width={150} />
+          </div>
+        )}
         {load.state === 'ready' && load.periods.length > 0 && (
           <div className="payouts-tools">
             <SelectField
@@ -221,7 +237,7 @@ export function PayoutsPage() {
         )}
       </header>
 
-      {load.state === 'loading' && <LoadingState />}
+      {load.state === 'loading' && <PayoutsSkeleton phone={phone} />}
       {load.state === 'error' && (
         <section className="card">
           <ErrorState
@@ -305,27 +321,29 @@ export function PayoutsPage() {
                   aria-label={t('payouts.title')}
                   tabIndex={0}
                 >
-                  <table className="table payouts-table">
+                  <table className="table table-fixed payouts-table">
                     <caption className="visually-hidden">{t('payouts.title')}</caption>
                     <thead>
                       <tr>
-                        <th scope="col" className="payouts-check">
+                        <th scope="col" className="payouts-check col-check">
                           {pendingShown.length > 0 && selectAll}
                         </th>
                         <th scope="col">{t('payouts.col.agent')}</th>
                         <th scope="col" className="wide-only">
                           {t('payouts.col.location')}
                         </th>
-                        <th scope="col" className="wide-only">
+                        <th scope="col" className="wide-only col-md">
                           {t('payouts.col.visit')}
                         </th>
-                        <th scope="col" className="num wide-only">
+                        <th scope="col" className="num wide-only col-md">
                           {t('payouts.col.receipt')}
                         </th>
-                        <th scope="col" className="num">
+                        <th scope="col" className="num col-num">
                           {t('payouts.col.amount')}
                         </th>
-                        <th scope="col">{t('payouts.col.status')}</th>
+                        <th scope="col" className="col-xwide">
+                          {t('payouts.col.status')}
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -422,5 +440,167 @@ export function PayoutsPage() {
         </>
       )}
     </>
+  )
+}
+
+/** Выплаты без данных: три итога, вкладки и реестр (на телефоне — список). */
+function PayoutsSkeleton({ phone }: { phone: boolean }) {
+  const { t } = useTranslation()
+  const rows = ['60%', '45%', '55%']
+  return (
+    <SkeletonRegion>
+      <section className="payouts-cards">
+        {(['pending', 'sent', 'over'] as const).map((key) => (
+          <div key={key} className="card payouts-card">
+            <p className="muted">{t(`payouts.cards.${key}`)}</p>
+            <p className="payouts-card-sum">
+              <Skeleton width={120} />
+            </p>
+            <p className="muted">
+              <Skeleton width={150} />
+            </p>
+          </div>
+        ))}
+      </section>
+      <section className="card stack-tight">
+        <div className="tabs">
+          {FILTERS.map((f) => (
+            <Skeleton key={f} shape="box" className="tab" width={110} />
+          ))}
+        </div>
+        <div className="tab-panel">
+          {phone ? (
+            <>
+              <span className="check">
+                <Skeleton shape="block" width={22} height={22} style={{ borderRadius: 4 }} />
+                <Skeleton width={150} />
+              </span>
+              <ul className="payouts-list">
+                {rows.map((width, index) => (
+                  <li key={index} className="payouts-item">
+                    <span className="payouts-check">
+                      <span className="check">
+                        <Skeleton
+                          shape="block"
+                          width={22}
+                          height={22}
+                          style={{ borderRadius: 4 }}
+                        />
+                      </span>
+                    </span>
+                    <span className="payouts-item-main">
+                      <strong>
+                        <Skeleton width={100} />
+                      </strong>
+                      <span className="muted">
+                        <Skeleton width={width} />
+                      </span>
+                    </span>
+                    <span className="payouts-item-side">
+                      <strong>
+                        <Skeleton width={50} />
+                      </strong>
+                      <Skeleton shape="box" className="badge" width={80} />
+                      <Skeleton shape="box" className="btn btn-sm" width={100} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="table-wrap">
+              <table className="table table-fixed payouts-table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="payouts-check col-check">
+                      <span className="check">
+                        <Skeleton
+                          shape="block"
+                          width={22}
+                          height={22}
+                          style={{ borderRadius: 4 }}
+                        />
+                      </span>
+                    </th>
+                    <th scope="col">{t('payouts.col.agent')}</th>
+                    <th scope="col" className="wide-only">
+                      {t('payouts.col.location')}
+                    </th>
+                    <th scope="col" className="wide-only col-md">
+                      {t('payouts.col.visit')}
+                    </th>
+                    <th scope="col" className="num wide-only col-md">
+                      {t('payouts.col.receipt')}
+                    </th>
+                    <th scope="col" className="num col-num">
+                      {t('payouts.col.amount')}
+                    </th>
+                    <th scope="col" className="col-xwide">
+                      {t('payouts.col.status')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((width, index) => (
+                    <tr key={index}>
+                      <td className="payouts-check">
+                        <span className="check">
+                          <Skeleton
+                            shape="block"
+                            width={22}
+                            height={22}
+                            style={{ borderRadius: 4 }}
+                          />
+                        </span>
+                      </td>
+                      <th scope="row">
+                        <Skeleton width={100} />
+                        <span className="muted payouts-row-sub">
+                          <Skeleton width={width} />
+                        </span>
+                      </th>
+                      <td className="wide-only">
+                        <Skeleton width={width} />
+                      </td>
+                      <td className="wide-only">
+                        <Skeleton width={50} />
+                      </td>
+                      <td className="num wide-only">
+                        <Skeleton width={50} />
+                      </td>
+                      <td className="num">
+                        <Skeleton width={50} />
+                      </td>
+                      <td>
+                        <span className="payouts-status">
+                          <Skeleton shape="box" className="badge" width={70} />
+                          <Skeleton shape="box" className="btn btn-sm" width={80} />
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td />
+                    <th scope="row">{t('payouts.total')}</th>
+                    <td className="wide-only" />
+                    <td className="wide-only" />
+                    <td className="num wide-only">
+                      <Skeleton width={50} />
+                    </td>
+                    <td className="num">
+                      <Skeleton width={50} />
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+      <p className="muted">{t('payouts.note')}</p>
+    </SkeletonRegion>
   )
 }
