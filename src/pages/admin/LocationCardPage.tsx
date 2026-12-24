@@ -115,12 +115,12 @@ export function LocationCardPage() {
           </h1>
         </div>
         {loading && (
-          <p className="location-card-place" aria-hidden="true">
+          <p className="location-card-place page-header-meta" aria-hidden="true">
             <Skeleton shape="box" className="badge" width={170} />
           </p>
         )}
         {card && (
-          <p className="location-card-place">
+          <p className="location-card-place page-header-meta">
             {card.score ? (
               <Badge tone={percentTone(card.score.percent, card.score.place === 1)}>
                 {t(cityAdmin ? 'locationCard.placeCity' : 'locationCard.place', {

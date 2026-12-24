@@ -482,6 +482,7 @@ export const ky: KyDictionary = {
       title: 'Версия {{number}} · долбоор',
       crumbs: '{{name}}',
       backTo: '«{{name}}» сурамжылоосуна',
+      backToQuestionnaire: 'Сурамжылоого',
       saving: 'Сакталууда…',
       saved: 'Сакталды',
       unsaved: 'Сакталган жок',
@@ -1505,6 +1506,7 @@ export const ky: KyDictionary = {
       not_found: 'Отчёт табылган жок же али жөнөтүлө элек.',
       network: 'Сервер менен байланыш жок. Интернетти текшерип, кайра аракет кылыңыз.',
       server: 'Отчётторду жүктөй алган жокпуз. Кайра аракет кылыңыз.',
+      serverOne: 'Отчётту жүктөй алган жокпуз. Кайра аракет кылыңыз.',
     },
   },
   venueEmail: {
@@ -2061,7 +2063,8 @@ export const ky: KyDictionary = {
   },
   visit: {
     place: '{{brand}} · {{address}}',
-    back: 'Артка',
+    backToTask: 'Тапшырмага',
+    backToSections: 'Анкетанын бөлүмдөрүнө',
     start: {
       title: 'Визиттин башталышы',
       edit: 'Визиттин маалыматы',

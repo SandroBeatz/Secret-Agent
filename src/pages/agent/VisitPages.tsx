@@ -57,7 +57,10 @@ export function VisitHeader({
   return (
     <>
       <header className="page-header visit-header">
-        <BackLink to={back} label={t('visit.back')} />
+        <BackLink
+          to={back}
+          label={t(back.endsWith('/form') ? 'visit.backToSections' : 'visit.backToTask')}
+        />
         <div className="page-title">
           {visit && (
             <p className="muted">

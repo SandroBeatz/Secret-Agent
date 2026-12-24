@@ -64,10 +64,12 @@ export function ManagerReportPage() {
             <h1>{t('venueReport.title')}</h1>
           </div>
         </header>
-        <ErrorState
-          text={t(`manager.errors.${load.error}`)}
-          onRetry={load.error === 'not_found' ? undefined : () => void query.refetch()}
-        />
+        <section className="card">
+          <ErrorState
+            text={t(`manager.errors.${load.error === 'server' ? 'serverOne' : load.error}`)}
+            onRetry={load.error === 'not_found' ? undefined : () => void query.refetch()}
+          />
+        </section>
       </>
     )
   }

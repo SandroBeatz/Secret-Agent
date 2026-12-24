@@ -12,6 +12,7 @@ import { Skeleton, SkeletonLines, SkeletonRegion } from '../../components/Skelet
 import { ErrorState } from '../../components/States'
 import { plain } from '../../i18n'
 import type { AssignmentError } from '../../lib/assignments'
+import { useBackNavigate } from '../../lib/historyTrail'
 import { invalidateWork, queryKeys, unwrap, viewOf, type LoadError } from '../../lib/query'
 import { compensation } from '../../lib/reportCheck'
 import { formatDateTime, formatMoney, formatPoints, formatTime } from '../../lib/format'
@@ -67,6 +68,8 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
   const back =
     fromCard ?? `/${role}/review${searchParams.get('tab') ? `?tab=${searchParams.get('tab')}` : ''}`
   const backLabel = t(fromCard ? 'reviewReport.backToLocation' : 'reviewReport.back')
+  // Нижняя кнопка возврата ведёт себя как круглая «Назад» сверху.
+  const onBack = useBackNavigate(back)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
   const request = useRef(crypto.randomUUID())
@@ -182,7 +185,12 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
                   ? 'reviewReport.errors.notFound'
                   : 'reviewReport.errors.load',
             )}
-            onRetry={() => void query.refetch()}
+            // Отчёта нет или он чужой: повтор ничего не изменит.
+            onRetry={
+              load.error === 'not_found' || load.error === 'forbidden'
+                ? undefined
+                : () => void query.refetch()
+            }
           />
         </section>
       </>
@@ -271,7 +279,7 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
         </div>
       </div>
 
-      <ButtonLink variant="light" to={back} replace>
+      <ButtonLink variant="light" to={back} replace onClick={onBack}>
         {backLabel}
       </ButtonLink>
       {/* Место под закреплённые кнопки решения на телефоне. */}

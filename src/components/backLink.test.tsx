@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { createBrowserRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
-import { useHistoryTrail } from '../lib/historyTrail'
+import { previousHref, resetHistoryTrail, useHistoryTrail } from '../lib/historyTrail'
 import { BackLink } from './BackLink'
 
 function Layout() {
@@ -9,7 +9,7 @@ function Layout() {
   return <Outlet />
 }
 
-function setup(start: string, back = '?tab=approved') {
+function setup(start: string, back = '/admin/review?tab=approved') {
   window.history.replaceState(null, '', start)
   const router = createBrowserRouter([
     {
@@ -29,10 +29,11 @@ function setup(start: string, back = '?tab=approved') {
           element: (
             <>
               <h1>Отчёт</h1>
-              <BackLink to={`/admin/review${back}`} label="К отчётам" />
+              <BackLink to={back} label="К отчётам" />
             </>
           ),
         },
+        { path: '/admin/payouts', element: <h1>Выплаты</h1> },
       ],
     },
   ])
@@ -42,7 +43,15 @@ function setup(start: string, back = '?tab=approved') {
 
 const idx = () => (window.history.state as { idx: number }).idx
 
-afterEach(() => window.history.replaceState(null, '', '/'))
+async function openReport() {
+  fireEvent.click(screen.getByRole('link', { name: 'Отчёт' }))
+  await screen.findByRole('heading', { name: 'Отчёт' })
+}
+
+afterEach(() => {
+  resetHistoryTrail()
+  window.history.replaceState(null, '', '/')
+})
 
 describe('BackLink', () => {
   it('круглая кнопка: имя — куда ведёт, видна на любом экране', () => {
@@ -54,28 +63,34 @@ describe('BackLink', () => {
   })
 
   it('пришли из раздела — шаг назад по истории, а не новая запись', async () => {
-    window.history.replaceState(null, '', '/admin/review?tab=approved')
     setup('/admin/review?tab=approved')
     const start = idx()
-    fireEvent.click(screen.getByRole('link', { name: 'Отчёт' }))
-    await screen.findByRole('heading', { name: 'Отчёт' })
+    await openReport()
     expect(idx()).toBe(start + 1)
-    await act(async () => {
-      fireEvent.click(screen.getByRole('link', { name: 'К отчётам' }))
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    })
+    fireEvent.click(screen.getByRole('link', { name: 'К отчётам' }))
     await screen.findByRole('heading', { name: 'Очередь' })
     // Стопка [раздел, подстраница] стала [раздел]: «свайп назад» не вернёт на подстраницу.
     expect(idx()).toBe(start)
   })
 
-  it('раздел был с другими параметрами — замена, а не шаг назад', async () => {
-    setup('/admin/review', '?tab=approved')
+  it('раздел тот же, параметры другие — тоже шаг назад: список таким, каким его оставили', async () => {
+    setup('/admin/review')
     const start = idx()
-    fireEvent.click(screen.getByRole('link', { name: 'Отчёт' }))
+    await openReport()
+    fireEvent.click(screen.getByRole('link', { name: 'К отчётам' }))
+    await screen.findByRole('heading', { name: 'Очередь' })
+    expect(idx()).toBe(start)
+    expect(window.location.search).toBe('')
+  })
+
+  it('пришли с другого экрана — подстраница заменяется разделом', async () => {
+    const router = setup('/admin/payouts')
+    const start = idx()
+    await router.navigate('/admin/review/t1')
     await screen.findByRole('heading', { name: 'Отчёт' })
     fireEvent.click(screen.getByRole('link', { name: 'К отчётам' }))
     await screen.findByRole('heading', { name: 'Очередь' })
+    // [выплаты, очередь]: на подстраницу жест не вернёт, а выплаты остались шагом назад.
     expect(idx()).toBe(start + 1)
     expect(window.location.search).toBe('?tab=approved')
   })
@@ -87,5 +102,33 @@ describe('BackLink', () => {
     await screen.findByRole('heading', { name: 'Очередь' })
     expect(idx()).toBe(start)
     expect(window.location.search).toBe('?tab=approved')
+  })
+})
+
+describe('след истории', () => {
+  it('лежит в sessionStorage: после перезагрузки «Назад» всё ещё знает прошлую запись', async () => {
+    const router = setup('/admin/review')
+    await openReport()
+    const saved = JSON.parse(sessionStorage.getItem('history-trail')!) as Record<
+      string,
+      { href: string }
+    >
+    expect(Object.values(saved).map((e) => e.href)).toEqual(['/admin/review', '/admin/review/t1'])
+    expect(previousHref(router.state.location.key)).toBe('/admin/review')
+  })
+
+  it('чужой след (ключ прошлой записи не совпал) не используется', async () => {
+    const router = setup('/admin/review')
+    await openReport()
+    const saved = JSON.parse(sessionStorage.getItem('history-trail')!) as Record<
+      string,
+      { href: string; key: string; prev: string | null }
+    >
+    const [first] = Object.keys(saved)
+    // Будто прошлую запись открыли заново в другой раз: её ключ уже другой.
+    saved[first!]!.key = 'other'
+    resetHistoryTrail()
+    sessionStorage.setItem('history-trail', JSON.stringify(saved))
+    expect(previousHref(router.state.location.key)).toBeNull()
   })
 })

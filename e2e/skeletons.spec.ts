@@ -128,7 +128,7 @@ test('конструктор: разделы, вопросы и итоги на 
   const release = await holdData(page)
   await page.reload()
   await expect(page.locator('[data-skeleton]')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Все опросники' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'К опроснику' })).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
   const check = await expectStill(page, [
     '.builder-sections',

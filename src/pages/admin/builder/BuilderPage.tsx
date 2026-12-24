@@ -119,8 +119,10 @@ export function BuilderPage() {
   }
 
   const title = `${t('questionnaires.builder.sections')} · ${t('app.name')}`
-  // Название опросника ещё не пришло (или не придёт) — назад к списку опросников.
-  const back = <BackLink to="/admin/questionnaires" label={t('questionnaires.detail.back')} />
+  // Название ещё не пришло: назад — к опроснику по адресу; к списку — если опросника нет.
+  const back = (
+    <BackLink to={questionnairePath(id)} label={t('questionnaires.builder.backToQuestionnaire')} />
+  )
 
   // Черновик, открытый на экране пошире, не размонтируем: иначе правки на экране сбросятся.
   if (phone && data.state !== 'ready') return <PhoneNotice id={id} />
@@ -143,6 +145,8 @@ export function BuilderPage() {
               to={questionnairePath(id)}
               label={t('questionnaires.builder.backTo', { name: data.detail.name })}
             />
+          ) : data.error === 'not_found' || data.error === 'forbidden' ? (
+            <BackLink to="/admin/questionnaires" label={t('questionnaires.detail.back')} />
           ) : (
             back
           )}
@@ -666,7 +670,10 @@ function PhoneNotice({ id }: { id: string }) {
       <title>{`${t('questionnaires.builder.phoneTitle')} · ${t('app.name')}`}</title>
       <header className="page-header">
         {/* Нижней панели на подстранице нет: назад — отсюда. */}
-        <BackLink to="/admin/questionnaires" label={t('questionnaires.detail.back')} />
+        <BackLink
+          to={questionnairePath(id)}
+          label={t('questionnaires.builder.backToQuestionnaire')}
+        />
         <div className="page-title">
           <p className="muted">{t('nav.questionnaires')}</p>
           <h1>{t('questionnaires.builder.phoneTitle')}</h1>

@@ -475,6 +475,7 @@ export const ru = {
       title: 'Версия {{number}} · черновик',
       crumbs: '{{name}}',
       backTo: 'К опроснику «{{name}}»',
+      backToQuestionnaire: 'К опроснику',
       saving: 'Сохраняется…',
       saved: 'Сохранено',
       unsaved: 'Не сохранено',
@@ -1515,6 +1516,8 @@ export const ru = {
       not_found: 'Отчёт не найден или ещё не отправлен.',
       network: 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.',
       server: 'Не удалось загрузить отчёты. Попробуйте ещё раз.',
+      // Один отчёт (экран отчёта), а не список.
+      serverOne: 'Не удалось загрузить отчёт. Попробуйте ещё раз.',
     },
   },
   venueEmail: {
@@ -2084,7 +2087,8 @@ export const ru = {
   },
   visit: {
     place: '{{brand}} · {{address}}',
-    back: 'Назад',
+    backToTask: 'К заданию',
+    backToSections: 'К разделам анкеты',
     start: {
       title: 'Начало визита',
       edit: 'Данные визита',

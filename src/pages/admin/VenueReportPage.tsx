@@ -270,7 +270,11 @@ export function VenueReportPage() {
             {report.location.brand_name} · {report.location.address}
           </h1>
         </div>
-        <Badge tone={STATE_TONES[report.status]}>{t(`venueReports.state.${report.status}`)}</Badge>
+        <p className="page-header-meta">
+          <Badge tone={STATE_TONES[report.status]}>
+            {t(`venueReports.state.${report.status}`)}
+          </Badge>
+        </p>
       </header>
 
       <div className="venue-layout">
@@ -604,7 +608,9 @@ function VenueReportSkeleton() {
             <Skeleton width="55%" />
           </h1>
         </div>
-        <Skeleton shape="box" className="badge" width={90} />
+        <p className="page-header-meta">
+          <Skeleton shape="box" className="badge" width={90} />
+        </p>
       </header>
       <SkeletonRegion className="venue-layout">
         <div className="venue-editor">
