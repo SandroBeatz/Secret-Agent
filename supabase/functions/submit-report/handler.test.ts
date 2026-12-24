@@ -407,3 +407,26 @@ Deno.test('tester: вопрос на время без ответа не зак�
   const { status, json } = await run(fake)
   assertEquals([status, json.missing.answers], [422, ['q3']])
 })
+
+Deno.test(
+  'tester: «При низком балле» с низким баллом и примечанием, без единого фото — отчёт уходит',
+  async () => {
+    const fake = fakeAdmin()
+    fake.state.tables.questions![0]!.photo = 'low_score'
+    fake.state.tables.photos = []
+    // Низкий балл: открылся q2, примечание к q1 есть, на q2 ответили.
+    fake.state.tables.answers = [
+      {
+        report_id: 'r1',
+        question_id: 'q1',
+        option_id: 'q1-0',
+        not_applicable: false,
+        note: 'Грязно',
+      },
+      { report_id: 'r1', question_id: 'q2', option_id: 'q2-5', not_applicable: false, note: null },
+    ]
+    const { status } = await run(fake)
+    assertEquals(status, 200)
+    assertEquals(fake.state.rpc.length, 1)
+  },
+)

@@ -815,3 +815,95 @@ describe('лимит фото визита: 15 на отчёт', () => {
     expect(freshVisit(stale, mark).photos?.map((p) => p.id)).toEqual([a])
   })
 })
+
+describe('лимит 15 и база (tester)', () => {
+  // Как триггер photos_check_limit: новая строка сверх 15 — отказ 23514, повтор уже
+  // записанной (тот же id) проходит.
+  const limitTrigger = (id: string) =>
+    !server.rows.has(id) && server.rows.size >= 15
+      ? { error: { code: '23514', message: 'К отчёту можно приложить не больше 15 фото' } }
+      : null
+  const onServer = (n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const ref = { id: `p${i}`, question_id: null, storage_path: path(`p${i}`) }
+      server.rows.set(ref.id, { ...ref, report_id: 'r1' })
+      server.files.set(ref.storage_path, 'x')
+      return ref
+    })
+
+  it('без сети удалили отправленное на лимите и сняли новое: при связи сначала удаление, база не отказывает', async () => {
+    cacheVisit(visit({ photos: onServer(15) }))
+    server.rowFail = limitTrigger
+    online(false)
+    await removePhoto(TASK, 'p3')
+    const [fresh] = await shoot(1)
+    online(true)
+    await sync(TASK)
+    expect(draftOf(TASK).rejected).toBeUndefined()
+    expect(server.rows.size).toBe(15)
+    expect(server.rows.has('p3')).toBe(false)
+    expect(server.rows.has(fresh)).toBe(true)
+    expect(localPhotosOf(TASK)).toEqual([])
+    expect(syncState(TASK)).toBe('saved')
+  })
+
+  it('обрыв после записи 15-го фото: повтор не упирается в лимит и не дублирует', async () => {
+    online(false)
+    const ids = await shoot(15)
+    const last = ids[14]!
+    let dropped = false
+    server.rowFail = (id) => {
+      if (id === last && !dropped) {
+        dropped = true
+        // Строка записана, ответ потерян.
+        return { error: { message: 'Failed to fetch' }, applied: true }
+      }
+      return limitTrigger(id)
+    }
+    online(true)
+    await sync(TASK)
+    expect(server.rows.size).toBe(15)
+    expect(localPhotosOf(TASK).map((p) => p.id)).toEqual([last])
+    await sync(TASK)
+    expect(draftOf(TASK).rejected).toBeUndefined()
+    expect(server.rows.size).toBe(15)
+    expect(localPhotosOf(TASK)).toEqual([])
+    expect(server.inserts.filter((i) => i.row.id === last)).toHaveLength(2)
+  })
+
+  it('старые фото к вопросу, ещё на телефоне, входят в те же 15', async () => {
+    online(false)
+    for (let i = 0; i < 5; i += 1) expect(await queuePhoto(TASK, 'q7', image(i))).toBeNull()
+    await shoot(10)
+    expect(visitPhotoCount(TASK)).toBe(15)
+    expect(await queuePhoto(TASK, null, image(99))).toBe('limit')
+    expect(await queuePhoto(TASK, 'q7', image(98))).toBe('limit')
+  })
+
+  it('удалили ещё не отправленное фото на лимите — место освободилось', async () => {
+    online(false)
+    const ids = await shoot(15)
+    expect(await queuePhoto(TASK, null, image(50))).toBe('limit')
+    await removePhoto(TASK, ids[0])
+    expect(visitPhotoCount(TASK)).toBe(14)
+    expect(await queuePhoto(TASK, null, image(51))).toBeNull()
+    expect(localPhotosOf(TASK)).toHaveLength(15)
+  })
+
+  it('чек на лимите фото визита заменяется и в счёт не входит', async () => {
+    online(false)
+    await shoot(15)
+    expect(await queuePhoto(TASK, RECEIPT, image(1))).toBeNull()
+    expect(await queuePhoto(TASK, RECEIPT, image(2))).toBeNull()
+    expect(localPhotosOf(TASK).filter((p) => p.questionId === RECEIPT)).toHaveLength(1)
+    expect(visitPhotoCount(TASK)).toBe(15)
+  })
+
+  it('лимит считается по заданию: у другого задания свои 15', async () => {
+    online(false)
+    await shoot(15)
+    cacheVisit(visit({ task: { ...visit().task, id: 'g2' } }))
+    expect(await queuePhoto('g2', null, image(1))).toBeNull()
+    expect(visitPhotoCount('g2')).toBe(1)
+  })
+})

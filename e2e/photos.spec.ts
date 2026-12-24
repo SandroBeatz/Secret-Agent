@@ -74,7 +74,8 @@ test.describe('фото визита', () => {
     await expect(gallery.getByRole('button', { name: /Открыть фото/ })).toHaveCount(1)
     await expect(gallery.getByRole('button', { name: 'Открыть фото 1' })).toBeFocused()
     await expect.poll(() => serverVisits(page).photos.length).toBe(1)
-    expect(serverVisits(page).files).toHaveLength(1)
+    // Файл удаляется после строки: ждём и его, иначе проверка гонится с отправкой.
+    await expect.poll(() => serverVisits(page).files.length).toBe(1)
 
     // После перезагрузки фото с сервера на месте; чек фото визита не считается.
     await page.reload()
@@ -105,5 +106,37 @@ test.describe('фото визита', () => {
       buffer: Buffer.from('не картинка'),
     })
     await expect(block.getByRole('alert')).toHaveText(/Не удалось открыть фото/)
+  })
+})
+
+test.describe('фото визита: закрыли приложение без сети (tester)', () => {
+  test('фото, снятые без сети, переживают закрытие вкладки и уходят при следующем запуске', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(page, 'agent')
+    await page.goto('/agent/tasks/g1/check')
+    const block = page.getByRole('region', { name: 'Фото визита' })
+    await expect(block.getByText('0 из 15')).toBeVisible()
+    await setNetwork(page, false)
+    await block
+      .getByRole('list', { name: 'Фото визита' })
+      .locator('input[type=file]')
+      .setInputFiles([PHOTO, PHOTO, PHOTO])
+    await expect(block.getByText('на телефоне')).toHaveCount(3)
+    expect(serverVisits(page).photos).toHaveLength(0)
+    await page.close()
+
+    // Новый запуск с сетью: очередь из IndexedDB отправляется сама, без дублей.
+    await context.setOffline(false)
+    const next = await context.newPage()
+    await signInAs(next, 'agent')
+    await next.goto('/agent/tasks/g1/check')
+    await expect.poll(() => serverVisits(next).photos.length).toBe(3)
+    expect(serverVisits(next).photos.every((p) => p.question_id === null)).toBe(true)
+    expect(new Set(serverVisits(next).photos.map((p) => p.id)).size).toBe(3)
+    const gallery = next.getByRole('list', { name: 'Фото визита' })
+    await expect(gallery.getByRole('button', { name: /Открыть фото/ })).toHaveCount(3)
+    await expect(gallery.getByText('на телефоне')).toHaveCount(0)
   })
 })

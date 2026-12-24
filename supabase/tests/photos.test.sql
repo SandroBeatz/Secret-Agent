@@ -137,6 +137,194 @@ select pg_temp.ok((select array_agg(e.enumlabel::text order by e.enumsortorder)
   from pg_enum e join pg_type ty on ty.oid = e.enumtypid where ty.typname = 'photo_rule')
   = array['none', 'low_score', 'required'], 'правила фото: none, low_score, required');
 
+
+-- ─── tester: фото визита — права на лимите, статусы, кто видит ───────────────
+-- Отчёт r: 15 фото, агент 30…01, «в работе». SPEC 6.4: фото визита — до 15, лимит
+-- проверяет и база; до отправки агент может удалить своё фото. Права — RLS.
+
+create function pg_temp.affected(statement text) returns integer
+language plpgsql as $$
+declare
+  n integer;
+begin
+  execute statement;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+create function pg_temp.visible(statement text) returns integer
+language plpgsql as $$
+declare
+  n integer;
+begin
+  execute statement into n;
+  return n;
+exception when insufficient_privilege then
+  return 0;
+end $$;
+grant execute on function pg_temp.affected(text), pg_temp.visible(text) to authenticated, anon;
+grant execute on function pg_temp.ok(boolean, text), pg_temp.fails(text, text) to anon;
+grant select on t, r to anon;
+
+insert into auth.users (id, email) values
+  ('60000000-0000-0000-0000-000000000001', 'tester.ca.bishkek@example.com'),
+  ('60000000-0000-0000-0000-000000000002', 'tester.ca.osh@example.com');
+insert into public.profiles (id, role, full_name, email, city_id) values
+  ('60000000-0000-0000-0000-000000000001', 'city_admin', 'Админ Бишкека', 'tester.ca.bishkek@example.com',
+   'c0000000-0000-0000-0000-000000000001'),
+  ('60000000-0000-0000-0000-000000000002', 'city_admin', 'Админ Оша', 'tester.ca.osh@example.com',
+   'c0000000-0000-0000-0000-000000000002');
+
+-- Чужие на лимите получают «нет прав», а не «не больше 15»: иначе ответ выдаёт, что отчёт
+-- есть и в нём 15 фото (как в city_admin_leaks: сработавший триггер — тоже утечка).
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000002';
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null,
+    (select t1 from t)::text || '/30000000-0000-0000-0000-000000000002/x.jpg'$q$, '42501');
+set local request.jwt.claim.sub = '60000000-0000-0000-0000-000000000002';
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null,
+    (select t1 from t)::text || '/60000000-0000-0000-0000-000000000002/x.jpg'$q$, '42501');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null,
+    (select t1 from t)::text || '/20000000-0000-0000-0000-000000000001/x.jpg'$q$, '42501');
+reset role;
+set local role anon;
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null, (select t1 from t)::text || '/x/x.jpg'$q$, '42501');
+reset role;
+
+-- Лимит держит база, даже без RLS (сервисный ключ, SQL-редактор).
+set local request.jwt.claim.sub = '';
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null, (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/svc.jpg'$q$,
+  '23514');
+select pg_temp.ok((select count(*) = 15 from public.photos where report_id = (select id from r)),
+  'на лимите после чужих попыток по-прежнему 15');
+
+-- Лимит — на отчёт: у задания другого агента свои 15.
+create temp table t3 on commit drop as
+select id from public.assignments where location_id = '10c00000-0000-0000-0000-000000000003';
+grant select on t3 to authenticated;
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000003';
+select public.change_assignment((select id from t3), 'start');
+insert into public.reports (assignment_id) values ((select id from t3));
+insert into public.photos (report_id, question_id, storage_path)
+select (select id from public.reports where assignment_id = (select id from t3)), null,
+  (select id from t3)::text || '/30000000-0000-0000-0000-000000000003/v' || n || '.jpg'
+from generate_series(1, 15) n;
+select pg_temp.ok(pg_temp.visible('select count(*)::int from public.photos') = 15,
+  'третий агент видит только свои 15 фото');
+reset role;
+-- И у того же агента второе задание (другая локация, прошлый период): его отчёт не упирается в 15 первого.
+create temp table t2 on commit drop as select gen_random_uuid() as id;
+grant select on t2 to authenticated;
+set local session_replication_role = replica;
+insert into public.assignments (id, period_id, location_id, agent_id, curator_id, status,
+  questionnaire_version_id, check_limit)
+select (select id from t2), (public.ensure_period('2021-04-05')).id, '10c00000-0000-0000-0000-000000000002',
+  '30000000-0000-0000-0000-000000000001', a.curator_id, 'in_progress', a.questionnaire_version_id,
+  a.check_limit
+from public.assignments a where a.id = (select t1 from t);
+set local session_replication_role = origin;
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+insert into public.reports (assignment_id) values ((select id from t2));
+insert into public.photos (report_id, question_id, storage_path)
+select (select id from public.reports where assignment_id = (select id from t2)), null,
+  (select id from t2)::text || '/30000000-0000-0000-0000-000000000001/second.jpg';
+reset role;
+select pg_temp.ok((select count(*) = 1 from public.photos p join public.reports x on x.id = p.report_id
+  where x.assignment_id = (select id from t2)), 'второй отчёт того же агента принял фото');
+
+-- Сдан куратору: агент фото визита не добавляет и не удаляет.
+select set_config('app.submit_checked', 'on', true);
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+select public.change_assignment((select t1 from t), 'submit');
+delete from public.photos where storage_path like '%/visit-17.jpg';
+reset role;
+select pg_temp.ok((select count(*) = 15 from public.photos where report_id = (select id from r)),
+  'на проверке у куратора агент не удалил фото визита');
+set local role authenticated;
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+select pg_temp.ok(pg_temp.affected($q$delete from public.photos where report_id = (select id from r)$q$) = 0,
+  'на проверке у куратора удалить нельзя');
+
+-- Кто видит фото визита сданного отчёта (SPEC 2, 6.2): куратор задания, админ его города,
+-- админ сети и сам агент; второй куратор Бишкека, куратор и админ Оша, другой агент — нет.
+create temp table who (sub uuid, n integer, label text) on commit drop;
+grant select on who to authenticated;
+reset role;
+insert into who values
+  ('30000000-0000-0000-0000-000000000001', 15, 'агент отчёта'),
+  ('20000000-0000-0000-0000-000000000001', 15, 'куратор задания'),
+  ('60000000-0000-0000-0000-000000000001', 15, 'админ Бишкека'),
+  ('10000000-0000-0000-0000-000000000001', 15, 'админ сети'),
+  ('20000000-0000-0000-0000-000000000002', 0, 'второй куратор Бишкека'),
+  ('20000000-0000-0000-0000-000000000003', 0, 'куратор Оша'),
+  ('60000000-0000-0000-0000-000000000002', 0, 'админ Оша'),
+  ('30000000-0000-0000-0000-000000000002', 0, 'другой агент');
+do $$
+declare
+  w record;
+  seen integer;
+begin
+  for w in select * from who loop
+    perform set_config('request.jwt.claim.sub', w.sub::text, true);
+    set local role authenticated;
+    seen := pg_temp.visible($q$select count(*)::int from public.photos
+      where report_id = (select id from r)$q$);
+    reset role;
+    if seen <> w.n then
+      raise exception 'Не выполнено: % видит % фото отчёта (14 визита и одно к вопросу), ожидалось %', w.label, seen, w.n;
+    end if;
+  end loop;
+end $$;
+set local role anon;
+select pg_temp.ok(pg_temp.visible('select count(*)::int from public.photos') = 0,
+  'без входа фото визита не видно');
+reset role;
+
+-- Возвращён: снова можно удалить и добавить, лимит тот же.
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select public.change_assignment((select t1 from t), 'curator_return', 'Добавьте фото туалета');
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null,
+    (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/back-1.jpg'$q$, '23514');
+select pg_temp.ok(pg_temp.affected($q$delete from public.photos where storage_path like '%/visit-17.jpg'$q$) = 1,
+  'на доработке агент удаляет фото визита');
+insert into public.photos (report_id, question_id, storage_path)
+select (select id from r), null,
+  (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/back-2.jpg';
+
+-- У админа и принят: снова только чтение.
+select public.change_assignment((select t1 from t), 'submit');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+select public.change_assignment((select t1 from t), 'curator_approve');
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null,
+    (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/admin-review.jpg'$q$, '42501');
+select pg_temp.ok(pg_temp.affected($q$delete from public.photos where report_id = (select id from r)$q$) = 0,
+  'у админа агент фото не удаляет');
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select public.change_assignment((select t1 from t), 'admin_approve', null, null,
+  'a0000000-0000-0000-0000-0000000000ab');
+set local request.jwt.claim.sub = '30000000-0000-0000-0000-000000000001';
+select pg_temp.fails($q$insert into public.photos (report_id, question_id, storage_path)
+  select (select id from r), null,
+    (select t1 from t)::text || '/30000000-0000-0000-0000-000000000001/approved.jpg'$q$, '42501');
+select pg_temp.ok(pg_temp.affected($q$delete from public.photos where report_id = (select id from r)$q$) = 0,
+  'в принятом отчёте агент фото не удаляет');
+reset role;
+select pg_temp.ok((select count(*) = 15 from public.photos where report_id = (select id from r)),
+  'после всех переходов 15 фото');
+
 rollback;
 
 \echo photos tests: ok
