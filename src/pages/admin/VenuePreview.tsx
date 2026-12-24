@@ -90,7 +90,9 @@ export function VenuePreview({
                 <span>
                   {c.code} · {c.name}
                 </span>
-                <span className="venue-paper-muted">{formatPercent(c.percent)}</span>
+                <span className="venue-paper-muted venue-paper-value">
+                  {formatPercent(c.percent)}
+                </span>
               </p>
               <span className="venue-paper-track" aria-hidden="true">
                 <span style={{ width: `${Math.max(0, Math.min(100, c.percent ?? 0))}%` }} />
@@ -112,7 +114,7 @@ export function VenuePreview({
                     ? formatDateTime(v.started_at)
                     : formatPeriod(v.starts_on, v.ends_on)}
                 </span>
-                <strong>{formatPercent(v.percent)}</strong>
+                <strong className="venue-paper-value">{formatPercent(v.percent)}</strong>
               </li>
             ))}
           </ul>

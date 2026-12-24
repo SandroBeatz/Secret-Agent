@@ -126,6 +126,22 @@ export function fitLine(font: Measure, text: string, size: number, width: number
   return `${text.slice(0, cut).trimEnd()}…`
 }
 
+/**
+ * Название категории в карточке: переносится по словам, не больше двух строк (дальше —
+ * многоточие). Ширина считается без процента, поэтому процент всегда целиком справа.
+ */
+export function categoryLines(font: Measure, text: string, size: number, width: number): string[] {
+  const lines = wrapText(text, font, size, width)
+  if (lines.length <= 2) return lines
+  const first = lines[0] ?? ''
+  // Остаток берём из исходного текста: слово, разрезанное по буквам, не получит пробел внутри.
+  const source = text.trim()
+  const rest = source.startsWith(first)
+    ? source.slice(first.length).trimStart()
+    : lines.slice(1).join(' ')
+  return [first, fitLine(font, rest, size, width)]
+}
+
 export async function buildVenuePdf(
   t: TFunction,
   report: VenueReport,
@@ -251,25 +267,35 @@ export async function buildVenuePdf(
   if (report.categories.length > 0) {
     y -= 10
     const column = (width - 20) / 2
-    report.categories.forEach((c, index) => {
-      const x = MARGIN + (index % 2) * (column + 20)
-      if (index % 2 === 0) room(30)
-      const rowTop = index % 2 === 0 ? y : y + 30
-      const label = fitLine(bold, bold.clean(`${c.code} · ${c.name}`), 9, column - 40)
-      const value = formatPercent(c.percent)
-      bold.draw(page, label, { x, y: rowTop - 12, size: 9, color: INK })
-      regular.draw(page, value, {
-        x: x + column - regular.widthOfTextAtSize(value, 9),
-        y: rowTop - 12,
-        size: 9,
-        color: MUTED,
+    const lineGap = 11
+    const labelLines = (label: string, value: string) =>
+      categoryLines(bold, label, 9, column - regular.widthOfTextAtSize(value, 9) - 8)
+    for (let i = 0; i < report.categories.length; i += 2) {
+      const pair = report.categories.slice(i, i + 2).map((c) => {
+        const value = formatPercent(c.percent)
+        return { c, value, lines: labelLines(bold.clean(`${c.code} · ${c.name}`), value) }
       })
-      page.drawRectangle({ x, y: rowTop - 24, width: column, height: 6, color: TRACK })
-      const fill = Math.max(0, Math.min(100, c.percent ?? 0)) / 100
-      if (fill > 0)
-        page.drawRectangle({ x, y: rowTop - 24, width: column * fill, height: 6, color: TEAL })
-      if (index % 2 === 0) y -= 30
-    })
+      const extra = (Math.max(...pair.map((p) => p.lines.length)) - 1) * lineGap
+      room(30 + extra)
+      pair.forEach(({ c, value, lines }, col) => {
+        const x = MARGIN + col * (column + 20)
+        lines.forEach((line, n) =>
+          bold.draw(page, line, { x, y: y - 12 - n * lineGap, size: 9, color: INK }),
+        )
+        regular.draw(page, value, {
+          x: x + column - regular.widthOfTextAtSize(value, 9),
+          y: y - 12,
+          size: 9,
+          color: MUTED,
+        })
+        const barY = y - 24 - extra
+        page.drawRectangle({ x, y: barY, width: column, height: 6, color: TRACK })
+        const fill = Math.max(0, Math.min(100, c.percent ?? 0)) / 100
+        if (fill > 0)
+          page.drawRectangle({ x, y: barY, width: column * fill, height: 6, color: TEAL })
+      })
+      y -= 30 + extra
+    }
   }
 
   // ─── Визиты ─────────────────────────────────────────────────────────────

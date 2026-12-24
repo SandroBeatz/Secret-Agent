@@ -395,3 +395,30 @@ test('фото визита: отдельной записью, каждое ф�
   // В предпросмотре — подпись без вопроса.
   await expect(page.getByRole('img', { name: 'Фото 1', exact: true })).toBeVisible()
 })
+
+test('длинное название категории переносится, процент остаётся целым', async ({ page }) => {
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    await signInAs(page, 'admin')
+    await mock(page, {
+      ...REPORT,
+      categories: [
+        {
+          id: 'c1',
+          code: 'СВ',
+          name: 'Качество блюд и напитков (расшифровку уточнить)',
+          percent: 95,
+        },
+        { id: 'c2', code: 'СБ', name: 'безопасность', percent: 90 },
+      ],
+    })
+    await page.goto('/admin/venue-reports/r1')
+    const preview = page.getByRole('region', { name: 'Предпросмотр отчёта' })
+    const value = preview.getByText('95%', { exact: true })
+    await expect(value).toBeVisible()
+    // Одна строка: высота числа не больше высоты строки.
+    const lineHeight = await value.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight))
+    const box = await value.boundingBox()
+    expect(box!.height).toBeLessThanOrEqual(lineHeight + 1)
+  }
+})
