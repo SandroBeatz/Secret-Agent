@@ -510,3 +510,38 @@ describe('конструктор и кэш запросов', () => {
     expect(screen.getByLabelText(b.sectionTitle)).toHaveValue('Входная группа!')
   })
 })
+
+describe('конструктор и кэш: уход с экрана и публикация (tester, PR #114)', () => {
+  it('ушли до автосохранения: правка сохраняется, и только после этого просмотр устаревает', async () => {
+    const client = getQueryClient()
+    const router = open()
+    const user = userEvent.setup()
+    const title = await screen.findByLabelText(b.sectionTitle)
+    let saved: (value: unknown) => void = () => {}
+    api.saveVersionContent.mockReturnValue(new Promise((resolve) => (saved = resolve)))
+    await user.type(title, '?')
+    // Ушли раньше паузы автосохранения: сохранение уходит при уходе с экрана.
+    await act(() => router.navigate('/admin/questionnaires/q1'))
+    expect(api.saveVersionContent).toHaveBeenCalledTimes(1)
+    expect(lastSaved()[0]!.title).toBe('Входная группа?')
+    client.setQueryData(queryKeys.questionnaires.detail('q1'), DETAIL)
+    // Пока сохранение не дошло, просмотр, прочитавший черновик, не помечается.
+    expect(client.getQueryState(queryKeys.questionnaires.detail('q1'))?.isInvalidated).toBe(false)
+    await act(async () => saved(null))
+    await waitFor(() =>
+      expect(client.getQueryState(queryKeys.questionnaires.detail('q1'))?.isInvalidated).toBe(true),
+    )
+  })
+
+  it('публикация помечает список и просмотр опросника устаревшими', async () => {
+    const client = getQueryClient()
+    client.setQueryData(queryKeys.questionnaires.list(), [])
+    const router = open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Опубликовать с/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Опубликовать версию 2?' })
+    await user.click(within(dialog).getByRole('button', { name: b.publishConfirm }))
+    await waitFor(() => expect(router.state.location.search).toBe('?v=v2'))
+    expect(client.getQueryState(queryKeys.questionnaires.list())?.isInvalidated).toBe(true)
+  })
+})

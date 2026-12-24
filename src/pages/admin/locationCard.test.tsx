@@ -420,3 +420,64 @@ describe('исходный отчёт из карточки', () => {
     expect(link).toHaveAttribute('href', '/curator/review')
   })
 })
+
+describe('карточка локации на кэше запросов (tester, PR #114)', () => {
+  const sectionCard = (name: string) =>
+    ok(card({ details: details({ sections: [{ title: name, percent: 50, reports: 1 }] }) }))
+
+  it('смена периода: прежняя карточка приглушена, пока идёт новая, затем — новая', async () => {
+    const slow = deferred<ReturnType<typeof sectionCard>>()
+    api.loadLocationCard.mockImplementation((_id: string, period: string) =>
+      period === 'p1' ? slow.promise : Promise.resolve(sectionCard('Раздел p2')),
+    )
+    open('/admin/locations/loc-1')
+    expect(await screen.findByText('Раздел p2')).toBeInTheDocument()
+    await userEvent.setup().selectOptions(screen.getByLabelText(ru.locationCard.period), 'p1')
+    // Не «Загрузка» вместо карточки, а прежняя — с пометкой обновления.
+    const dimmed = document.querySelector('.location-card')!
+    await waitFor(() => expect(dimmed).toHaveClass('is-refreshing'))
+    expect(dimmed).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByText('Раздел p2')).toBeInTheDocument()
+    await act(async () => {
+      slow.resolve(sectionCard('Раздел p1'))
+      await slow.promise
+    })
+    expect(await screen.findByText('Раздел p1')).toBeInTheDocument()
+    expect(screen.queryByText('Раздел p2')).toBeNull()
+    expect(document.querySelector('.location-card')).not.toHaveClass('is-refreshing')
+    expect(document.querySelector('.location-card')).not.toHaveAttribute('aria-busy')
+  })
+
+  it('возврат к прошлому периоду — сразу из кэша, без нового запроса', async () => {
+    api.loadLocationCard.mockImplementation((_id: string, period: string) =>
+      Promise.resolve(sectionCard(`Раздел ${period}`)),
+    )
+    open('/admin/locations/loc-1')
+    expect(await screen.findByText('Раздел p2')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByLabelText(ru.locationCard.period), 'p1')
+    expect(await screen.findByText('Раздел p1')).toBeInTheDocument()
+    const calls = api.loadLocationCard.mock.calls.length
+    await user.selectOptions(screen.getByLabelText(ru.locationCard.period), 'p2')
+    expect(await screen.findByText('Раздел p2')).toBeInTheDocument()
+    expect(document.querySelector('.location-card')).not.toHaveClass('is-refreshing')
+    expect(api.loadLocationCard).toHaveBeenCalledTimes(calls)
+  })
+
+  it('другая локация: карточка прежней локации под её адресом не показывается', async () => {
+    const slow = deferred<ReturnType<typeof sectionCard>>()
+    api.loadLocationCard.mockImplementation((id: string) =>
+      id === 'loc-2' ? slow.promise : Promise.resolve(sectionCard('Раздел loc-1')),
+    )
+    const router = open('/admin/locations/loc-1')
+    expect(await screen.findByText('Раздел loc-1')).toBeInTheDocument()
+    await act(() => router.navigate('/admin/locations/loc-2'))
+    await waitFor(() => expect(api.loadLocationCard).toHaveBeenCalledWith('loc-2', 'p2'))
+    expect(screen.queryByText('Раздел loc-1')).toBeNull()
+    await act(async () => {
+      slow.resolve(sectionCard('Раздел loc-2'))
+      await slow.promise
+    })
+    expect(await screen.findByText('Раздел loc-2')).toBeInTheDocument()
+  })
+})

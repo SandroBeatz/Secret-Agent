@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -390,8 +390,10 @@ describe('задания агента и кэш запросов', () => {
     getQueryClient().setQueryData(queryKeys.agentTasks.list(), { tasks: TASKS, offline: false })
     const user = userEvent.setup()
     open('/agent/tasks/g1')
+    // Ответ «принято» — только для перечитывания после нажатия, не для первой загрузки.
+    const accept = await screen.findByRole('button', { name: a.accept })
     api.loadAgentTask.mockResolvedValueOnce({ data: task({ status: 'accepted' }), error: null })
-    await user.click(await screen.findByRole('button', { name: a.accept }))
+    await user.click(accept)
     expect(await screen.findByText(a.detail.accepted)).toBeInTheDocument()
     expect(getQueryClient().getQueryState(queryKeys.agentTasks.list())?.isInvalidated).toBe(true)
   })
@@ -400,11 +402,13 @@ describe('задания агента и кэш запросов', () => {
     const first = open('/agent/tasks/g1')
     expect(await screen.findByRole('button', { name: a.accept })).toBeInTheDocument()
     expect(api.loadAgentTask).toHaveBeenCalledTimes(1)
-    await first.navigate('/agent')
-    await screen.findByRole('heading', { level: 1 })
+    // Ждём именно список: заголовок первого уровня есть и у карточки, а переход рисуется не
+    // сразу. Иначе карточка могла не успеть закрыться, и повторного захода не было бы.
+    await act(() => first.navigate('/agent'))
+    expect(await screen.findByText('Привет, Арсен')).toBeInTheDocument()
     let answer: (value: unknown) => void = () => {}
     api.loadAgentTask.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
-    await first.navigate('/agent/tasks/g1')
+    await act(() => first.navigate('/agent/tasks/g1'))
     // Из кэша сразу, пока база ещё не ответила, и следом — свежий ответ.
     expect(await screen.findByRole('button', { name: a.accept })).toBeInTheDocument()
     expect(api.loadAgentTask).toHaveBeenCalledTimes(2)

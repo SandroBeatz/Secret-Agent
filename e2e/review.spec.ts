@@ -430,3 +430,52 @@ test.describe('финальная проверка админом', () => {
     expect(state.queue[0]).toMatchObject({ status: 'curator_review', admin_returned: true })
   })
 })
+
+// Кэш запросов (PR #114, tester): решение по отчёту видно в очереди сразу, без перезагрузки
+// страницы, хотя очередь уже открывали и она лежит в кэше.
+test.describe('статус отчёта сквозь экраны', () => {
+  test('куратор одобрил — в очереди отчёт переехал в «Переданы админу»', async ({ page }) => {
+    await signInAs(page, 'curator')
+    fakeReview(page)
+    await page.goto('/curator/review')
+    await expect(page.getByRole('tab', { name: 'Ждут вас · 2' })).toBeVisible()
+    await page.getByRole('link', { name: /Нават/ }).click()
+    await page.getByRole('button', { name: 'Одобрить и передать админу' }).click()
+    await expect(page.getByText('Отчёт одобрен и передан админу.')).toBeVisible()
+    await page.getByRole('link', { name: 'К отчётам' }).first().click()
+    await expect(page.getByRole('tab', { name: 'Ждут вас · 1' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Переданы админу · 2' })).toBeVisible()
+  })
+
+  test('куратор вернул агенту — отчёт во «Возвращены», в «Ждут вас» его нет', async ({ page }) => {
+    await signInAs(page, 'curator')
+    fakeReview(page)
+    await page.goto('/curator/review')
+    await expect(page.getByRole('tab', { name: 'Ждут вас · 2' })).toBeVisible()
+    await page.getByRole('link', { name: /Нават/ }).click()
+    await page.getByRole('button', { name: 'Вернуть агенту' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Вернуть на доработку' })
+    await dialog.getByLabel('Комментарий агенту').fill('Добавьте фото блюда')
+    await dialog.getByRole('button', { name: 'Вернуть' }).click()
+    await expect(page.getByText('Отчёт возвращён агенту.')).toBeVisible()
+    await page.getByRole('link', { name: 'К отчётам' }).first().click()
+    await expect(page.getByRole('tab', { name: 'Ждут вас · 1' })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Нават/ })).toHaveCount(0)
+  })
+
+  test('админ принял — в его очереди «Ждут вас» отчёта больше нет', async ({ page }) => {
+    await signInAs(page, 'admin')
+    const state = fakeReview(page)
+    Object.assign(state.queue[0]!, {
+      status: 'admin_review',
+      curator_approved_at: '2026-02-08T04:15:00Z',
+    })
+    await page.goto('/admin/review')
+    await expect(page.getByRole('tab', { name: 'Ждут вас · 2' })).toBeVisible()
+    await page.getByRole('link', { name: /Нават/ }).click()
+    await page.getByRole('button', { name: 'Принять отчёт' }).click()
+    await expect(page.getByText('Отчёт принят. Выплата агенту создана.')).toBeVisible()
+    await page.getByRole('link', { name: 'К отчётам' }).first().click()
+    await expect(page.getByRole('tab', { name: 'Ждут вас · 1' })).toBeVisible()
+  })
+})

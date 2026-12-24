@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -152,5 +152,70 @@ describe('отчёт заведению на кэше', () => {
       error: null,
     })
     expect(getQueryClient().getQueryState(queryKeys.manager.reports())?.isInvalidated).toBe(true)
+  })
+})
+
+describe('отчёт заведению: фоновое обновление и письмо (tester, PR #114)', () => {
+  it('фоновое обновление не затирает набранный текст', async () => {
+    const user = userEvent.setup()
+    open()
+    const summary = await screen.findByLabelText(v.summary)
+    await user.clear(summary)
+    await user.type(summary, 'Набранное резюме')
+    // Например, админ вернулся на вкладку: отчёт перечитан, а в базе его поменял другой админ.
+    api.loadVenueReport.mockResolvedValue({
+      data: report({ summary: 'Чужое резюме', recommendations: 'Чужие рекомендации' }),
+      error: null,
+    })
+    await act(() => getQueryClient().invalidateQueries({ queryKey: queryKeys.venueReports.all }))
+    // Ответ лёг в кэш (и экран перерисовался), а набранное осталось.
+    await waitFor(() =>
+      expect(getQueryClient().getQueryData(queryKeys.venueReports.report('vr1'))).toMatchObject({
+        summary: 'Чужое резюме',
+      }),
+    )
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(screen.getByLabelText(v.summary)).toHaveValue('Набранное резюме')
+  })
+
+  it('ничего не правил — фоновое обновление показывает свежий текст', async () => {
+    open()
+    expect(await screen.findByLabelText(v.summary)).toHaveValue('Старое резюме')
+    api.loadVenueReport.mockResolvedValue({ data: report({ summary: 'Свежее' }), error: null })
+    await act(() => getQueryClient().invalidateQueries({ queryKey: queryKeys.venueReports.all }))
+    await waitFor(() => expect(screen.getByLabelText(v.summary)).toHaveValue('Свежее'))
+  })
+
+  it('письмо ушло: история писем перечитана, список месяца и управляющие устарели', async () => {
+    const user = userEvent.setup()
+    api.loadVenueReport.mockResolvedValue({
+      data: report({ status: 'ready', reviewed: true }),
+      error: null,
+    })
+    email.sendVenueEmail.mockResolvedValue({ error: null })
+    open()
+    await user.click(await screen.findByRole('button', { name: ru.venueEmail.send }))
+    const dialog = await screen.findByRole('dialog', { name: ru.venueEmail.confirmTitle })
+    const sentReport = report({ status: 'sent', reviewed: true, sent_at: '2026-12-24T08:00:00Z' })
+    api.loadVenueReport.mockResolvedValue({ data: sentReport, error: null })
+    email.loadVenueEmails.mockResolvedValue([
+      {
+        id: 'e1',
+        to_email: 'boss@example.com',
+        status: 'sent',
+        error: null,
+        created_at: '2026-12-24T08:00:00Z',
+      },
+    ])
+    await user.click(within(dialog).getByRole('button', { name: ru.venueEmail.send }))
+    expect(await screen.findByText(ru.venueEmail.sent)).toBeInTheDocument()
+    expect(email.sendVenueEmail).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(email.loadVenueEmails).toHaveBeenCalledTimes(2))
+    expect(
+      (await screen.findAllByText(/Письмо отправлено на boss@example\.com/)).length,
+    ).toBeGreaterThan(0)
+    const client = getQueryClient()
+    expect(client.getQueryState(queryKeys.venueReports.month('2026-12'))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(queryKeys.manager.reports())?.isInvalidated).toBe(true)
   })
 })

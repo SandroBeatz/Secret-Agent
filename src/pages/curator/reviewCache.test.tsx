@@ -154,4 +154,73 @@ describe('проверка отчёта на кэше', () => {
     expect(screen.getByRole('button', { name: r.approve })).toBeInTheDocument()
     expect(api.loadReview).toHaveBeenCalledTimes(1)
   })
+
+  it('возврат агенту куратором: экран, очередь и задания агента устарели (tester)', async () => {
+    const user = userEvent.setup()
+    api.loadReview.mockResolvedValueOnce({ data: review('curator_review'), error: null })
+    api.returnReport.mockResolvedValue({ status: 'returned', error: null })
+    open()
+    await user.click(await screen.findByRole('button', { name: r.return }))
+    await user.type(
+      await screen.findByLabelText(r.returnComment, { exact: false }),
+      'Нет фото блюда',
+    )
+    api.loadReview.mockResolvedValue({ data: review('returned'), error: null })
+    await user.click(screen.getByRole('button', { name: r.returnSend }))
+    expect(await screen.findByText(r.returned)).toBeInTheDocument()
+    expect(api.loadReview).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: r.approve })).toBeNull()
+    for (const key of OTHER)
+      expect(getQueryClient().getQueryState(key)?.isInvalidated, String(key)).toBe(true)
+  })
+
+  it('принятие админом: выплаты, отчёты заведениям и аналитика устарели (tester)', async () => {
+    const user = userEvent.setup()
+    api.loadReview.mockResolvedValueOnce({ data: review('admin_review'), error: null })
+    api.approveReport.mockResolvedValue({ status: 'approved', error: null })
+    open('admin')
+    const accept = await screen.findByRole('button', { name: ru.adminReview.accept })
+    api.loadReview.mockResolvedValue({ data: review('approved'), error: null })
+    await user.click(accept)
+    expect(await screen.findByText(ru.adminReview.accepted)).toBeInTheDocument()
+    expect(api.approveReport).toHaveBeenCalledWith('a1', expect.any(String), 'admin')
+    expect(screen.queryByRole('button', { name: ru.adminReview.accept })).toBeNull()
+    for (const key of OTHER)
+      expect(getQueryClient().getQueryState(key)?.isInvalidated, String(key)).toBe(true)
+  })
+
+  it('сеть пропала при одобрении: статус и кэш прежние, повтор с тем же запросом (tester)', async () => {
+    const user = userEvent.setup()
+    api.loadReview.mockResolvedValue({ data: review('curator_review'), error: null })
+    api.approveReport.mockResolvedValueOnce({ status: null, error: 'network' })
+    open()
+    const approve = await screen.findByRole('button', { name: r.approve })
+    await user.click(approve)
+    expect(await screen.findByText(r.errors.network)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: r.approve })).toBeInTheDocument()
+    expect(api.loadReview).toHaveBeenCalledTimes(1)
+    for (const key of OTHER)
+      expect(getQueryClient().getQueryState(key)?.isInvalidated, String(key)).toBe(false)
+    api.approveReport.mockResolvedValueOnce({ status: 'admin_review', error: null })
+    api.loadReview.mockResolvedValue({ data: review('admin_review'), error: null })
+    await user.click(screen.getByRole('button', { name: r.approve }))
+    expect(await screen.findByText(r.approved)).toBeInTheDocument()
+    const [first, second] = api.approveReport.mock.calls
+    expect(second![1]).toBe(first![1])
+  })
+
+  it('действие на другом экране пометило отчёт: при заходе он перечитывается (tester)', async () => {
+    api.loadReview.mockResolvedValue({ data: review('curator_review'), error: null })
+    open().unmount()
+    await waitFor(() => expect(api.loadReview).toHaveBeenCalledTimes(1))
+    // Например, админ вернул отчёт куратору с экрана доски/очереди в этом же окне.
+    await getQueryClient().invalidateQueries({
+      queryKey: queryKeys.review.all,
+      refetchType: 'none',
+    })
+    api.loadReview.mockResolvedValue({ data: review('returned'), error: null })
+    open()
+    await waitFor(() => expect(api.loadReview).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('button', { name: r.approve })).toBeNull())
+  })
 })
