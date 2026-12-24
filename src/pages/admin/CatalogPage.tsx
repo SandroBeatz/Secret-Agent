@@ -77,7 +77,14 @@ export function CatalogPage() {
 
   function closeAndReload() {
     close()
-    void queryClient.invalidateQueries({ queryKey: queryKeys.catalog.all })
+    // Локации и бренды видны в плане, на доске и в аналитике.
+    for (const queryKey of [
+      queryKeys.catalog.all,
+      queryKeys.plan.all,
+      queryKeys.board.all,
+      queryKeys.analytics.all,
+    ])
+      void queryClient.invalidateQueries({ queryKey })
   }
 
   return (

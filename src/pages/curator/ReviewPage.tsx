@@ -101,11 +101,15 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
     setBusy(true)
     setNotice(null)
     const result = await approveReport(id, request.current, role)
-    setBusy(false)
-    if (result.error) return failure(result.error)
-    // Повтор номера запроса после потерянного ответа вернёт статус прежнего действия.
-    if (result.status !== (admin ? 'approved' : 'admin_review')) return stale()
-    await finish(t(admin ? 'adminReview.accepted' : 'reviewReport.approved'))
+    // Кнопки выключены, пока экраны не перечитаны: иначе второе нажатие уйдёт по старому статусу.
+    try {
+      if (result.error) return failure(result.error)
+      // Повтор номера запроса после потерянного ответа вернёт статус прежнего действия.
+      if (result.status !== (admin ? 'approved' : 'admin_review')) return await stale()
+      await finish(t(admin ? 'adminReview.accepted' : 'reviewReport.approved'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function sendReturn(comment: string, picked: string[]) {
@@ -115,8 +119,8 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
     const result = admin
       ? await returnToCurator(id, comment, request.current)
       : await returnReport(id, comment, picked, request.current)
-    setBusy(false)
     if (result.error) {
+      setBusy(false)
       // Окно остаётся открытым с текстом: куратор повторит, не набирая заново.
       if (result.error !== 'network') request.current = crypto.randomUUID()
       const key: ActionError = (ACTION_ERRORS as readonly string[]).includes(result.error)
@@ -126,8 +130,12 @@ export function ReviewPage({ role = 'curator' }: { role?: ReviewRole }) {
     }
     setReturning(false)
     setDraft('')
-    if (result.status !== (admin ? 'curator_review' : 'returned')) return stale()
-    await finish(t(admin ? 'adminReview.returned' : 'reviewReport.returned'))
+    try {
+      if (result.status !== (admin ? 'curator_review' : 'returned')) return await stale()
+      await finish(t(admin ? 'adminReview.returned' : 'reviewReport.returned'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   if (load.state === 'loading') return <LoadingState />

@@ -61,7 +61,13 @@ export function TeamPage() {
     queryFn: loadPeople,
   })
   const load = viewOf(query)
-  const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.team.people() })
+  // Люди видны и в плане (кураторы) и на доске (агенты): помечаем и их.
+  const reload = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.team.people() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.plan.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.board.all }),
+    ])
   const [city, setCity] = useState('')
   const [dialog, setDialog] = useState<Open | null>(null)
   const opener = useRef<HTMLElement | null>(null)

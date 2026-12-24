@@ -255,9 +255,10 @@ export function TaskPage() {
             requestAnimationFrame(() => declineButton.current?.focus())
           }}
           onStale={() => void reload()}
-          onDone={() =>
+          onDone={() => {
+            void reload()
             navigate('/agent', { state: { notice: t('agentTasks.declineDialog.done') } })
-          }
+          }}
         />
       )}
     </>
