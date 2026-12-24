@@ -124,10 +124,11 @@ end $$;
 
 /**
  * Событие доставки из вебхука Resend (вызывает только сервер). Недоставленное письмо —
- * уведомление админам.
+ * уведомление админам. false — письма ещё нет (событие пришло раньше ответа Resend):
+ * вебхук ответит ошибкой, и Resend повторит событие позже.
  */
 create or replace function public.venue_email_event(provider text, event text, detail text)
-returns void
+returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare
   item public.venue_report_emails;
@@ -135,7 +136,7 @@ declare
 begin
   select * into item from public.venue_report_emails e where e.provider_id = provider for update;
   if not found then
-    return;
+    return false;
   end if;
   if event = 'delivered' and item.status = 'sent' then
     update public.venue_report_emails set status = 'delivered' where id = item.id;
@@ -149,6 +150,7 @@ begin
       'reportId', item.report_id, 'brandName', loc.brand_name, 'address', loc.address,
       'month', loc.month, 'reason', item.to_email));
   end if;
+  return true;
 end $$;
 
 revoke execute on function public.venue_email_start(uuid, uuid), public.venue_email_finish(uuid, text, text),

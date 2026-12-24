@@ -5,7 +5,11 @@
 
 export interface Deps {
   secret: string | undefined
-  event: (provider: string, event: 'delivered' | 'bounced', detail: string | null) => Promise<void>
+  event: (
+    provider: string,
+    event: 'delivered' | 'bounced',
+    detail: string | null,
+  ) => Promise<boolean>
   now?: () => number
 }
 
@@ -67,10 +71,13 @@ export function createHandler(deps: Deps) {
     const provider = event.data?.email_id
     if (!provider) return new Response('ok')
     try {
-      if (event.type === 'email.delivered') await deps.event(provider, 'delivered', null)
+      let found = true
+      if (event.type === 'email.delivered') found = await deps.event(provider, 'delivered', null)
       else if (event.type === 'email.bounced' || event.type === 'email.failed') {
-        await deps.event(provider, 'bounced', event.data?.bounce?.message ?? event.type)
+        found = await deps.event(provider, 'bounced', event.data?.bounce?.message ?? event.type)
       }
+      // Письма ещё нет в базе: не 2xx, чтобы Resend повторил событие.
+      if (!found) return new Response('unknown email', { status: 404 })
     } catch (error) {
       console.error(error)
       return new Response('server', { status: 500 })

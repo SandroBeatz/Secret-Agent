@@ -15,8 +15,9 @@ Deno.serve(
   createHandler({
     secret: Deno.env.get('RESEND_WEBHOOK_SECRET') || undefined,
     event: async (provider, event, detail) => {
-      const { error } = await admin.rpc('venue_email_event', { provider, event, detail })
+      const { data, error } = await admin.rpc('venue_email_event', { provider, event, detail })
       if (error) throw new Error(error.message)
+      return data === true
     },
   }),
 )

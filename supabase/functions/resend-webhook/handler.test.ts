@@ -10,7 +10,7 @@ function setup(secret: string | undefined = SECRET) {
     secret,
     event: (...args) => {
       events.push(args)
-      return Promise.resolve()
+      return Promise.resolve(args[0] !== 're_unknown')
     },
     now: () => NOW,
   })
@@ -55,6 +55,14 @@ Deno.test('подпись: несколько вариантов в заголо
   assertEquals((await handler(await post(body, { signature: 'v1,AAAA' }))).status, 401)
   assertEquals((await handler(await post(body, { ts: NOW / 1000 - 600 }))).status, 401)
   assertEquals(events.length, 1)
+})
+
+Deno.test('письма ещё нет в базе — 404, Resend повторит', async () => {
+  const { handler } = setup()
+  const res = await handler(
+    await post({ type: 'email.delivered', data: { email_id: 're_unknown' } }),
+  )
+  assertEquals(res.status, 404)
 })
 
 Deno.test('без секрета — 503, без заголовков — 400', async () => {

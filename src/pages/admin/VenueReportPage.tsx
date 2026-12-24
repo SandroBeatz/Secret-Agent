@@ -344,7 +344,10 @@ export function VenueReportPage() {
                   email: report.manager_email ?? '—',
                 })}
               </p>
-              {lastEmail && <EmailStatusLine email={lastEmail} />}
+              {/* На отправленном отчёте — только итог письма: повторять тут нечего. */}
+              {lastEmail && ['sent', 'delivered', 'bounced'].includes(lastEmail.status) && (
+                <EmailStatusLine email={lastEmail} />
+              )}
               {pdfButtons}
             </section>
           ) : (

@@ -109,7 +109,13 @@ export function letter(report: ReportData) {
       summary ? `<p>${escape(summary).replace(/\n/g, '<br>')}</p>` : '',
       '<p>Это письмо отправлено автоматически, отвечать на него не нужно.</p>',
     ].join(''),
-    filename: `Отчёт ${report.location.brand_name} ${report.location.address} ${report.month.slice(0, 7)}.pdf`,
+    // Как при скачивании (venuePdfName): без символов, запрещённых в именах файлов.
+    filename:
+      `Отчёт ${report.location.brand_name} ${report.location.address} ${report.month.slice(0, 7)}`
+        .replace(/[\\/:*?"<>|\n\r\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .concat('.pdf'),
   }
 }
 
@@ -148,12 +154,17 @@ export function createHandler(deps: Deps) {
 
     // Без ключа Resend — демо-режим (проект для презентации): письмо не уходит, но попытка
     // записана с id «demo-…», отчёт отмечается отправленным, как после настоящего письма.
-    if (!deps.apiKey || !deps.from) {
+    if (!deps.apiKey) {
       const done = await finish(`demo-${request}`, null)
       if (done.error) return dbFailure(done.error)
       return reply(200, { status: 'sent', report: done.data, demo: true })
     }
 
+    // Ключ есть, а адреса отправителя нет — ошибка настройки, а не демо.
+    if (!deps.from) {
+      await finish(null, 'not_configured')
+      return fail(503, 'not_configured')
+    }
     const content = letter(read.data as ReportData)
     const to = deps.testRecipient || email.to_email
     let response: Response

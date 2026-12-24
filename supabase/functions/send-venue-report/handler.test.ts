@@ -95,6 +95,19 @@ Deno.test('без ключа — демо: письмо не уходит, от�
   })
 })
 
+Deno.test('ключ есть, отправителя нет — not_configured, не демо', async () => {
+  const { handler, calls, sent } = setup({ from: undefined })
+  const res = await handler(post())
+  assertEquals(res.status, 503)
+  assertEquals(sent.length, 0)
+  assertEquals(calls.at(-1)?.args.failure, 'not_configured')
+})
+
+Deno.test('имя вложения без запрещённых символов', () => {
+  const l = letter({ ...DATA, location: { brand_name: 'Нават', address: 'Ахунбаева, 129/1' } })
+  assertEquals(l.filename, 'Отчёт Нават Ахунбаева, 129 1 2026-02.pdf')
+})
+
 Deno.test('Resend ответил ошибкой — send_failed, отчёт не отмечается', async () => {
   const { handler, calls } = setup({
     fetch: (async () =>
