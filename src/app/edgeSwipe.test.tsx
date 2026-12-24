@@ -34,6 +34,8 @@ describe('«свайп назад» от края на iOS', () => {
     const { unmount } = render(<Probe active />)
     expect(touchAt(5)).toBe(true)
     expect(touchAt(120)).toBe(false)
+    // Край карточек и панели (16 px) уже вне полосы: нажатия там работают.
+    expect(touchAt(16)).toBe(false)
     unmount()
     expect(touchAt(5)).toBe(false)
   })

@@ -1,7 +1,10 @@
 import { useEffect } from 'react'
 
-/** Полоса у левого края, откуда iOS начинает «свайп назад», px. */
-export const EDGE_WIDTH = 20
+/**
+ * Полоса у левого края, откуда iOS начинает «свайп назад», px. Уже отступа .shell (16 px):
+ * отмена касания гасит и нажатие, поэтому в полосу не должно попадать ничего нажимаемого.
+ */
+export const EDGE_WIDTH = 12
 
 /** Установленное приложение (с экрана «Домой») на iPhone или iPad. */
 export function isIosStandalone(): boolean {
