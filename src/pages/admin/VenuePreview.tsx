@@ -8,17 +8,27 @@ import {
 } from '../../lib/format'
 import { monthDelta, previousMonth, visibleNotes, type VenueReport } from '../../lib/venueReports'
 import { StoredImage } from '../agent/QuestionPhotos'
+import { ManagerImage } from '../manager/ManagerImage'
 
 /**
  * Отчёт заведению, каким его увидит управляющий (макет VenueReportPdf, правая часть).
  * Только то, что админ оставил: скрытые примечания и фото сюда не попадают. Имени агента нет.
  */
-export function VenuePreview({ report }: { report: VenueReport }) {
+export function VenuePreview({
+  report,
+  managerReport,
+}: {
+  report: VenueReport
+  /** id отчёта у управляющего: его фото приходят из функции manager-photo, без пути. */
+  managerReport?: string
+}) {
   const { t } = useTranslation()
   const periods = report.periods.filter((p) => p.selected)
   const notes = visibleNotes(report.notes)
   const photos = notes.flatMap((n) =>
-    n.photos.flatMap((p) => (p.storage_path ? [{ ...p, path: p.storage_path, note: n }] : [])),
+    n.photos.flatMap((p) =>
+      managerReport || p.storage_path ? [{ ...p, path: p.storage_path ?? '', note: n }] : [],
+    ),
   )
   const change = monthDelta(report.percent, report.previous)
   const previous = previousMonth(report.month)
@@ -152,14 +162,26 @@ export function VenuePreview({ report }: { report: VenueReport }) {
         <ul className="venue-paper-photos" aria-label={t('venuePreview.photos')}>
           {photos.map((p, index) => (
             <li key={p.id}>
-              <StoredImage
-                className="venue-paper-photo"
-                path={p.path}
-                alt={t('venuePreview.photo', {
-                  number: index + 1,
-                  question: p.note.question ?? t('venuePreview.review'),
-                })}
-              />
+              {managerReport ? (
+                <ManagerImage
+                  className="venue-paper-photo"
+                  report={managerReport}
+                  photo={p.id}
+                  alt={t('venuePreview.photo', {
+                    number: index + 1,
+                    question: p.note.question ?? t('venuePreview.review'),
+                  })}
+                />
+              ) : (
+                <StoredImage
+                  className="venue-paper-photo"
+                  path={p.path}
+                  alt={t('venuePreview.photo', {
+                    number: index + 1,
+                    question: p.note.question ?? t('venuePreview.review'),
+                  })}
+                />
+              )}
             </li>
           ))}
         </ul>

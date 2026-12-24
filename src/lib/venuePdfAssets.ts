@@ -2,6 +2,7 @@
 import type { TFunction } from 'i18next'
 import { getSupabase } from './supabase'
 import { buildVenuePdf, type PdfAssets } from './venuePdf'
+import { loadManagerPhoto } from './manager'
 import { visibleNotes, withPaths, type VenueReport } from './venueReports'
 
 /** Фото в PDF: не больше 900 px, JPEG 0,7. Отчёт с десятком фото помещается в письмо. */
@@ -58,6 +59,7 @@ async function smallJpeg(blob: Blob): Promise<Uint8Array> {
 /** Фото из хранилища. Не скачалось одно фото — PDF всё равно собирается, без него. */
 async function photoBytes(
   report: VenueReport,
+  managerReport?: string,
 ): Promise<{ photos: Map<string, Uint8Array>; missed: number }> {
   const wanted = visibleNotes(report.notes).flatMap((n) => n.photos)
   const photos = new Map<string, Uint8Array>()
@@ -65,9 +67,15 @@ async function photoBytes(
   await Promise.all(
     wanted.map(async (p) => {
       try {
-        if (!p.storage_path) throw new Error('path')
-        const { data, error } = await getSupabase().storage.from('reports').download(p.storage_path)
-        if (error || !data) throw error ?? new Error('download')
+        let data: Blob | null
+        if (managerReport) data = await loadManagerPhoto(managerReport, p.id)
+        else {
+          if (!p.storage_path) throw new Error('path')
+          const r = await getSupabase().storage.from('reports').download(p.storage_path)
+          if (r.error) throw r.error
+          data = r.data
+        }
+        if (!data) throw new Error('download')
         photos.set(p.id, await smallJpeg(data))
       } catch {
         missed++
@@ -79,7 +87,12 @@ async function photoBytes(
 
 export type PdfResult = { blob: Blob; missed: number } | { error: 'network' | 'server' }
 
-export async function makeVenuePdf(t: TFunction, report: VenueReport): Promise<PdfResult> {
+export async function makeVenuePdf(
+  t: TFunction,
+  report: VenueReport,
+  /** Отчёт открыт управляющим: фото — из функции manager-photo, путей у него нет. */
+  managerReport?: string,
+): Promise<PdfResult> {
   let assets: PdfAssets
   let missed: number
   try {
@@ -90,7 +103,9 @@ export async function makeVenuePdf(t: TFunction, report: VenueReport): Promise<P
       bytes('/fonts/noto-sans-700.ttf'),
       logoPng(),
       // Пути фото запрашиваем заново: при открытии отчёта их могло не быть (сбой сети).
-      withPaths(report).then(photoBytes),
+      managerReport
+        ? photoBytes(report, managerReport)
+        : withPaths(report).then((r) => photoBytes(r)),
     ])
     assets = { regular, bold, fallbackRegular, fallbackBold, logo, photos: shots.photos }
     missed = shots.missed

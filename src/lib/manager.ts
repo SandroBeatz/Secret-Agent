@@ -63,3 +63,18 @@ export async function loadManagerReport(id: string): Promise<Result<VenueReport>
   const r = await call<VenueReport>('manager_report', { report: id })
   return r.error ? r : { data: normalize(r.data), error: null }
 }
+
+/**
+ * Фото отчёта для управляющего: путь в хранилище содержит id агента, поэтому файл отдаёт
+ * функция manager-photo, проверив, что фото есть в его отправленном отчёте.
+ */
+export async function loadManagerPhoto(report: string, photo: string): Promise<Blob | null> {
+  try {
+    const { data, error } = await getSupabase().functions.invoke('manager-photo', {
+      body: { report, photo },
+    })
+    return error || !(data instanceof Blob) ? null : data
+  } catch {
+    return null
+  }
+}

@@ -50,23 +50,59 @@ create policy manager_locations_delete on public.manager_locations for delete to
 grant select, insert, delete on public.manager_locations to authenticated;
 revoke all on public.manager_locations from anon;
 
--- Заведения управляющего видны ему в каталоге (название, адрес).
-create or replace function public.can_see_location(location uuid) returns boolean
+-- Справочники с методикой проверки (бренды с лимитом чека и требованиями к визиту, опросники,
+-- периоды) управляющему закрыты: персонал узнал бы по ним тайного гостя. Бренд и адрес своих
+-- заведений он получает из manager_reports.
+create function public.reads_catalog() returns boolean
 language sql stable security definer set search_path = '' as $$
-  select
-    public.has_permission('catalog.manage')
-    or public.has_permission('plan.manage')
-    or (public.has_permission('reports.review_curator') and (
-      exists (select 1 from public.locations l where l.id = location and l.curator_id = auth.uid())
-      or exists (select 1 from public.assignments a
-                 where a.location_id = location and a.curator_id = auth.uid())))
-    or (public.has_permission('reports.fill') and exists (
-      select 1 from public.assignments a
-      where a.location_id = location and a.agent_id = auth.uid() and a.status <> 'planned'))
-    or (public.has_permission('venue_reports.view_own') and exists (
-      select 1 from public.manager_locations m
-      where m.location_id = location and m.manager_id = auth.uid()))
+  select public.my_role() in ('admin', 'curator', 'agent')
 $$;
+revoke execute on function public.reads_catalog() from public, anon;
+grant execute on function public.reads_catalog() to authenticated;
+
+drop policy brands_read on public.brands;
+create policy brands_read on public.brands for select to authenticated
+  using ((select public.reads_catalog()));
+drop policy questionnaires_read on public.questionnaires;
+create policy questionnaires_read on public.questionnaires for select to authenticated
+  using ((select public.reads_catalog()));
+drop policy versions_read on public.questionnaire_versions;
+create policy versions_read on public.questionnaire_versions for select to authenticated
+  using (
+    (status = 'published' and (select public.reads_catalog()))
+    or (select public.has_permission('questionnaires.manage'))
+  );
+drop policy periods_read on public.periods;
+create policy periods_read on public.periods for select to authenticated
+  using ((select public.reads_catalog()));
+
+create or replace function public.version_is_readable(version uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.has_permission('questionnaires.manage')
+    or (public.reads_catalog() and exists (
+      select 1 from public.questionnaire_versions v where v.id = version and v.status = 'published'))
+$$;
+
+-- Телефон управляющему не нужен, а ошибка «номер занят» выдала бы ему, чей это номер.
+create or replace function public.update_my_profile(full_name text, phone text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  me public.profiles;
+begin
+  select * into me from public.profiles where id = auth.uid() and status = 'active';
+  if not found then
+    raise exception 'Нет доступа' using errcode = '42501';
+  end if;
+  if nullif(btrim(full_name), '') is null then
+    raise exception 'Имя не может быть пустым' using errcode = '23514', hint = 'name_required';
+  end if;
+  update public.profiles p set
+    full_name = btrim(update_my_profile.full_name),
+    phone = case when me.role = 'agent' then p.phone
+                 when me.role = 'manager' then null
+                 else nullif(btrim(update_my_profile.phone), '') end
+  where p.id = me.id;
+end $$;
 
 -- Отправленный отчёт — своему управляющему.
 create function public.manager_owns_report(report uuid) returns boolean
@@ -95,8 +131,8 @@ $$;
 
 /**
  * Отчёт для управляющего: снимок, каким он ушёл, без служебного. Время визитов — только
- * если админ включил его в отчёт; id заданий заменены порядковыми номерами. У фото —
- * путь в хранилище: читать таблицу фото управляющему нельзя.
+ * если админ включил его в отчёт; id заданий заменены порядковыми номерами. У фото только id:
+ * в пути хранилища есть id агента, сами фото отдаёт функция manager-photo.
  */
 create function public.manager_report(report uuid) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -125,41 +161,10 @@ begin
           || jsonb_build_object('key', n.ordinality::text)
           || case when show_time then '{}'::jsonb else jsonb_build_object(
                'visited_at', to_char((n.value ->> 'visited_at')::timestamptz at time zone 'Asia/Bishkek', 'YYYY-MM-DD"T"12:00:00+06:00')) end
-          || jsonb_build_object('photos', coalesce((
-            select jsonb_agg(ph.value || jsonb_build_object('storage_path', p.storage_path)
-              order by ph.ordinality)
-            from jsonb_array_elements(n.value -> 'photos') with ordinality ph
-            left join public.photos p on p.id = (ph.value ->> 'id')::uuid
-          ), '[]'))
           order by n.ordinality)
         from jsonb_array_elements(data -> 'notes') with ordinality n
       ), '[]'));
 end $$;
-
--- Фото из отправленного отчёта своего заведения управляющий может открыть.
-create function public.manager_can_see_file(path text) returns boolean
-language sql stable security definer set search_path = '' as $$
-  select public.has_permission('venue_reports.view_own') and exists (
-    select 1
-    from public.photos p
-    join public.venue_reports r on r.status = 'sent'
-    join public.manager_locations m on m.location_id = r.location_id and m.manager_id = auth.uid()
-    where p.storage_path = path
-      and jsonb_path_exists(r.snapshot, '$.notes[*].photos[*] ? (@.id == $id)',
-        jsonb_build_object('id', p.id::text))
-  )
-$$;
-
-drop policy reports_files_read on storage.objects;
-create policy reports_files_read on storage.objects for select to authenticated
-  using (
-    bucket_id = 'reports'
-    and (
-      (public.can_see_report(public.storage_assignment(name))
-        and (public.my_role() <> 'agent' or public.own_report_file(name)))
-      or public.manager_can_see_file(name)
-    )
-  );
 
 /** Управляющие для экрана «Команда»: заведения и вход. */
 create function public.team_managers()
@@ -176,8 +181,8 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 revoke execute on function public.manager_owns_report(uuid), public.manager_reports(),
-  public.manager_report(uuid), public.manager_can_see_file(text), public.team_managers()
+  public.manager_report(uuid), public.team_managers()
 from public, anon;
 grant execute on function public.manager_owns_report(uuid), public.manager_reports(),
-  public.manager_report(uuid), public.manager_can_see_file(text), public.team_managers()
+  public.manager_report(uuid), public.team_managers()
 to authenticated;

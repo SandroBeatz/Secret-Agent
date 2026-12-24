@@ -115,13 +115,15 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
   const [saved, setSaved] = useState(false)
   const [shown, setShown] = useState(profile.full_name)
   const agent = role === 'agent'
+  // Телефон управляющего не нужен, а проверка «номер занят» выдала бы ему агентов (#41).
+  const withPhone = role !== 'manager'
 
   async function save(event: FormEvent) {
     event.preventDefault()
     setSaved(false)
     if (!name.trim()) return setError('name_required')
-    const normalized = agent || !phone.trim() ? null : normalizePhone(phone)
-    if (!agent && phone.trim() && !normalized) return setError('phone_invalid')
+    const normalized = agent || !withPhone || !phone.trim() ? null : normalizePhone(phone)
+    if (!agent && withPhone && phone.trim() && !normalized) return setError('phone_invalid')
     setBusy(true)
     setError(null)
     const problem = await updateMyProfile(name.trim(), agent ? null : normalized)
@@ -169,20 +171,22 @@ function ProfileCard({ role, profile }: { role: Role; profile: MyProfile }) {
             setSaved(false)
           }}
         />
-        <TextField
-          label={t('settings.phone')}
-          value={phone}
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          readOnly={agent}
-          hint={agent ? t('settings.loginPhoneHint') : t('settings.phoneHint')}
-          error={phoneError}
-          onChange={(event) => {
-            setPhone(event.target.value)
-            setSaved(false)
-          }}
-        />
+        {withPhone && (
+          <TextField
+            label={t('settings.phone')}
+            value={phone}
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            readOnly={agent}
+            hint={agent ? t('settings.loginPhoneHint') : t('settings.phoneHint')}
+            error={phoneError}
+            onChange={(event) => {
+              setPhone(event.target.value)
+              setSaved(false)
+            }}
+          />
+        )}
         {!agent && profile.email && (
           <TextField
             label={t('settings.email')}

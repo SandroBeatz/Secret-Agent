@@ -269,27 +269,23 @@ export const managerLink = (manager: string) =>
 /** Заведения управляющего: добавить новые, убрать снятые. */
 export async function setManagerVenues(
   manager: string,
-  before: string[],
-  after: string[],
+  venues: string[],
 ): Promise<TeamError | null> {
-  const add = after.filter((id) => !before.includes(id))
-  const remove = before.filter((id) => !after.includes(id))
+  // Не опираемся на загруженный список: после частичного сбоя или из другой вкладки
+  // повторное сохранение должно пройти. Уже привязанные пропускаются, лишние удаляются.
   try {
     const db = getSupabase()
-    if (add.length > 0) {
-      const { error } = await db
-        .from('manager_locations')
-        .insert(add.map((location_id) => ({ manager_id: manager, location_id })))
-      if (error) return teamError(error)
-    }
-    if (remove.length > 0) {
-      const { error } = await db
-        .from('manager_locations')
-        .delete()
-        .eq('manager_id', manager)
-        .in('location_id', remove)
-      if (error) return teamError(error)
-    }
+    const added = await db.from('manager_locations').upsert(
+      venues.map((location_id) => ({ manager_id: manager, location_id })),
+      { onConflict: 'manager_id,location_id', ignoreDuplicates: true },
+    )
+    if (added.error) return teamError(added.error)
+    const removed = await db
+      .from('manager_locations')
+      .delete()
+      .eq('manager_id', manager)
+      .not('location_id', 'in', `(${venues.join(',')})`)
+    if (removed.error) return teamError(removed.error)
     return null
   } catch {
     return 'network'

@@ -313,9 +313,13 @@ function ManagerDialog({
     setVenuesError(undefined)
     setPending('venues')
     setProblem(null)
-    const error = await setManagerVenues(manager.id, manager.location_ids, chosen)
+    const error = await setManagerVenues(manager.id, chosen)
     setPending(null)
-    if (error) return setProblem(error)
+    if (error) {
+      setProblem(error)
+      // Часть изменений могла пройти: показываем, что сохранилось.
+      return onChanged()
+    }
     setSaved(true)
     onChanged()
   }

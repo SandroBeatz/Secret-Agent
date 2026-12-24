@@ -68,6 +68,7 @@ npm run dev
 - `agent-invite` — приглашения агентов: куратор заводит агента и выпускает одноразовую ссылку на 7 дней, агент по ней задаёт имя, телефон и пароль. Вход агента — по телефону: в Supabase Auth у него технический email `<цифры телефона>@agent.invalid`, потому что вход по телефону там требует СМС.
 
 - `curator-invite` — приглашения кураторов: админ заводит куратора (имя, email, город) и получает ссылку, по которой тот задаёт пароль. Письмо не отправляется, ссылку админ передаёт сам. С `role: 'manager'` так же заводится управляющий заведения (#41): вместо города — список заведений.
+- `manager-photo` — фото отчёта для управляющего (#41): путь в хранилище содержит id агента, поэтому функция сама проверяет, что фото есть в его отправленном отчёте, и отдаёт файл.
 
 - `submit-report` — отправка отчёта агентом: заново проверяет полноту (`src/lib/reportCheck.ts`), считает балл (`src/lib/scoring.ts`) и через `submit_report` в одной транзакции переводит задание к куратору и записывает балл. Эти два модуля импортирует и браузер, поэтому экран и сервер считают одинаково.
 
@@ -79,7 +80,7 @@ npm run dev
 
 - `resend-webhook` — события доставки от Resend: «доставлено» и «не дошло» (тогда админам уходит уведомление). Подпись проверяется секретом `RESEND_WEBHOOK_SECRET`; адрес функции указывается в Resend → Webhooks, события `email.delivered`, `email.bounced`, `email.failed`.
 
-Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report`, `send-push`, `venue-summary`, `send-venue-report` и `resend-webhook`. Функции сами проверяют, кто их вызывает.
+Развёртывание: `supabase functions deploy agent-invite --no-verify-jwt` и так же `curator-invite`, `submit-report`, `send-push`, `venue-summary`, `send-venue-report`, `resend-webhook` и `manager-photo`. Функции сами проверяют, кто их вызывает.
 
 ## Развёртывание
 

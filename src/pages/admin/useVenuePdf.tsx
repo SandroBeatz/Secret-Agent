@@ -10,7 +10,8 @@ type Notice = { error: boolean; text: string }
  * Кнопки «Открыть PDF» и «Скачать PDF» отчёта заведению: у админа и у управляющего (#41).
  * pdf-lib и шрифты грузятся только по нажатию.
  */
-export function useVenuePdf(onNotice: (notice: Notice | null) => void) {
+/** managerReport — отчёт открыт управляющим: фото берутся из функции manager-photo. */
+export function useVenuePdf(onNotice: (notice: Notice | null) => void, managerReport?: string) {
   const { t } = useTranslation()
   const [pdf, setPdf] = useState<'open' | 'download' | null>(null)
   const pdfUrl = useRef<string | null>(null)
@@ -29,7 +30,7 @@ export function useVenuePdf(onNotice: (notice: Notice | null) => void) {
     setPdf(mode)
     onNotice(null)
     const r = await import('../../lib/venuePdfAssets')
-      .then(({ makeVenuePdf }) => makeVenuePdf(t, report))
+      .then(({ makeVenuePdf }) => makeVenuePdf(t, report, managerReport))
       .catch(() => ({ error: 'network' as const }))
     setPdf(null)
     if ('error' in r) {

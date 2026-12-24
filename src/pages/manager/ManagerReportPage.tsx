@@ -20,7 +20,7 @@ export function ManagerReportPage() {
   const { id = '' } = useParams()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null)
-  const pdf = useVenuePdf(setNotice)
+  const pdf = useVenuePdf(setNotice, id)
 
   const reload = useCallback(async () => {
     setLoad({ state: 'loading' })
@@ -72,7 +72,7 @@ export function ManagerReportPage() {
           {notice.text}
         </p>
       )}
-      <VenuePreview report={r} />
+      <VenuePreview report={r} managerReport={id} />
     </>
   )
 }
